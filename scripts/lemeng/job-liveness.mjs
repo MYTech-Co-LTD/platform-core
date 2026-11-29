@@ -96,7 +96,7 @@ export function parseCron(expr) {
 }
 
 /**
- * 时区偏移（ms）。取 `at` 那一刻的偏移；本项目排班只用 UTC 与 Asia/Shanghai（无夏令时），
+ * 时区偏移（ms）。取 `at` 那一刻的偏移；本项目排班只用 UTC 与东八区（无夏令时），
  * 跨季切换的时区不适用——那类时区要按「逐日重算偏移」重做，别直接套。
  * @param {string} tz @param {number} atMs
  */
@@ -112,7 +112,8 @@ function tzOffsetMs(tz, atMs) {
   return asUtc - atMs
 }
 
-/** 本地分钟数（自 epoch）↔ 该分钟是否命中 cron。 */
+/** 本地分钟数（自 epoch）↔ 该分钟是否命中 cron。
+ * @param {ReturnType<typeof parseCron>} cron @param {number} lm */
 function firesAtLocalMinute(cron, lm) {
   const mod = ((lm % 1440) + 1440) % 1440
   if (!cron.minutes.has(mod % 60)) return false

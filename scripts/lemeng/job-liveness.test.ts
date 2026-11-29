@@ -23,13 +23,13 @@ describe('job-liveness · cron 求下一个触发点', () => {
   it('★ 窗口化 cron 只在窗口内触发（dbt_tick：1-17 时）', () => {
     // 18:30Z 之后再等，第一个点应是次日 01:02Z——而不是「18:32」。
     const next = firstFireAfter('2-59/10 1-17 * * *', 'UTC', Date.parse('2026-11-29T18:30:00Z'))
-    expect(new Date(next).toISOString()).toBe('2026-11-30T01:02:00.000Z')
+    expect(new Date(Number(next)).toISOString()).toBe('2026-11-30T01:02:00.000Z')
   })
   it('★ 时区要换（CST 01:30 = UTC 17:30 前一天）', () => {
     const next = firstFireAfter('30 17 * * *', 'UTC', Date.parse('2026-11-29T04:00:00Z'))
-    expect(new Date(next).toISOString()).toBe('2026-11-29T17:30:00.000Z')
+    expect(new Date(Number(next)).toISOString()).toBe('2026-11-29T17:30:00.000Z')
     const cst = firstFireAfter('30 1 * * *', 'Asia/Shanghai', Date.parse('2026-11-29T04:00:00Z'))
-    expect(new Date(cst).toISOString()).toBe('2026-11-29T17:30:00.000Z')
+    expect(new Date(Number(cst)).toISOString()).toBe('2026-11-29T17:30:00.000Z')
   })
   it('cron 写错/为空 ⇒ null（算不出来不等于没跑）', () => {
     expect(firstFireAfter('', 'UTC', NOW.getTime())).toBeNull()
