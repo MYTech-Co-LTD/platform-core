@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.415.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.414.1...v0.415.0) - 2026-11-29
+- 【修复】data: job_liveness 要认 cron 窗口——按间隔硬推对窗口化 job 必假红 ([#2983](https://github.com/MYTech-Co-LTD/platform-core/pull/2983), [0c308e1](https://github.com/MYTech-Co-LTD/platform-core/commit/0c308e12682dbc28d51f20d673615f950d10dfd5))
+- 【新增】data: 作业存活判据 + /opt 投递漂移判据——把「配好了但没在跑」变成探针 ([#2981](https://github.com/MYTech-Co-LTD/platform-core/pull/2981), [6787731](https://github.com/MYTech-Co-LTD/platform-core/commit/67877311a2b7f28daa9452d26ee0b91816dd5d79))
+
+
 ## [0.414.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.414.0...v0.414.1) - 2026-11-28
 - 【修复】data: 指纹观测窗按源的发布滞后起算 + 方法论补「频率」维 ([#2974](https://github.com/MYTech-Co-LTD/platform-core/pull/2974), [3421b9d](https://github.com/MYTech-Co-LTD/platform-core/commit/3421b9de8528c1a5260923500330cbaee8a7b718))
 
