@@ -214,6 +214,10 @@ export const JOB_REGISTRY: JobDef[] = [
   // 数据新鲜度 SLA 测量（路线图 D1/D2）：**只读**（不写库、不发探针、恒 exit 0），seed disabled；
   // D3/D4 观测 2–3 天校准阈值后再接 OO 告警与开闸。指标定义在 scripts/lemeng/sla.json。
   { key: 'data.sla_check', scope: 'data', requiresEnv: ['DATABASE_URL','DATA_WAREHOUSE_URL'], script: 'scripts/lemeng/sla-check.mjs', cron: '*/5 * * * *', timezone: 'UTC', timeoutMs: 120000, maxAttempts: 1, expectedIntervalSecs: 300, description: '数据新鲜度 SLA 测量 + D4 告警（ERR 行投 OO probe=sla；OO 凭据用 worker 既有的 OO_BASE/ORG/AUTH 回落，不新增 requiresEnv——缺键会把 job 整条剔出 claim 集合）' },
+  // 作业存活判据（#2980）：enabled 但**从没跑过**／超 3 个周期没动静 ⇒ 投 OO 探针。
+  // 为什么有它：`data.source_day_fingerprint` 代码合了、CI 绿、schedule 也 seed 了，但 enabled=false
+  // 从没跑过，而路线图上写着「等第二个观测日」——那个日子永远不会来。这类静默只有机器判据能发现。
+  { key: 'data.job_liveness', scope: 'data', requiresEnv: ['DATABASE_URL'], script: 'scripts/lemeng/job-liveness.mjs', cron: '20 * * * *', timezone: 'UTC', timeoutMs: 90000, maxAttempts: 1, expectedIntervalSecs: 3600, description: '作业存活判据：enabled 的 schedule 距上次 run 超过 3×周期（下限 15m）或从没跑过 ⇒ 探针 job_liveness:<key>（过半同时超期退化成一行 scheduler_stalled）' },
   // #2674 拆档：全史 CTAS 模型（recon 家族 + swap_offset，单轮 ~11 分钟且必撞采集期 ETag）
   // 从主档拆出去，各自有超时与失败隔离。主档要跑几十个 table 模型 + 39 个测试，90 分钟曾被
   // 全史模型拖到必超时 ⇒ 未建成的表（#2655 的 swap_offset / 新列版 recon_break）整天进不了生产。

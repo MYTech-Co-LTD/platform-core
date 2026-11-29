@@ -41,6 +41,9 @@
 | `lemeng-console-gc` | worker 对 console workspace 是只读挂载，GC 要删文件 | 2026-11-23 |
 | `OO 预警配置对账`（`oo-config-audit`） | 跑在 **OO 那台机**、`docker exec` 读 OO 元库；control 面 worker 连不到该 pg。按三层分工属**基建**（OO=预警面 / openship=基建 / 数据面=判据）。硬迁只能靠「给 OO 元库开跨机访问」（安全面倒退）或改写成 OO HTTP API（新增集成+凭据面）—— 为一个只读对账付这两种代价不划算 | 2026-11-27 |
 | `host-metrics` / `OO 桥·看门狗` / `integration-probe 心跳` | 永久留 openship（基建定时，Wave 8 定案） | 2026-11-15 |
+| `data-plane-sync-check`（`custom:vx3fSWOEnAvcvEDC`） | 要按 sha256 逐字节比对数据面机 `/opt` 上的投递文件，工具 `/opt/lemeng-sync.sh` 只在那台机；worker 容器看不见宿主 `/opt`（第②问命中）。判据本身是数据面的（投递是否漂），但**取证面在宿主**。每小时 :40 跑 `--check`，`SYNC_DRIFT` 或取不到 main SHA ⇒ `plane_sync=ERR` 投 `data_plane_probes`；`OK` 也投（当心跳，缺席即观测面故障） | 2026-11-29 |
+
+> **为什么补这条（2026-11-29）**：`SYNC_DRIFT` 只在手工 `--check` 时打印，没人跑就永远看不见——实测漂了 4 个文件，其中 `stg_lemeng_member_summary.sql`（两腿读压缩）**30 小时没生效**，而 merge 绿、deploy 也绿。同一类静默的另一半（`enabled` 但**从没跑过**的 job）由平台调度器的 `data.job_liveness` 承担：超过 3×`expected_interval_secs`（下限 15m）没 run、或 `next_run_at` 已过却从未运行 ⇒ `job_liveness:<key>` 探针；过半 job 同时超期 ⇒ 退化成一行 `scheduler_stalled`。
 - **system job 的 `params` 不生效**：`source='system'` 时行为只由代码 registry 决定，改库改不了副作用。
 - **业务 job 的定时副作用不进 HTTP 进程**：手动触发只**入队**，执行在 worker 的子进程。
   既有例外是**监控面**的集成健康探针（`apps/server/src/integration-probe.ts:385` 的 `setInterval`，
