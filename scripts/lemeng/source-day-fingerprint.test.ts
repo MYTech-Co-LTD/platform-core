@@ -4,7 +4,7 @@
 // （`system_book=<b>/bizday=<YYYY-MM-DD>/chunk=all.parquet`——猜错路径是这条线最常见的坑）；
 // ③ 表结构把**观测日**放进主键（同一天可被多次观测，历史保留），否则「变化」永远看不出来。
 import { describe, expect, it } from 'vitest'
-import { SOURCES, ensureTable, observeDays, rowsOf } from './source-day-fingerprint.mjs'
+import { SOURCES, ensureTable, isNotPublished, observeDays, rowsOf, rowsOfWithRetry } from './source-day-fingerprint.mjs'
 
 describe('source-day-fingerprint · 观测窗口', () => {
   const now = new Date('2026-11-28T05:00:00Z') // 13:00 CST
@@ -51,5 +51,30 @@ describe('source-day-fingerprint · 表与读取', () => {
     await expect(rowsOf(pool, 's3://x/y.parquet')).resolves.toBe(4208)
     expect(sql).toContain('count(*)')
     expect(sql).not.toMatch(/\b(insert|update|delete|create)\b/i)
+  })
+})
+
+describe('source-day-fingerprint · 跳过 vs 读坏（2026-11-30 实测）', () => {
+  it('★ 文件不存在 ⇒ 正常跳过（源端还没发布，补不补都无所谓）', () => {
+    expect(isNotPublished('HTTP Error: HTTP GET error reading \'s3://…\': 404 (Not Found)')).toBe(true)
+    expect(isNotPublished("IO Error: No files found that match the pattern 's3://x/*.parquet'")).toBe(true)
+  })
+
+  it('★ 连不上/超时 ⇒ 不是「未发布」，必须当故障（那天实测就是这种）', () => {
+    expect(isNotPublished('HTTP Error: Unable to connect to URL "http://x/y.parquet"')).toBe(false)
+    expect(isNotPublished('timed out after 180s')).toBe(false)
+    expect(isNotPublished('permission denied')).toBe(false)
+  })
+
+  it('★ 瞬态失败会重试，成功即返回', async () => {
+    let n = 0
+    const pool = { query: async () => { n += 1; if (n < 3) throw new Error('Unable to connect'); return { rows: [{ n: '7' }] } } }
+    await expect(rowsOfWithRetry(pool, 's3://x/y.parquet', 3, async () => {})).resolves.toBe(7)
+    expect(n).toBe(3)
+  })
+
+  it('★ 用尽仍失败 ⇒ 抛出去（由调用方记 BROKEN + 投探针，不静默）', async () => {
+    const pool = { query: async () => { throw new Error('Unable to connect') } }
+    await expect(rowsOfWithRetry(pool, 's3://x/y.parquet', 2, async () => {})).rejects.toThrow(/Unable to connect/)
   })
 })

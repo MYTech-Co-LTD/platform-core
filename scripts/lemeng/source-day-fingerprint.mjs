@@ -31,6 +31,7 @@ import { pathToFileURL } from 'node:url'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { shanghaiDaysAgo } from '../lib/time-semantics.mjs'
+import { emitProbe } from '../probe-emit.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const BUCKET = process.env.LEMENG_ZOS_BUCKET ?? 'shanhai-data'
@@ -91,6 +92,43 @@ export async function rowsOf(pool, file) {
   return Number(r.rows[0]?.n ?? -1)
 }
 
+/**
+ * 「这一格本来就不该有」还是「这次读坏了」——两者都走 SKIP，但**后果完全不同**：
+ * 前者是正常的（源端还没发布 T-2），后者会在这条测量线上凿一个**永远补不回来的缺口**
+ * （观测窗按 observed_on 走，过了那天就没有第二次机会）。2026-11-30 实测正是后者：
+ * `bizday=2026-11-28` 报 `Unable to connect`，而文件明明在、4208 行。
+ *
+ * @param {string} message 错误文本
+ * @returns {boolean} true = 文件确实还不存在（正常跳过）
+ */
+export function isNotPublished(message) {
+  const m = String(message ?? '')
+  // 只认「目标对象不存在」这几种形态；连不上/超时/权限一律按**故障**处理。
+  return /\b404\b|Not Found|No files found|does not exist/i.test(m)
+}
+
+/** 瞬态故障的重试次数（1 次首发 + 2 次重试）。 */
+export const ROWS_RETRIES = 3
+
+/**
+ * 带重试地取行数；用尽仍失败就把最后一次错误抛出去。
+ * @param {any} pool @param {string} file @param {number} [attempts]
+ * @param {(ms:number)=>Promise<void>} [sleep] 注入便于单测
+ * @returns {Promise<number>}
+ */
+export async function rowsOfWithRetry(pool, file, attempts = ROWS_RETRIES, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
+  let last
+  for (let i = 1; i <= attempts; i += 1) {
+    try {
+      return await rowsOf(pool, file)
+    } catch (e) {
+      last = e
+      if (i < attempts) await sleep(1000 * i)
+    }
+  }
+  throw last
+}
+
 async function main() {
   const args = process.argv.slice(2)
   const dry = args.includes('--dry-run')
@@ -108,6 +146,8 @@ async function main() {
   const pool = new Pool({ connectionString: url, statement_timeout: 180_000 })
   const observedOn = shanghaiDaysAgo(0)
   let written = 0
+  /** @type {string[]} 读坏了（不是「还没发布」）的格子 */
+  const broken = []
   try {
     if (!dry) await ensureTable(pool)
     for (const s of SOURCES) {
@@ -116,10 +156,17 @@ async function main() {
           const file = s.file(book, day)
           let rows
           try {
-            rows = await rowsOf(pool, file)
+            rows = await rowsOfWithRetry(pool, file)
           } catch (e) {
             const msg = e instanceof Error ? e.message : String(e)
-            console.log(`SOURCE_FP_SKIP source=${s.source} book=${book} bizday=${day} reason=${msg.split('\n')[0].slice(0, 80)}`)
+            const head = msg.split('\n')[0].slice(0, 120)
+            if (isNotPublished(msg)) {
+              console.log(`SOURCE_FP_SKIP source=${s.source} book=${book} bizday=${day} reason=未发布 ${head}`)
+            } else {
+              // 瞬态也不许静默：观测窗过了就补不回来（observed_on 是当天）。
+              console.log(`SOURCE_FP_BROKEN source=${s.source} book=${book} bizday=${day} reason=${head}`)
+              broken.push(`${s.source}/${book}/${day}`)
+            }
             continue
           }
           if (rows < 0) continue
@@ -140,7 +187,17 @@ async function main() {
   } finally {
     await pool.end().catch(() => {})
   }
-  console.log(`SOURCE_FP_OK observed_on=${observedOn} written=${written}`)
+  console.log(`SOURCE_FP_OK observed_on=${observedOn} written=${written} broken=${broken.length}`)
+  if (broken.length && !dry) {
+    // 只投事实、不改退出码（probe-emit 红线）；缺 OO 三元组时 emitProbe 自己跳过。
+    await emitProbe({
+      probe: 'source_fp',
+      check: 'source_fp_read',
+      verdict: 'ERR',
+      detail: `${observedOn} 读坏 ${broken.length} 格（缺口不可补）：${broken.slice(0, 6).join(', ')}${broken.length > 6 ? ' …' : ''}`,
+      mode: 'hard',
+    })
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
