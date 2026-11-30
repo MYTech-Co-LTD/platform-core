@@ -84,8 +84,15 @@ const MONTH_GLOB = process.env.WIRE_MONTH_GLOB
 const SWAP_OFFSET_MONTH_MAX = numEnv('WIRE_SWAP_OFFSET_MONTH_MAX', 15000)
 const PGCRASH_WINDOW_MIN = numEnv('WIRE_PGCRASH_WINDOW_MIN', 15)
 const PGCRASH_STREAM = process.env.WIRE_PGCRASH_STREAM ?? 'openship_platform_core_data_pg_duckdb'
+// 新构件新鲜度容差（天）。**每个数字都必须来自实测的发布节奏**，不许拍（#534）：
+// 2026-11-30 按近三个月（09-01 起）的分区日期间隔实测——
+//   fct_hq_outbound 90 天、最大间隔 1；fct_branch_expense 89/1；fct_purchase 89/1；
+//   fct_inventory_snapshot 88/1（源端 D+1 22:35 发布 ⇒ 容差 4）；
+//   **fct_client_expense 只有 62 天有数据、最大间隔 4 天**（它是「其他出入库」，天然稀疏，
+//   实测 11-27..11-29 连续三天该接口返回 200 + 零行，不是故障）⇒ 容差 3 会每遇 4 天空档必红，
+//   2026-11-30 起已连红 120 次。按实测最大值 4 + 1 天余量取 5。
 const MARTS_FRESH_SPEC = process.env.WIRE_MARTS_FRESH_SPEC
-  ?? 'fct_hq_outbound:3 fct_branch_expense:3 fct_client_expense:3 fct_inventory_snapshot:4 fct_purchase:3'
+  ?? 'fct_hq_outbound:3 fct_branch_expense:3 fct_client_expense:5 fct_inventory_snapshot:4 fct_purchase:3'
 
 /** 反向测试钩子：每个 check 名都有一个 `WIRE_<NAME>_SELFTEST` 开关（与 shell 版同名同义）。 */
 function selftest(/** @type {string} */ check) {
