@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.415.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.0...v0.415.1) - 2026-11-30
+- 【修复】data: fct_client_expense 新鲜度容差 3 天低于实测最大空档 4 天——每天必红 ([#2987](https://github.com/MYTech-Co-LTD/platform-core/pull/2987), [35aaba0](https://github.com/MYTech-Co-LTD/platform-core/commit/35aaba0884267da436f37244fe2691de02da5f7c))
+- 【修复】data: 指纹测量把瞬时读失败当「未发布」静默吞掉——缺口补不回来 ([#2985](https://github.com/MYTech-Co-LTD/platform-core/pull/2985), [c14d6b3](https://github.com/MYTech-Co-LTD/platform-core/commit/c14d6b3c95e09a9cef70e6c81e1eb4b79dd3d60f))
+
+
 ## [0.415.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.414.1...v0.415.0) - 2026-11-29
 - 【修复】data: job_liveness 要认 cron 窗口——按间隔硬推对窗口化 job 必假红 ([#2983](https://github.com/MYTech-Co-LTD/platform-core/pull/2983), [0c308e1](https://github.com/MYTech-Co-LTD/platform-core/commit/0c308e12682dbc28d51f20d673615f950d10dfd5))
 - 【新增】data: 作业存活判据 + /opt 投递漂移判据——把「配好了但没在跑」变成探针 ([#2981](https://github.com/MYTech-Co-LTD/platform-core/pull/2981), [6787731](https://github.com/MYTech-Co-LTD/platform-core/commit/67877311a2b7f28daa9452d26ee0b91816dd5d79))
