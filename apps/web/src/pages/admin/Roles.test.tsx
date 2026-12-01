@@ -106,10 +106,12 @@ describe('AdminRolesPage 渲染冒烟', () => {
     fireEvent.click(screen.getByLabelText('店员二（u2）')) // 现成员 [u1] → [u1,u2]
     fireEvent.click(screen.getByLabelText('demo:manage')) // 原 codes [demo:view] → 差分 grant
     await okBtn()
+    // 默认 1s 在 CI 并发跑包时不够（2026-12-01 实测：同一 commit 本地 3/3 绿、CI 超时），
+    // 与同文件其它等待一致放宽到 5s——等待的是真实状态更新，不是掩盖失败。
     await waitFor(() => {
       expect(setAdminRoleMembers).toHaveBeenCalledWith('店长', ['u1', 'u2'])
       expect(grantAdminPermissionRole).toHaveBeenCalledWith('demo:manage', '店长')
-    })
+    }, { timeout: 5000 })
     expect(revokeAdminPermissionRole).not.toHaveBeenCalled()
     expect(deleteAdminRole).not.toHaveBeenCalled()
   })
