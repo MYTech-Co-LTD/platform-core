@@ -160,7 +160,8 @@ export const ROWS_RETRIES = 3
  * 带重试地取行数；用尽仍失败就把最后一次错误抛出去。
  * @param {any} pool @param {string} file @param {number} [attempts]
  * @param {(ms:number)=>Promise<void>} [sleep] 注入便于单测
- * @returns {Promise<number>}
+ * @param {string} [subject] 主体键列（透传给 fingerprintOf）
+ * @returns {Promise<{rows:number, contentHash:string, subjects:number, subjectsHash:string}>}
  */
 export async function rowsOfWithRetry(pool, file, attempts = ROWS_RETRIES, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), subject = 'branch_num') {
   let last
