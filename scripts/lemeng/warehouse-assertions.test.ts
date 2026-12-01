@@ -360,3 +360,19 @@ describe('㉒ S3 密钥数守卫（#2885）', () => {
     expect([...ADVISORY]).toContain('secrets')
   })
 })
+
+describe('expectedBoundaryYm —— 索引边界月 + 月界宽限', () => {
+  const cases: Array<[string, string, string]> = [
+    ['2026-12-01', '2026-10', '1 号只要求上上个月（上月还压不完）'],
+    ['2026-12-02', '2026-10', '2 号同上：压缩要到 03:10 才可能齐'],
+    ['2026-12-03', '2026-11', '3 号起才要求上个月'],
+    ['2026-12-31', '2026-11', '月内始终是上个月'],
+    ['2027-01-01', '2026-11', '跨年 1 号：上上个月 = 11 月'],
+    ['2027-01-03', '2026-12', '跨年 3 号：上个月 = 12 月'],
+    ['2026-03-01', '2026-01', '跨年边界：3 月 1 号 → 1 月'],
+  ]
+  it.each(cases)('%s ⇒ %s（%s）', async (today, want) => {
+    const { expectedBoundaryYm } = await import('./warehouse-assertions.mjs')
+    expect(expectedBoundaryYm(today)).toBe(want)
+  })
+})
