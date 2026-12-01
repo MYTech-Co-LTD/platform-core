@@ -232,7 +232,7 @@ export function findStagingModelRel(root, domain, table) {
  *
  * @param {string} root
  * @param {string} rel
- * @returns {{ rel: string, raw: unknown, domain: string, table: string, prefix: string, partitionBy: string[], markerColumn: string, schemaVersion: unknown, consumerVersion: unknown, columns: { name: string, type: string, nullable: boolean, expr: string, precision?: number, scale?: number, sensitivity?: string }[] } | null}
+ * @returns {{ rel: string, raw: unknown, domain: string, table: string, prefix: string, partitionBy: string[], markerColumn: string, subject: string[], schemaVersion: unknown, consumerVersion: unknown, columns: { name: string, type: string, nullable: boolean, expr: string, precision?: number, scale?: number, sensitivity?: string }[] } | null}
  */
 export function readContractDoc(root, rel) {
   /** @type {any} */
@@ -256,6 +256,10 @@ export function readContractDoc(root, rel) {
     // 但**加字段必须保持「不 coerce 成看似合法」**——缺省就是空数组 / ''，门禁自己判。
     partitionBy: Array.isArray(layout.partitionBy) ? layout.partitionBy.map(String) : [],
     markerColumn: typeof batch.markerColumn === 'string' ? batch.markerColumn : '',
+    // 主体键（覆盖度判据的分组键，§4.2 ⑤）：单列或数组，缺省 = 空数组（不参与判据，门禁自己判）。
+    subject: Array.isArray(doc?.subject)
+      ? doc.subject.map(String)
+      : (typeof doc?.subject === 'string' && doc.subject !== '' ? [doc.subject] : []),
     schemaVersion: doc?.schemaVersion,
     consumerVersion: doc?.consumerVersion,
     columns: cols.map((/** @type {any} */ c) => ({

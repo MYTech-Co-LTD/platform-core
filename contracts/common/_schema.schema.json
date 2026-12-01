@@ -61,7 +61,12 @@
       "description": "落盘布局。路径规范的正典是 docs/data-platform-handbook.md §4 与 layered design §4：`s3://<bucket>/<domain>/<table>/<date>/all.parquet`，分区名走 hive 风格 `键=值/`。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["prefix", "partitionStyle", "partitionBy", "fileName"],
+      "required": [
+        "prefix",
+        "partitionStyle",
+        "partitionBy",
+        "fileName"
+      ],
       "properties": {
         "prefix": {
           "description": "桶内前缀，相对 bucket 根。必须严格等于 `<domain>/<table>`（此跨字段等式由校验器补，见本文件 $comment 第 ② 条）。",
@@ -91,7 +96,10 @@
       "description": "批次标记声明。用途是幂等与可追溯：重跑同一批次要能认出「是同一批」而不是追加出重复行；下游也能按批次回溯「这批是什么时候、从哪个快照来的」。批次标记的**取值口径**（用采集时刻？源快照 id？）随接入 PR 按实际源定，本契约只声明它的列名与类型。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["markerColumn", "type"],
+      "required": [
+        "markerColumn",
+        "type"
+      ],
       "properties": {
         "markerColumn": {
           "description": "承载批次标记的列名。必须是 columns 里出现过的列（跨字段，由校验器补，见 $comment 第 ④ 条）。",
@@ -100,7 +108,14 @@
         },
         "type": {
           "description": "批次标记列的类型。**与 columns[].type 同一套词汇**（都是 DuckDB SQL 类型名，小写）——两处用不同拼法就会出现「列声明是 varchar、批次标记写 string」这种自相矛盾的契约。这里只收标识/时间类的标量：varchar / integer / bigint / date / timestamp / timestamptz（boolean、float、decimal、json 做批次标记没有意义，故不在枚举内）。",
-          "enum": ["varchar", "integer", "bigint", "date", "timestamp", "timestamptz"]
+          "enum": [
+            "varchar",
+            "integer",
+            "bigint",
+            "date",
+            "timestamp",
+            "timestamptz"
+          ]
         },
         "unique": {
           "description": "批次标记是否唯一标识一组行（幂等键）。true 时它可用于「同批次重跑 ⇒ 覆盖而非追加」的判据；不确定就别写（可选字段，不写 = 未声明，**不要写成 false 冒充已知**）。",
@@ -117,7 +132,9 @@
       "description": "列声明。这是契约的核心：**落盘时按这里的类型定型**，不是先落字符串再让下游 cast。",
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/column" }
+      "items": {
+        "$ref": "#/$defs/column"
+      }
     },
     "sourceFields": {
       "description": "**预留（本批不消费）**：源侧原始字段清单（名 + 类型），供生成器产出 `src.rest` 的 `data.schema`（设计 spec 的「步 2」）。留位是为了步 2 不再动格式。当前允许缺省。",
@@ -125,15 +142,31 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "type"],
+        "required": [
+          "name",
+          "type"
+        ],
         "properties": {
-          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-          "type": { "type": "string", "minLength": 1 }
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*$"
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          }
         }
+      }
+    },
+    "subject": {
+      "description": "主体键声明：一行代表「谁」——覆盖度判据（某天少了一半门店）与内容指纹的分组键都靠它。**数组形式**（单主体也写成 [\"branch_num\"]，保持单一形状；复合主体如 [\"branch_num\",\"order_no\"]，建议不超过 4 列）。取值必须是 columns 里声明过的列（跨字段，由校验器补，见 $comment 第 ⑤ 条）。**整键可不填**：不填 = 这条源暂不参与覆盖度判据。",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
       }
     }
   },
-
   "$defs": {
     "columnType": {
       "description": "允许的落盘类型。取 **DuckDB SQL 的类型名**（小写）——因为落盘是 DuckDB 写的 parquet、下游 staging 的 cast 目标也是 DuckDB SQL 类型，两边同一套词汇才谈得上「按契约校验」。\n\n⚠️ **`double` 故意不在枚举里**。这不是遗漏：pg_duckdb 不接受 `DOUBLE` 作为 cast 目标（报错 `type \"double\" is only a shell`，实测记录见 docs/superpowers/specs/2026-09-21-data-platform-layered-design.md §9 坑 #4），浮点要写 `float`、金额要写 `decimal`。把禁令写进枚举 = 让「照抄一个看起来正常的 cast」在契约层就失败，而不是等到物化时才炸。\n\n⚠️ 与 duckle 管线声明里的类型枚举（`string/int32/int64/float32/float64/bool/date/timestamp/time/decimal/json/binary/geometry`）**不是同一套词汇**，两边的逐项映射**尚未实测核对**，登记在 contracts/README.md §6 的待核对清单里。别把这里的名字直接抄进 duckle 的 `data.schema`。",
@@ -153,12 +186,15 @@
         "json"
       ]
     },
-
     "column": {
       "description": "一个列的声明。",
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "type", "nullable"],
+      "required": [
+        "name",
+        "type",
+        "nullable"
+      ],
       "properties": {
         "name": {
           "description": "落盘列名，小写下划线。",
@@ -196,23 +232,46 @@
         },
         "sensitivity": {
           "description": "敏感标记。只作血缘门（scripts/check-column-scope-monotonicity.mjs）的输入；不改变本列的落盘与投影。⚠️ 闭集的**真闸**在 scripts/check-data-contract.mjs 的 SENSITIVITY_KINDS——本文件没有校验器，改一处必须改两处。",
-          "enum": ["cost", "pii", "none"]
+          "enum": [
+            "cost",
+            "pii",
+            "none"
+          ]
         }
       },
       "allOf": [
         {
           "$comment": "decimal 必须给精度与标度：`decimal` 不带 (p,s) 在不同引擎里默认值不同，落盘口径会漂。",
           "if": {
-            "required": ["type"],
-            "properties": { "type": { "const": "decimal" } }
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "const": "decimal"
+              }
+            }
           },
-          "then": { "required": ["precision", "scale"] },
+          "then": {
+            "required": [
+              "precision",
+              "scale"
+            ]
+          },
           "else": {
             "$comment": "非 decimal 不许给 precision/scale —— 允许它就会出现「写了 18,2 的 varchar」，纯噪声。",
             "not": {
               "anyOf": [
-                { "required": ["precision"] },
-                { "required": ["scale"] }
+                {
+                  "required": [
+                    "precision"
+                  ]
+                },
+                {
+                  "required": [
+                    "scale"
+                  ]
+                }
               ]
             }
           }

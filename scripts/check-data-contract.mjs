@@ -190,7 +190,7 @@ const PARTITION_KEY_ALIASES = { 'lemeng/recon_source': { chunk: 'chunk_no' } }
  *
  * @param {{
  *   domain: string, table: string, prefix: string, partitionBy: string[],
- *   markerColumn: string, columns: { name: string, type: string, nullable: boolean, precision?: number, scale?: number }[],
+ *   markerColumn: string, subject?: string[], columns: { name: string, type: string, nullable: boolean, precision?: number, scale?: number }[],
  * }} c
  * @returns {string[]}
  */
@@ -228,7 +228,12 @@ export function crossFieldViolations(c) {
     out.push(`batch.markerColumn \`${c.markerColumn}\` 不是 columns 里声明的列（§4.2 ④）`)
   }
 
-  // ⑤ decimal 的 scale ≤ precision
+  // ⑤ 主体键的每一列都必须是已声明的列（覆盖度判据按它分组；拼错列名 = 判据永远空转）
+  for (const key of c.subject ?? []) {
+    if (!nameSet.has(key)) out.push(`subject 的 \`${key}\` 不是 columns 里声明的列（§4.2 ⑤）`)
+  }
+
+  // ⑥ decimal 的 scale ≤ precision
   for (const col of c.columns) {
     if (col.type !== 'decimal') continue
     const { precision, scale } = col
