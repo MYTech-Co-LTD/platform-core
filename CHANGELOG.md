@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.415.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.2...v0.415.3) - 2026-12-01
+- 【修复】data: 指纹观测改成每小时——源端发布晚到小时级，每天看一眼必丢格子 ([#2991](https://github.com/MYTech-Co-LTD/platform-core/pull/2991), [1c448cc](https://github.com/MYTech-Co-LTD/platform-core/commit/1c448ccb724b8316a1c1ff9f2b2f49ca290f4cab))
+
+
 ## [0.415.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.1...v0.415.2) - 2026-12-01
 - 【修复】data: 度量改名后 semantics_sync 每天写一半就中止——先删后插 ([#2989](https://github.com/MYTech-Co-LTD/platform-core/pull/2989), [41df2f4](https://github.com/MYTech-Co-LTD/platform-core/commit/41df2f4450da9eaf9cf70d1e1d7272098d0a4366))
 
