@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.416.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.5...v0.416.0) - 2026-12-01
+- 【新增】data: 主体键进契约 + 指纹扩三列——覆盖度与内容变化都有事实可依 ([#2999](https://github.com/MYTech-Co-LTD/platform-core/pull/2999), [1570ede](https://github.com/MYTech-Co-LTD/platform-core/commit/1570ede7c26fff8c8b49b86cdbb8e627b5246ca9))
+
+
 ## [0.415.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.4...v0.415.5) - 2026-12-01
 - 【修复】data: ㉔ 的边界月没有月界宽限——次月 1–2 号的上个月根本还压不完 ([#2995](https://github.com/MYTech-Co-LTD/platform-core/pull/2995), [e30d63f](https://github.com/MYTech-Co-LTD/platform-core/commit/e30d63fd6902c4a1bc5ff27276c43ddbe303bc92))
 
