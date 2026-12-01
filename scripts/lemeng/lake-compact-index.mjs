@@ -21,6 +21,7 @@
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
+import { shanghaiToday } from '../lib/time-semantics.mjs'
 
 /**
  * 从 scripts/lemeng/ 直接 createRequire(...)('pg') 会 MODULE_NOT_FOUND（pnpm 布局）；
@@ -111,7 +112,13 @@ export function lagMonths({ last_ok_ym, now = new Date() }) {
 
 /** 上一个自然月（UTC 口径，与 job 的 CST 03:40 排班兼容：此时上月已封）。 */
 export function lastMonth(now = new Date()) {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
+  // ⚠️ 必须按**东八区**取「今天是哪个月」：job 在 03:40 CST（= 前一天 19:40 UTC）跑，
+  // 月末那天的 UTC 月还没翻页 ⇒ 按 UTC 算出来的「上个月」会晚一整月。
+  // 2026-12-01 实测：`month=2026-11` 的对象 11-30 19:10Z 就写好了，而索引 job 在 19:40Z
+  // 仍按 UTC 认为今月=11 ⇒ lastMonth=2026-10，**写了 0 行**；㉔ 断言（按 CST 判）随即转红。
+  // 断言的判据在 shanghaiToday()，这里必须同源，否则每月 1 号必红一天。
+  const [y, m] = shanghaiToday(now).split('-').map(Number)
+  const d = new Date(Date.UTC(y, m - 1, 1))
   d.setUTCMonth(d.getUTCMonth() - 1)
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
 }

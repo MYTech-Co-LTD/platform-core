@@ -20,6 +20,12 @@ describe('lake-compact-index · 月份枚举', () => {
     expect(lastMonth(new Date('2026-11-26T19:40:00Z'))).toBe('2026-10')
     expect(lastMonth(new Date('2027-01-05T00:00:00Z'))).toBe('2026-12')
   })
+
+  it('★ 月末 19:40Z（= 次月 03:40 CST）必须算上刚过去的那个月——按 UTC 会晚一整月（2026-12-01 实测）', () => {
+    // 2026-11-30T19:40Z = 2026-12-01 03:40 CST ⇒ 上个月是 2026-11（不是 2026-10）
+    expect(lastMonth(new Date('2026-11-30T19:40:00Z'))).toBe('2026-11')
+    expect(lastMonth(new Date('2026-11-30T15:00:00Z'))).toBe('2026-10') // 23:00 CST 仍是 11 月 ⇒ 上月 10
+  })
 })
 
 describe('lake-compact-index · key 形状', () => {
