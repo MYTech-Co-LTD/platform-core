@@ -94,6 +94,30 @@ const PGCRASH_STREAM = process.env.WIRE_PGCRASH_STREAM ?? 'openship_platform_cor
 const MARTS_FRESH_SPEC = process.env.WIRE_MARTS_FRESH_SPEC
   ?? 'fct_hq_outbound:3 fct_branch_expense:3 fct_client_expense:5 fct_inventory_snapshot:4 fct_purchase:3'
 
+/**
+ * 索引「边界月」应该推进到的月份（CST），含**月界宽限**。
+ *
+ * 为什么不是简单的「上一个月」：一个自然月要到**次月**才可能压完——
+ *   · 该月最后一天的 T-2 数据按 D+1 发布（实测 22:35）；
+ *   · 压缩在 03:10 CST 跑，索引在 03:40；
+ *   · ⇒ 次月 2 号 03:40 之后才可能拿到完整的上个月。
+ * 2026-12-01 实测：`month=2026-11` 的文件 12-01 03:10 生成时比原始分区少 163 行
+ * （`parity month=4848 raw=5011`），索引 job 正确地拒绝写入；而断言从 12-01 00:00 起就要求
+ * 2026-11 ⇒ 每月必红约 27 小时。
+ * ⇒ 1–2 号只要求「上上个月」，3 号起才要求「上个月」。这是从发布/压缩/索引的**真实节奏**
+ *   推出来的，不是拍出来的天数（#534）。
+ *
+ * @param {string} [todayCst] `YYYY-MM-DD`（默认按东八区取今天）
+ * @returns {string} `YYYY-MM`
+ */
+export function expectedBoundaryYm(todayCst = shanghaiToday()) {
+  const [y, m, d] = String(todayCst).split('-').map(Number)
+  const back = d <= 2 ? 2 : 1
+  const base = new Date(Date.UTC(y, m - 1, 1))
+  base.setUTCMonth(base.getUTCMonth() - back)
+  return `${base.getUTCFullYear()}-${String(base.getUTCMonth() + 1).padStart(2, '0')}`
+}
+
 /** 反向测试钩子：每个 check 名都有一个 `WIRE_<NAME>_SELFTEST` 开关（与 shell 版同名同义）。 */
 function selftest(/** @type {string} */ check) {
   const key = `WIRE_${check.toUpperCase()}_SELFTEST`
@@ -451,9 +475,8 @@ async function checkCompactIndexShape(pool) {
   }
   if (srcs.length === 0) return { check: 'compact_index_shape', ok: true, verdict: 'OK', detail: 'OK 无已启用源' }
 
-  // 上一个自然月（CST）：today=2026-11-27 ⇒ prevYm=2026-10
-  const [ty, tm] = shanghaiToday().split('-').map(Number)
-  const prevYm = tm === 1 ? `${ty - 1}-12` : `${ty}-${String(tm - 1).padStart(2, '0')}`
+  // 边界月（CST），带月界宽限——推导见 expectedBoundaryYm。
+  const prevYm = expectedBoundaryYm()
   /** @type {string[]} */
   const bad = []
   /** @type {string[]} */
