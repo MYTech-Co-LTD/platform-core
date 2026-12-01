@@ -1,6 +1,6 @@
-sha256-of-rest b70fc08b9ad4180d38c8187ebb46358f49e18f31bd6c0011562911b86ce00c06
+sha256-of-rest 8d9b688a186b896452b37fd8488ac38c553db4c847832fbd72656a0cdd02f34f
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
-fcc8189e1012d5fbb8e2505025bed637dd01c7b4465ab86125d3eaa7f330eff3 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
+6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
 45eaa521a8eaf1d43f2cf73115c7e3abfcabffbf6ef98adb487c3302bcfd2a0b contracts/common/forms.submission.json ${REPO}/contracts/common/forms.submission.json 0644
 fd2a18bb7db1b17b97583b1c15ada2e1f409afb5f4a194d0c04e9f0ce8f721de contracts/common/lemeng.branch.json ${REPO}/contracts/common/lemeng.branch.json 0644
@@ -13,7 +13,7 @@ a6635f3e142256840340c18fab9d772fad5e369e30258f231d94deb72485bec2 contracts/commo
 29318aa19562ca618346b6c526e5b1639406fb8915c9d99a1f7190237c940303 contracts/common/lemeng.client_expense.json ${REPO}/contracts/common/lemeng.client_expense.json 0644
 295773011e6881d182895fd9a949a9a855e5da767b265fe286c3a54655e254cf contracts/common/lemeng.customer_analysis.json ${REPO}/contracts/common/lemeng.customer_analysis.json 0644
 01719ef7df2e8f48af53f57f271c43930ab5d6e81c8950898ee269ed50073a7c contracts/common/lemeng.inventory_movement.json ${REPO}/contracts/common/lemeng.inventory_movement.json 0644
-ac56d76053edbbc94f8c37b424b9c9281c9f2b09d706053709e6b94ad590b5de contracts/common/lemeng.inventory_snapshot.json ${REPO}/contracts/common/lemeng.inventory_snapshot.json 0644
+85e56350c8dda02a921a99c430bf406a8230b5f0eb260e5dc6ce0716038b2019 contracts/common/lemeng.inventory_snapshot.json ${REPO}/contracts/common/lemeng.inventory_snapshot.json 0644
 c21d94810de28ee9fbe88aa05f7f2653bcd5acf47d75ba642c7ec995db442e21 contracts/common/lemeng.item.json ${REPO}/contracts/common/lemeng.item.json 0644
 16bf391e2ef114b3678875d9e11480f71685f1e7474015d7ddd7cfbbb2555f2c contracts/common/lemeng.item_category.json ${REPO}/contracts/common/lemeng.item_category.json 0644
 2cc90b06288ca47ee576ab5a3323fe7f42e87ac6a4a14b9d1874a35184735bb3 contracts/common/lemeng.item_price.json ${REPO}/contracts/common/lemeng.item_price.json 0644

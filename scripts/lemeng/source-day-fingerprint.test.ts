@@ -4,7 +4,7 @@
 // （`system_book=<b>/bizday=<YYYY-MM-DD>/chunk=all.parquet`——猜错路径是这条线最常见的坑）；
 // ③ 表结构把**观测日**放进主键（同一天可被多次观测，历史保留），否则「变化」永远看不出来。
 import { describe, expect, it } from 'vitest'
-import { SOURCES, ensureTable, isNotPublished, observeDays, rowsOf, rowsOfWithRetry } from './source-day-fingerprint.mjs'
+import { SOURCES, ensureTable, fingerprintOf, isNotPublished, observeDays, rowsOf, rowsOfWithRetry } from './source-day-fingerprint.mjs'
 
 describe('source-day-fingerprint · 观测窗口', () => {
   const now = new Date('2026-11-28T05:00:00Z') // 13:00 CST
@@ -68,13 +68,44 @@ describe('source-day-fingerprint · 跳过 vs 读坏（2026-11-30 实测）', ()
 
   it('★ 瞬态失败会重试，成功即返回', async () => {
     let n = 0
-    const pool = { query: async () => { n += 1; if (n < 3) throw new Error('Unable to connect'); return { rows: [{ n: '7' }] } } }
-    await expect(rowsOfWithRetry(pool, 's3://x/y.parquet', 3, async () => {})).resolves.toBe(7)
+    const pool = { query: async () => { n += 1; if (n < 3) throw new Error('Unable to connect'); return { rows: [{ n: '7', content_hash: 'h', subjects: '2', subjects_hash: 's' }] } } }
+    const fp = await rowsOfWithRetry(pool, 's3://x/y.parquet', 3, async () => {})
+    expect(fp.rows).toBe(7)
+    expect(fp.subjects).toBe(2)
     expect(n).toBe(3)
   })
 
   it('★ 用尽仍失败 ⇒ 抛出去（由调用方记 BROKEN + 投探针，不静默）', async () => {
     const pool = { query: async () => { throw new Error('Unable to connect') } }
     await expect(rowsOfWithRetry(pool, 's3://x/y.parquet', 2, async () => {})).rejects.toThrow(/Unable to connect/)
+  })
+})
+
+describe('source-day-fingerprint · 主体键与三件套（#2985 之后）', () => {
+  it('★ SOURCES 的主体键必须与契约声明一致（两处漂开 = 覆盖度判据静默空转）', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { join } = await import('node:path')
+    for (const s of SOURCES) {
+      const rel = `contracts/common/lemeng.${s.source}.json`
+      const doc = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', rel), 'utf8'))
+      const declared = Array.isArray(doc.subject) ? doc.subject : (doc.subject ? [doc.subject] : [])
+      expect(declared, `${rel} 没声明 subject`).not.toHaveLength(0)
+      expect(declared).toContain(s.subject)
+    }
+  })
+
+  it('★ fingerprintOf 一次扫描拿三样，且排除 run 变量列 batch_id', async () => {
+    let sql = ''
+    const pool = { query: async (s: string) => { sql = s; return { rows: [{ n: '10', content_hash: 'h1', subjects: '3', subjects_hash: 's1' }] } } }
+    const fp = await fingerprintOf(pool, 's3://x/y.parquet', 'branch_num')
+    expect(fp).toEqual({ rows: 10, contentHash: 'h1', subjects: 3, subjectsHash: 's1' })
+    expect(sql).toContain('exclude (batch_id)')
+    expect(sql).toContain('cast(branch_num as varchar)')
+    expect(sql).not.toMatch(/\b(insert|update|delete)\b/i)
+  })
+
+  it('主体键列名非法 ⇒ 响亮失败（不拿用户输入拼 SQL）', async () => {
+    const pool = { query: async () => ({ rows: [] }) }
+    await expect(fingerprintOf(pool, 's3://x/y.parquet', "branch_num; drop table x")).rejects.toThrow(/非法/)
   })
 })

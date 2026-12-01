@@ -44,13 +44,16 @@ const BUCKET = process.env.LEMENG_ZOS_BUCKET ?? 'shanhai-data'
  * `lagDays` 是该源的**发布滞后**（源端 D 日的快照在 D+lagDays 才拿得到）——观测窗口从它开始，
  * 否则每天都会对它 SKIP 一次「文件不存在」（2026-11-28 实测：inventory_snapshot 没有 T-1，
  * 因为源端 D+1 22:35 才发布，见正典 §7 #1079）。
- * @type {Array<{source: string, books: number[], lagDays: number, file: (book: number, day: string) => string}>}
+ * @type {Array<{source: string, books: number[], lagDays: number, subject: string, file: (book: number, day: string) => string}>}
  */
 export const SOURCES = [
   {
     source: 'inventory_snapshot',
     books: [3120, 64188],
-    lagDays: 2, // 源端 D+1 22:35 发布 ⇒ 采集主窗 T-2、兜底 T-3（#1079 实测）
+    lagDays: 2,
+    // 主体键：与 contracts/common/lemeng.inventory_snapshot.json 的 `subject` 一致（护栏测试比对，
+    // 不在运行时读契约——脚本要能在没有仓的容器里跑，一致性靠机检保证）。
+    subject: 'branch_num', // 源端 D+1 22:35 发布 ⇒ 采集主窗 T-2、兜底 T-3（#1079 实测）
     file: (book, day) => `s3://${BUCKET}/lemeng/inventory_snapshot/system_book=${book}/bizday=${day}/chunk=all.parquet`,
   },
 ]
@@ -77,9 +80,16 @@ export async function ensureTable(pool) {
       bizday       date        not null,
       observed_on  date        not null,
       rows         bigint      not null check (rows >= 0),
+      content_hash   text,
+      subjects       bigint,
+      subjects_hash  text,
       built_at     timestamptz not null default now(),
       primary key (source, system_book, bizday, observed_on)
     );
+    -- 老表补列（幂等）：量「内容变没变」与「主体齐不齐」要它们
+    alter table data.source_day_fingerprint add column if not exists content_hash  text;
+    alter table data.source_day_fingerprint add column if not exists subjects      bigint;
+    alter table data.source_day_fingerprint add column if not exists subjects_hash text;
     comment on table data.source_day_fingerprint is
       '可变窗口测量（时序方法论 §4）：同一 (源,账套,营业日) 在不同观测日的行数指纹；'
       'rows 变化 = 这天在首采后仍被重写。至少 2 个观测日才能下结论。';
@@ -90,6 +100,42 @@ export async function ensureTable(pool) {
 export async function rowsOf(pool, file) {
   const r = await pool.query(`select * from duckdb.query($$select count(*) n from read_parquet('${file}')$$)`)
   return Number(r.rows[0]?.n ?? -1)
+}
+
+/**
+ * 一次扫描同时拿三样东西（#2984 之后补两样，2026-12-01）：
+ *   · rows           —— 行数（老的「可变窗口」判据）
+ *   · contentHash    —— **业务列**内容指纹（排除 run 变量列 batch_id）：行数不变、值变了也能看出来
+ *   · subjects/hash  —— 主体集合大小与集合指纹（覆盖度判据：行数稳但门店换人时，只有集合能抓到）
+ *
+ * 排除列为什么必须显式：`columns(* exclude (…))` 会把**新加的 run 变量列**默认算进去，
+ * 那种列一变指纹就变，判据立刻失去意义。
+ *
+ * @param {any} pool @param {string} file @param {string} subject 主体键列（**来自契约声明**，不是这里猜的）
+ * @returns {Promise<{rows:number, contentHash:string, subjects:number, subjectsHash:string}>}
+ */
+export async function fingerprintOf(pool, file, subject) {
+  if (!/^[a-z][a-z0-9_]*$/.test(String(subject ?? ''))) {
+    throw new Error(`主体键列名非法：${String(subject)}`)
+  }
+  const sql = `with base as (
+      select concat_ws('|', columns(* exclude (batch_id))) as c,
+             cast(${subject} as varchar) as s
+        from read_parquet('${file}')
+    )
+    select count(*) as n,
+           md5(string_agg(c, '|' order by c)) as content_hash,
+           count(distinct s) as subjects,
+           md5(string_agg(distinct s, ',' order by s)) as subjects_hash
+      from base`
+  const r = await pool.query(`select * from duckdb.query($${sql}$$)`)
+  const row = r.rows[0] ?? {}
+  return {
+    rows: Number(row.n ?? -1),
+    contentHash: String(row.content_hash ?? ''),
+    subjects: Number(row.subjects ?? -1),
+    subjectsHash: String(row.subjects_hash ?? ''),
+  }
 }
 
 /**
@@ -116,11 +162,11 @@ export const ROWS_RETRIES = 3
  * @param {(ms:number)=>Promise<void>} [sleep] 注入便于单测
  * @returns {Promise<number>}
  */
-export async function rowsOfWithRetry(pool, file, attempts = ROWS_RETRIES, sleep = (ms) => new Promise((r) => setTimeout(r, ms))) {
+export async function rowsOfWithRetry(pool, file, attempts = ROWS_RETRIES, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), subject = 'branch_num') {
   let last
   for (let i = 1; i <= attempts; i += 1) {
     try {
-      return await rowsOf(pool, file)
+      return await fingerprintOf(pool, file, subject)
     } catch (e) {
       last = e
       if (i < attempts) await sleep(1000 * i)
@@ -154,9 +200,9 @@ async function main() {
       for (const book of s.books) {
         for (const day of observeDays(days, s.lagDays)) {
           const file = s.file(book, day)
-          let rows
+          let fp
           try {
-            rows = await rowsOfWithRetry(pool, file)
+            fp = await rowsOfWithRetry(pool, file, ROWS_RETRIES, undefined, s.subject)
           } catch (e) {
             const msg = e instanceof Error ? e.message : String(e)
             const head = msg.split('\n')[0].slice(0, 120)
@@ -169,18 +215,21 @@ async function main() {
             }
             continue
           }
-          if (rows < 0) continue
+          if (fp.rows < 0) continue
           if (!dry) {
             await pool.query(
-              `insert into data.source_day_fingerprint (source, system_book, bizday, observed_on, rows)
-               values ($1,$2,$3::date,$4::date,$5)
+              `insert into data.source_day_fingerprint
+                 (source, system_book, bizday, observed_on, rows, content_hash, subjects, subjects_hash)
+               values ($1,$2,$3::date,$4::date,$5,$6,$7,$8)
                on conflict (source, system_book, bizday, observed_on)
-               do update set rows = excluded.rows, built_at = now()`,
-              [s.source, book, day, observedOn, rows],
+               do update set rows = excluded.rows, content_hash = excluded.content_hash,
+                             subjects = excluded.subjects, subjects_hash = excluded.subjects_hash,
+                             built_at = now()`,
+              [s.source, book, day, observedOn, fp.rows, fp.contentHash, fp.subjects, fp.subjectsHash],
             )
           }
           written += 1
-          console.log(`SOURCE_FP source=${s.source} book=${book} bizday=${day} observed_on=${observedOn} rows=${rows}`)
+          console.log(`SOURCE_FP source=${s.source} book=${book} bizday=${day} observed_on=${observedOn} rows=${fp.rows} subjects=${fp.subjects} hash=${fp.contentHash.slice(0, 8)} subj=${fp.subjectsHash.slice(0, 8)}`)
         }
       }
     }
