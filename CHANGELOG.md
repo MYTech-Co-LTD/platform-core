@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.415.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.4...v0.415.5) - 2026-12-01
+- 【修复】data: ㉔ 的边界月没有月界宽限——次月 1–2 号的上个月根本还压不完 ([#2995](https://github.com/MYTech-Co-LTD/platform-core/pull/2995), [e30d63f](https://github.com/MYTech-Co-LTD/platform-core/commit/e30d63fd6902c4a1bc5ff27276c43ddbe303bc92))
+
+
 ## [0.415.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.3...v0.415.4) - 2026-12-01
 - 【修复】data: 压缩索引按 UTC 算「上个月」，月末那轮晚一整月——每月 1 号必红 ([#2993](https://github.com/MYTech-Co-LTD/platform-core/pull/2993), [6e679e1](https://github.com/MYTech-Co-LTD/platform-core/commit/6e679e1fed226c4b50243118fb38c1d3648aecba))
 
