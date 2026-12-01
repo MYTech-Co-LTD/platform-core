@@ -1437,10 +1437,14 @@ async function main() {
       // 可选字段，「缺省」才是「未声明」的合法态（写侧 `== null` 收口）。
       return drill === undefined ? row : { ...row, drill }
     })
-    for (const d of defs) await upsertL1Metric(pool, d)
-    // 删除侧：仓内声明里已经不存在的 L1 行（双向差集；作用域被 deleteStaleL1Metrics 钉在
-    // org='platform' and source='l1'，碰不到任何租户的 L2 行）
+    // 删除侧**必须先行**：`metrics_title_per_dept_uq` 是 (org, coalesce(owner_dept,''), lower(title))，
+    // 而 upsert 的冲突键只有 (org, id)——**度量改名（id 变、title 不变）时**，旧行会一直挡着新 id
+    // 的 insert。2026-11-23 #2751 把 `…sale_achievement_rate → …sale_rate`、`…progress_rate → …sale_pace`
+    // 之后，`data.semantics_sync` 从 11-27 起每天红、且**写一半就中止**（词表长期部分陈旧，
+    // 直接影响问数的工具面）。先删后插，同一份声明集内改名即可自愈。
+    // 作用域被 deleteStaleL1Metrics 钉在 org='platform' and source='l1'，碰不到任何租户的 L2 行。
     await deleteStaleL1Metrics(pool, declared.map((d) => d.id))
+    for (const d of defs) await upsertL1Metric(pool, d)
 
     // 回读一次，把「真的写进去了」当作验收面（不拿「函数没抛错」当成功）
     const after = await loadPlatformCatalog(pool)
