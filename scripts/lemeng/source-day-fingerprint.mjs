@@ -128,7 +128,10 @@ export async function fingerprintOf(pool, file, subject) {
            count(distinct s) as subjects,
            md5(string_agg(distinct s, ',' order by s)) as subjects_hash
       from base`
-  const r = await pool.query(`select * from duckdb.query($${sql}$$)`)
+  // ⚠️ 不能用模板字面量写 `$${sql}$$`——JS 会把它解析成「一个 $ + 插值 + 两个 $」，
+  // 生成的 SQL 变成 `query($with base …$$)`，pg 直接报 syntax error at or near "$"
+  // （2026-12-01 真机踩到：部署后整轮把所有格子打成 SOURCE_FP_BROKEN）。
+  const r = await pool.query('select * from duckdb.query($$' + sql + '$$)')
   const row = r.rows[0] ?? {}
   return {
     rows: Number(row.n ?? -1),
