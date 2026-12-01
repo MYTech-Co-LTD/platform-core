@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.415.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.1...v0.415.2) - 2026-12-01
+- 【修复】data: 度量改名后 semantics_sync 每天写一半就中止——先删后插 ([#2989](https://github.com/MYTech-Co-LTD/platform-core/pull/2989), [41df2f4](https://github.com/MYTech-Co-LTD/platform-core/commit/41df2f4450da9eaf9cf70d1e1d7272098d0a4366))
+
+
 ## [0.415.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.0...v0.415.1) - 2026-11-30
 - 【修复】data: fct_client_expense 新鲜度容差 3 天低于实测最大空档 4 天——每天必红 ([#2987](https://github.com/MYTech-Co-LTD/platform-core/pull/2987), [35aaba0](https://github.com/MYTech-Co-LTD/platform-core/commit/35aaba0884267da436f37244fe2691de02da5f7c))
 - 【修复】data: 指纹测量把瞬时读失败当「未发布」静默吞掉——缺口补不回来 ([#2985](https://github.com/MYTech-Co-LTD/platform-core/pull/2985), [c14d6b3](https://github.com/MYTech-Co-LTD/platform-core/commit/c14d6b3c95e09a9cef70e6c81e1eb4b79dd3d60f))
