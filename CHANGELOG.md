@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.415.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.3...v0.415.4) - 2026-12-01
+- 【修复】data: 压缩索引按 UTC 算「上个月」，月末那轮晚一整月——每月 1 号必红 ([#2993](https://github.com/MYTech-Co-LTD/platform-core/pull/2993), [6e679e1](https://github.com/MYTech-Co-LTD/platform-core/commit/6e679e1fed226c4b50243118fb38c1d3648aecba))
+
+
 ## [0.415.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.2...v0.415.3) - 2026-12-01
 - 【修复】data: 指纹观测改成每小时——源端发布晚到小时级，每天看一眼必丢格子 ([#2991](https://github.com/MYTech-Co-LTD/platform-core/pull/2991), [1c448cc](https://github.com/MYTech-Co-LTD/platform-core/commit/1c448ccb724b8316a1c1ff9f2b2f49ca290f4cab))
 
