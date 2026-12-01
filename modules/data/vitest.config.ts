@@ -44,6 +44,8 @@ export default defineConfig({
           name: 'console',
           environment: 'happy-dom',
           include: ['console/**/*.test.{ts,tsx}'],
+          // 全局等待口径 10s：CI 并发下 1s/5s 都出现过等不到（见 test-setup.ts 头注）。
+          setupFiles: ['./console/test-setup.ts'],
         },
       },
     ],
