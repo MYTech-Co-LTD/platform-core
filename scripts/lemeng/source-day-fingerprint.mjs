@@ -102,29 +102,56 @@ export async function rowsOf(pool, file) {
   return Number(r.rows[0]?.n ?? -1)
 }
 
+/** 内容指纹要排除的「run 变量列」——它们每轮必变，算进去指纹就永远在变。 */
+export const CONTENT_EXCLUDE = ['batch_id']
+
+/**
+ * 该文件真实有哪些列（按名排序）。
+ *
+ * ⚠️ 为什么不用 `columns(* exclude (…))`（2026-12-01 实测事故）：它在 pg_duckdb 的
+ * `duckdb.query($$ … $$)` 查询字符串边界上**行为不确定**——同一个表达式，3120 三天算出
+ * 同一个 hash（其实是 `md5('')`：`count(distinct c) = 1`、`md5(min(c)) = md5('')`），
+ * 而 64188 三天算出的却各不相同。**不报错、只给恒定值** ⇒ 判据永远报「没变」。
+ * 结论：任何可能静默降级的构造都不进判据路径；列清单显式取。
+ *
+ * @param {any} pool @param {string} file @returns {Promise<string[]>}
+ */
+export async function columnsOf(pool, file) {
+  const r = await pool.query("select * from duckdb.query($$describe select * from read_parquet('" + file + "')$$)")
+  return (r.rows ?? []).map((/** @type {any} */ x) => String(x.column_name ?? '')).filter(Boolean)
+}
+
 /**
  * 一次扫描同时拿三样东西（#2984 之后补两样，2026-12-01）：
  *   · rows           —— 行数（老的「可变窗口」判据）
- *   · contentHash    —— **业务列**内容指纹（排除 run 变量列 batch_id）：行数不变、值变了也能看出来
+ *   · contentHash    —— **业务列**内容指纹（排除 run 变量列）：行数不变、值变了也能看出来
  *   · subjects/hash  —— 主体集合大小与集合指纹（覆盖度判据：行数稳但门店换人时，只有集合能抓到）
  *
- * 排除列为什么必须显式：`columns(* exclude (…))` 会把**新加的 run 变量列**默认算进去，
- * 那种列一变指纹就变，判据立刻失去意义。
+ * 三个设计要点，每条都对应一次真机教训：
+ *   ① **显式列名 + 排序**：列序变了（加列/重写）不该被判成内容变化；顺序靠排序抹平。
+ *   ② **可交换聚合 `bit_xor(hash(c))`**，不是 `string_agg`：后者要把整表拼成一个巨大字符串，
+ *      小表没事、`retail_order_line` 那种百万行级会 OOM。`bit_xor` 恒定内存、与行序无关。
+ *   ③ `subjects_hash` 仍用 `string_agg`——主体是**小基数**（门店级），与 ② 的风险不同量级。
  *
  * @param {any} pool @param {string} file @param {string} subject 主体键列（**来自契约声明**，不是这里猜的）
+ * @param {string[]} [columns] 该文件的列名（已取过就传进来，省一次 describe）
  * @returns {Promise<{rows:number, contentHash:string, subjects:number, subjectsHash:string}>}
  */
-export async function fingerprintOf(pool, file, subject) {
+export async function fingerprintOf(pool, file, subject, columns) {
   if (!/^[a-z][a-z0-9_]*$/.test(String(subject ?? ''))) {
     throw new Error(`主体键列名非法：${String(subject)}`)
   }
+  const all = columns ?? (await columnsOf(pool, file))
+  const keep = all.filter((/** @type {string} */ c) => !CONTENT_EXCLUDE.includes(c)).sort()
+  if (keep.length === 0) throw new Error('内容指纹没有可用列（全被排除？）')
+  const expr = keep.map((/** @type {string} */ c) => `cast("${c}" as varchar)`).join(", '|', ")
   const sql = `with base as (
-      select concat_ws('|', columns(* exclude (batch_id))) as c,
+      select concat_ws('|', ${expr}) as c,
              cast(${subject} as varchar) as s
         from read_parquet('${file}')
     )
     select count(*) as n,
-           md5(string_agg(c, '|' order by c)) as content_hash,
+           md5(cast(count(*) as varchar) || '|' || cast(bit_xor(hash(c)) as varchar)) as content_hash,
            count(distinct s) as subjects,
            md5(string_agg(distinct s, ',' order by s)) as subjects_hash
       from base`
@@ -170,7 +197,9 @@ export async function rowsOfWithRetry(pool, file, attempts = ROWS_RETRIES, sleep
   let last
   for (let i = 1; i <= attempts; i += 1) {
     try {
-      return await fingerprintOf(pool, file, subject)
+      // 列清单每次重试都重新取：文件可能是刚被重写的（新增列），缓存反而会错配列名。
+      const cols = await columnsOf(pool, file)
+      return await fingerprintOf(pool, file, subject, cols)
     } catch (e) {
       last = e
       if (i < attempts) await sleep(1000 * i)
@@ -198,6 +227,8 @@ async function main() {
   let written = 0
   /** @type {string[]} 读坏了（不是「还没发布」）的格子 */
   const broken = []
+  /** @type {Map<string, string[]>} source|book → 本轮各观测日的 content_hash */
+  const hashesByKey = new Map()
   try {
     if (!dry) await ensureTable(pool)
     for (const s of SOURCES) {
@@ -232,6 +263,10 @@ async function main() {
               [s.source, book, day, observedOn, fp.rows, fp.contentHash, fp.subjects, fp.subjectsHash],
             )
           }
+          const k = `${s.source}|${book}`
+          const arr = hashesByKey.get(k)
+          if (arr) arr.push(fp.contentHash)
+          else hashesByKey.set(k, [fp.contentHash])
           written += 1
           console.log(`SOURCE_FP source=${s.source} book=${book} bizday=${day} observed_on=${observedOn} rows=${fp.rows} subjects=${fp.subjects} hash=${fp.contentHash.slice(0, 8)} subj=${fp.subjectsHash.slice(0, 8)}`)
         }
@@ -241,6 +276,26 @@ async function main() {
     await pool.end().catch(() => {})
   }
   console.log(`SOURCE_FP_OK observed_on=${observedOn} written=${written} broken=${broken.length}`)
+
+  // ── 计量器具自检（2026-12-01 加，因为刚被同类问题骗过一次）─────────────────────────
+  // 正常数据的**多个不同营业日，内容不可能完全相同**。若同一 (源,账套) 下所有观测日的
+  // content_hash 全等，只有两种解释：真的没变（极罕见，值得人看一眼），或者**仪器坏了**
+  // （`columns(*)` 那次就是这样：三天都是 md5('')，判据永远报「没变」）。
+  // 这条不需要知道正确值，只需要知道「不该这么巧」。
+  if (!dry) {
+    for (const [k, hs] of hashesByKey) {
+      if (hs.length < 2) continue
+      if (new Set(hs).size !== 1) continue
+      console.log(`SOURCE_FP_CONSTANT key=${k} hash=${hs[0].slice(0, 8)} n=${hs.length}`)
+      await emitProbe({
+        probe: 'source_fp',
+        check: 'source_fp_constant',
+        verdict: 'ERR',
+        detail: `${k} 的 ${hs.length} 个观测日 content_hash 全等（${hs[0].slice(0, 12)}）——要么真没变，要么指纹仪器失效`,
+        mode: 'hard',
+      })
+    }
+  }
   if (broken.length && !dry) {
     // 只投事实、不改退出码（probe-emit 红线）；缺 OO 三元组时 emitProbe 自己跳过。
     await emitProbe({

@@ -67,12 +67,21 @@ describe('source-day-fingerprint · 跳过 vs 读坏（2026-11-30 实测）', ()
   })
 
   it('★ 瞬态失败会重试，成功即返回', async () => {
-    let n = 0
-    const pool = { query: async () => { n += 1; if (n < 3) throw new Error('Unable to connect'); return { rows: [{ n: '7', content_hash: 'h', subjects: '2', subjects_hash: 's' }] } } }
+    let tries = 0
+    const pool = {
+      query: async (s: string) => {
+        if (String(s).includes('describe')) {
+          tries += 1
+          if (tries < 3) throw new Error('Unable to connect')
+          return { rows: [{ column_name: 'branch_num' }] }
+        }
+        return { rows: [{ n: '7', content_hash: 'h', subjects: '2', subjects_hash: 's' }] }
+      },
+    }
     const fp = await rowsOfWithRetry(pool, 's3://x/y.parquet', 3, async () => {})
     expect(fp.rows).toBe(7)
     expect(fp.subjects).toBe(2)
-    expect(n).toBe(3)
+    expect(tries).toBe(3)
   })
 
   it('★ 用尽仍失败 ⇒ 抛出去（由调用方记 BROKEN + 投探针，不静默）', async () => {
@@ -94,17 +103,39 @@ describe('source-day-fingerprint · 主体键与三件套（#2985 之后）', ()
     }
   })
 
-  it('★ fingerprintOf 一次扫描拿三样，且排除 run 变量列 batch_id', async () => {
-    let sql = ''
-    const pool = { query: async (s: string) => { sql = s; return { rows: [{ n: '10', content_hash: 'h1', subjects: '3', subjects_hash: 's1' }] } } }
+  it('★ 用显式列 + 可交换聚合，且绝不出现 columns(*)（2026-12-01 假绿事故）', async () => {
+    const sqls: string[] = []
+    const pool = {
+      query: async (s: string) => {
+        sqls.push(s)
+        if (s.includes('describe')) {
+          return { rows: [{ column_name: 'branch_num' }, { column_name: 'batch_id' }, { column_name: 'bizday' }] }
+        }
+        return { rows: [{ n: '10', content_hash: 'h1', subjects: '3', subjects_hash: 's1' }] }
+      },
+    }
     const fp = await fingerprintOf(pool, 's3://x/y.parquet', 'branch_num')
     expect(fp).toEqual({ rows: 10, contentHash: 'h1', subjects: 3, subjectsHash: 's1' })
-    expect(sql).toContain('exclude (batch_id)')
-    // ★ 外层包装必须真的是 query($$ … $$)——模板字面量会把 `$${sql}` 拆坏（2026-12-01 真机踩到）
+    const sql = sqls[sqls.length - 1] ?? ''
+    // ① 列清单来自 describe，不是星号展开
+    expect(sqls[0]).toContain('describe select * from read_parquet')
+    // ② 判据 SQL 里**不许**出现 columns(*) —— 它会在 pg_duckdb 边界上静默塌成 md5('')
+    expect(sql).not.toContain('columns(*)')
+    expect(sql).toContain('cast("branch_num" as varchar)')
+    // ③ 聚合可交换（恒定内存，能扩到百万行），不是 string_agg 整表拼接
+    expect(sql).toContain('bit_xor(hash(c))')
+    // ④ 包装形态正确（模板字面量会把两个美元符拆坏）
     expect(sql.startsWith('select * from duckdb.query($$with base')).toBe(true)
     expect(sql.endsWith('$$)')).toBe(true)
-    expect(sql).toContain('cast(branch_num as varchar)')
     expect(sql).not.toMatch(/\b(insert|update|delete)\b/i)
+  })
+
+  it('★ 排除列不进表达式；列按名排序（列序变了不该判成内容变化）', async () => {
+    let sql = ''
+    const pool = { query: async (s: string) => { sql = s; return { rows: [{ n: '1', content_hash: 'h', subjects: '1', subjects_hash: 's' }] } } }
+    await fingerprintOf(pool, 's3://x/y.parquet', 'branch_num', ['z_last', 'batch_id', 'a_first'])
+    expect(sql).not.toContain('batch_id')
+    expect(sql.indexOf('a_first')).toBeLessThan(sql.indexOf('z_last'))
   })
 
   it('主体键列名非法 ⇒ 响亮失败（不拿用户输入拼 SQL）', async () => {
