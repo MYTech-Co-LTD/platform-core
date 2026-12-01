@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.416.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.416.0...v0.416.1) - 2026-12-01
+- 【修复】data: 指纹 SQL 的美元符包装被模板字面量拆坏——部署后整轮全 BROKEN ([#3001](https://github.com/MYTech-Co-LTD/platform-core/pull/3001), [f0044f3](https://github.com/MYTech-Co-LTD/platform-core/commit/f0044f309edbc60bae7662b343e8fa48e7fa9e8a))
+
+
 ## [0.416.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.415.5...v0.416.0) - 2026-12-01
 - 【新增】data: 主体键进契约 + 指纹扩三列——覆盖度与内容变化都有事实可依 ([#2999](https://github.com/MYTech-Co-LTD/platform-core/pull/2999), [1570ede](https://github.com/MYTech-Co-LTD/platform-core/commit/1570ede7c26fff8c8b49b86cdbb8e627b5246ca9))
 
