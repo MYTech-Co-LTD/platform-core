@@ -212,8 +212,11 @@ describe('体系地图·本体图', () => {
     await waitFor(() => expect(screen.getByText('57')).toBeInTheDocument())
     const clickCalls = chart.on.mock.calls.filter((c) => c[0] === 'click')
     const handler = clickCalls[clickCalls.length - 1]?.[1] as (p: unknown) => void
-    handler({ dataType: 'node', data: { id: 'entity:门店' } })
-    await waitFor(() => expect(screen.getByText('3 个指标挂在这个对象上')).toBeInTheDocument())
+    // async act：handler 内的 setState 在 React 19 并发批处理下会被推到微任务，
+    // 同步调用（不包 act）在 CI 慢机上会整帧丢掉 ⇒ waitFor 无论等多久都等不到。
+    // 同一文件的「指标节点」用例早就这么写了（#2726）；这里补齐。
+    await act(async () => { handler({ dataType: 'node', data: { id: 'entity:门店' } }) })
+    await waitFor(() => expect(screen.getByText('3 个指标挂在这个对象上')).toBeInTheDocument(), { timeout: 5000 })
     expect(document.querySelector('[data-testid="lineage-canvas"]')).toBeNull()
     const lineageCalls = m.mock.calls.filter((c) => String(c[0]).includes('/lineage/'))
     expect(lineageCalls).toHaveLength(0)
