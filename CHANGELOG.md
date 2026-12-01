@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.416.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.416.1...v0.416.2) - 2026-12-01
+- 【修复】data: 内容指纹改成显式列 + 可交换聚合，并加「指纹不能恒定」自检 ([#3003](https://github.com/MYTech-Co-LTD/platform-core/pull/3003), [cb0cff5](https://github.com/MYTech-Co-LTD/platform-core/commit/cb0cff5d8908d9492f9eaf8dbcfa5f62d8be9636))
+
+
 ## [0.416.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.416.0...v0.416.1) - 2026-12-01
 - 【修复】data: 指纹 SQL 的美元符包装被模板字面量拆坏——部署后整轮全 BROKEN ([#3001](https://github.com/MYTech-Co-LTD/platform-core/pull/3001), [f0044f3](https://github.com/MYTech-Co-LTD/platform-core/commit/f0044f309edbc60bae7662b343e8fa48e7fa9e8a))
 
