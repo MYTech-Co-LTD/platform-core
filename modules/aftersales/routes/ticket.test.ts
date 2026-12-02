@@ -299,12 +299,16 @@ describePg('工单域', () => {
     const res = await appGuest.request('/guest/settlement-orders?storeCode=S01')
     expect(res.status).toBe(200)
     const body = (await res.json()) as {
-      orders: { orderNo: string; source: string; bizday: string; lines: { itemCode: string; lineKey: string; priceMinor: number }[] }[]
+      orders: {
+        orderNo: string; source: string; bizday: string
+        lines: { itemCode: string; lineKey: string; priceMinor: number; unitName: string | null }[]
+      }[]
     }
     const mo = body.orders.find((o) => o.orderNo === 'MO3120992607050085')
     expect(mo, 'S01 应看到 MO 行').toBeDefined()
     expect(mo!.source).toBe('transfer')
-    expect(mo!.lines[0]).toMatchObject({ itemCode: 'I001', lineKey: '0', priceMinor: 500 })
+    // unitName（2026-12-02）：选行后展示基本单位；夹具 MO 行 item_unit='箱'
+    expect(mo!.lines[0]).toMatchObject({ itemCode: 'I001', lineKey: '0', priceMinor: 500, unitName: '箱' })
 
     const noStore = await appGuest.request('/guest/settlement-orders')
     expect(noStore.status).toBe(400)

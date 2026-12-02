@@ -17,7 +17,7 @@ const ctx = (attachments: { value: unknown[] } = { value: [] }) =>
     // #500 段③：建单挂原单——提交侧读「选中门店 + 选中结算单行（含所属单号）」
     selectedStore: { value: 'S01' },
     selectedLine: {
-      value: { itemCode: 'I001', itemName: '测试商品', lineKey: '0', quantity: 30, priceMinor: 500, orderNo: 'MO3120992607050085' },
+      value: { itemCode: 'I001', itemName: '测试商品', lineKey: '0', quantity: 30, priceMinor: 500, unitName: '箱', orderNo: 'MO3120992607050085' },
     },
     attachments,
   } as never)

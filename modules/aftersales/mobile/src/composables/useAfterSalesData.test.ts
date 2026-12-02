@@ -19,7 +19,7 @@ beforeEach(() => {
     { id: 1, employee_name: '张三', employee_phonenumber: '138', store_info: '3', status: '通过', _ctime: '', _mtime: '' },
   ])
   settlementOrders.mockReset().mockResolvedValue([
-    { orderNo: 'MO3120992607050085', source: 'transfer', bizday: '2026-10-07', createTime: null, lines: [{ itemCode: 'I001', itemName: '测试商品', lineKey: '0', quantity: 30, priceMinor: 500 }] },
+    { orderNo: 'MO3120992607050085', source: 'transfer', bizday: '2026-10-07', createTime: null, lines: [{ itemCode: 'I001', itemName: '测试商品', lineKey: '0', quantity: 30, priceMinor: 500, unitName: '箱' }] },
   ])
 })
 
