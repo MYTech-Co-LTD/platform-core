@@ -610,8 +610,10 @@ async function main() {
        select m.org,
               'wholesale' as source,
               m.store_code, m.store_name, m.order_no, m.bizday, m.create_time,
-              m.item_code, m.item_name, m.order_detail_num::text as line_key,
-              m.lot_number as lot_no, m.item_unit,
+              -- ⚠️ 列顺序必须与上面的 MO 分支逐位一致（union all 按位置对齐）：
+              -- item_code, item_name, lot_no, item_unit, line_key, ...
+              m.item_code, m.item_name, m.lot_number as lot_no, m.item_unit,
+              m.order_detail_num::text as line_key,
               m.quantity, m.money, m.price_minor, m.client_fid
          from wo_mapped m`,
       ovFids.length > 0 ? [ovFids, ovCodes] : undefined,
