@@ -332,6 +332,10 @@ export type TicketDetailRow = TicketListRow & {
   amount_type?: 'ratio' | 'fixed' | null
   refund_ratio?: number | null
   related_order?: string | null
+  /** 结算行单位（2026-12-02，建单时冻结）；null = 存量/无单位 */
+  settlement_unit?: string | null
+  /** 后台处理意见（售后意见）；未处理时为空串 */
+  opinion?: string
   attachments?: Array<{ id: number; url: string | null }>
 }
 

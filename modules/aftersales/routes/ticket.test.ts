@@ -432,6 +432,9 @@ describePg('工单域', () => {
     const detail = (await (await appGuest.request(`/guest/tickets/${id}`)).json()) as Record<string, unknown>
     expect(detail).not.toHaveProperty('submission_quality')
     expect(detail).not.toHaveProperty('submissionQuality')
+    // 2026-12-02：门店侧详情要展示「售后意见」和「基本单位」（用户明确要求），提报规范性仍隐藏。
+    expect(detail.opinion).toBe('处理意见')
+    expect(detail.settlement_unit).toBe('箱')
 
     const list = (await (await appGuest.request('/guest/tickets')).json()) as {
       items: Array<Record<string, unknown> & { id: number }>
@@ -445,7 +448,7 @@ describePg('工单域', () => {
     expect(admin.submissionQuality).toBe('false_claim')
   })
 
-  it('建单冻结结算行批次号/单位；管理端详情可见，访客侧不返回', async () => {
+  it('建单冻结结算行批次号/单位：管理端可见批次；访客侧可见单位、不见批次', async () => {
     const created = await submit(appGuest, validBody('req-lot-unit'))
     const { id } = (await created.json()) as { id: number }
 
@@ -459,8 +462,9 @@ describePg('工单域', () => {
     })
 
     const guest = (await (await appGuest.request(`/guest/tickets/${id}`)).json()) as Record<string, unknown>
+    // 批次号仍是管理端字段；单位按 2026-12-02 需求对门店侧可见（提单/详情展示基本单位）。
     expect(guest).not.toHaveProperty('settlement_lot_no')
-    expect(guest).not.toHaveProperty('settlement_unit')
+    expect(guest.settlement_unit).toBe('箱')
   })
 
   it('reject 处理 ⇒ cancelled、金额强制 0', async () => {

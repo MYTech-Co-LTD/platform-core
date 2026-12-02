@@ -150,12 +150,13 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
     if (id === null) return c.json({ error: 'NOT_FOUND' }, 404)
 
     const res = await ctx.pool.query(
+      // 2026-12-02：详情给门店侧展示「基本单位」（settlement_unit）与后台处理意见（opinion）。
       `select id, code, product_id, product_name, store_id, store_name,
               product_code, store_code,
               damage_quantity, status, amount_type, amount_minor, refund_ratio,
               settlement_source, settlement_order_no, settlement_item_code, settlement_line_key,
-              settlement_price_minor, settlement_bizday,
-              remark, related_order, created_at, processed_at
+              settlement_price_minor, settlement_bizday, settlement_unit,
+              opinion, remark, related_order, created_at, processed_at
          from aftersales.ticket
         where org = $1 and id = $2 and store_code = any($3::text[])`,
       [identity.orgId, id, await myStoreCodes(ctx, identity.orgId, identity)],

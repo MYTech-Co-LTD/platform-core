@@ -167,11 +167,13 @@ const detailRows = computed(() => {
     { label: '单号', value: d.code },
     { label: '商品', value: d.product_name },
     { label: '门店', value: d.store_name || d.store_code || '—' },
-    { label: '数量', value: `×${d.damage_quantity}` },
-    { label: '退款金额', value: d.amount_minor === null ? '—' : formatMinor(d.amount_minor) },
+    // 2026-12-02：数量带基本单位；「退款金额」改称「售后金额」；新增后台处理意见。
+    { label: '数量', value: `×${d.damage_quantity}${d.settlement_unit ? ` ${d.settlement_unit}` : ''}` },
+    { label: '售后金额', value: d.amount_minor === null ? '—' : formatMinor(d.amount_minor) },
     { label: '关联单据', value: d.related_order || '—' },
     { label: '提交时间', value: dayjs(d.created_at).format('YYYY-MM-DD HH:mm') },
     { label: '处理时间', value: d.processed_at ? dayjs(d.processed_at).format('YYYY-MM-DD HH:mm') : '—' },
+    { label: '售后意见', value: d.opinion || '—' },
     { label: '备注', value: d.remark || '—' },
   ]
 })
