@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.417.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.417.1...v0.417.2) - 2026-12-02
+- 【修复】data: contribution__region_l1_net 审计仍自带「取最新快照」——与已改 as-of 的事实侧口径不同 ([#3017](https://github.com/MYTech-Co-LTD/platform-core/pull/3017), [6a4e893](https://github.com/MYTech-Co-LTD/platform-core/commit/6a4e8930c515346b4b4766642599636f5584163b))
+
+
 ## [0.417.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.417.0...v0.417.1) - 2026-12-02
 - 【修复】data: compact_state 边界——月初热腿空 glob + 重建滞后双计 ([#3015](https://github.com/MYTech-Co-LTD/platform-core/pull/3015), [cb94168](https://github.com/MYTech-Co-LTD/platform-core/commit/cb9416801a15c3b145c2dc3fad148e543235a907))
 - 【修复】data: region_source 把「门店进维首日」误标成 clamped——按该门店首个快照判 ([#3014](https://github.com/MYTech-Co-LTD/platform-core/pull/3014), [ab0f506](https://github.com/MYTech-Co-LTD/platform-core/commit/ab0f506dc6e2680a550eec91e362e6c3acc848e3))
