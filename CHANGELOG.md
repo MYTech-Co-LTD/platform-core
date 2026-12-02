@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.420.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.419.0...v0.420.0) - 2026-12-02
+- 【新增】aftersales: 我的工单详情展示基本单位与售后意见 ([#3033](https://github.com/MYTech-Co-LTD/platform-core/pull/3033), [f1bbf7b](https://github.com/MYTech-Co-LTD/platform-core/commit/f1bbf7bf1ddd19e2f22c048fe9a16a88b5f63b85))
+
+
 ## [0.419.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.418.2...v0.419.0) - 2026-12-02
 - 【修复】data: sealed_period_cutoff 宏输出前导换行——注释里的行内调用被甩成裸语句 ([#3029](https://github.com/MYTech-Co-LTD/platform-core/pull/3029), [de9dda6](https://github.com/MYTech-Co-LTD/platform-core/commit/de9dda60c4c5b3e9912d270c688cd0ffaef32f56))
 - 【新增】aftersales: 提单页关联订单行后显示基本单位 ([#3027](https://github.com/MYTech-Co-LTD/platform-core/pull/3027), [129d132](https://github.com/MYTech-Co-LTD/platform-core/commit/129d13281631266fb1c56469c786fafe259ef9d5))
