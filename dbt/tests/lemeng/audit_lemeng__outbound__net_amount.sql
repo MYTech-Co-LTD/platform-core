@@ -91,18 +91,10 @@ return_dom as (
            sum(cost_money)::numeric(20,2)  as c_return
     from return_orders group by 1, 2, 3
 ),
-branch_latest as (
-    select system_book, branch_num, region_id
-    from (
-        select r['system_book']::varchar as system_book,
-               r['branch_num']::int      as branch_num,
-               r['region_id']::bigint    as region_id,
-               row_number() over (partition by r['system_book']::varchar, r['branch_num']::int order by r['snapshot'] desc) as rn
-        from read_parquet(
-            's3://{{ var("zos_bucket") }}/{{ var("lemeng_branch_prefix") }}/system_book=*/snapshot=**/*.parquet'
-        ) r
-    )
-    where rn = 1
+branch_asof as (
+    -- 战区归属**与事实侧同一个宏**（`dbt/macros/region_asof.sql`）：snapshot ≤ 事实营业日 的最后一个快照；
+    -- 早于该门店首个快照则截断（约定归属）。此前这里自带一份「取最新快照」，与事实侧口径不同。
+    {{ region_asof_intervals("(select r['system_book']::varchar as system_book, r['branch_num']::int as branch_num, r['snapshot']::date as snapshot, r['region_id']::bigint as region_id from read_parquet('s3://" ~ var("zos_bucket") ~ "/" ~ var("lemeng_branch_prefix") ~ "/system_book=*/snapshot=**/*.parquet') r)") }}
 ),
 recheck as (
     select
@@ -123,9 +115,11 @@ recheck as (
           and u.system_book = d.system_book
           and u.bizday = d.bizday
           and u.branch_num = d.branch_num
-    left join branch_latest b
+    left join branch_asof b
            on u.system_book = b.system_book
           and u.branch_num = b.branch_num
+          and u.bizday >= b.valid_from
+          and (b.valid_to is null or u.bizday < b.valid_to)
 ),
 materialized as (
     -- ⚠️ 2026-10-17：fct_hq_outbound 多了第 6 键 client_fid（客户级贡献的前置）⇒ 本对账

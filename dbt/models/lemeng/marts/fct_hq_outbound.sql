@@ -40,9 +40,14 @@
 --     **别改回行级 join**）。C 同构（cost_money / subtotal）。
 --   · D03 A 阶段恒空集：退货侧 sum 为空集时 coalesce 0——空是合法业务态，不是缺数。
 --
--- 【region_id 回落（X01 种子语义）】X01（战区生效期映射，客户填）未就位 ⇒ 先回落 dim_branch 当前
---   档案 region_id；未映射 → 0（「未映射单列」，客户文档原则「未映射单列，不分摊」）。
---   ⚠️ 客户文档 D12 边界警告「历史战区不可套当前档案」⇒ 回落期产出的战区下钻一律 experimental。
+-- 【region_id 取法（2026-12-02 订正，#3006）】X01（战区生效期映射，客户填）未就位 ⇒ 从门店维的
+--   **每日快照**按 as-of 取：`snapshot ≤ 营业日` 的最后一个快照（唯一规则在 `dbt/macros/region_asof.sql`，
+--   早于该门店首个快照则截断到最早快照）。此前是「取当前最新快照」——那正是客户文档 D12 边界警告的
+--   「历史战区套当前档案」；且本模型是增量（只建近 10 天），旧日期上的「当时最新」会被**冻住**，
+--   既不是 as-of 也不是当前（实测 `fct_contribution` 11,756 行错位、两条审计各红 1650+ 行）。
+--   未映射 → 0（「未映射单列」，客户文档原则「未映射单列，不分摊」）；批发行的 branch_num=99 回落成
+--   幻影战区 9046 的既存边界不变（见 `fct_outbound_region` 头注）。
+--   ⚠️ 改了历史归属之后必须做一次**按月分块**的重述（`data.mart_restate`）：本模型增量窗口够不到旧日期。
 --
 -- 【org】主体列由 subject_org 宏注入常量（规则 ⑩ 单一形状），不透传、不进 GROUP BY。
 -- 【精度】::numeric(20,2)——pg_duckdb 无精度 numeric 跨引擎拒算（fct_retail_sale 头注详）。
@@ -138,15 +143,10 @@ return_dom as (
     )
     group by 1, 2, 3, 4
 ),
--- dim_branch 是日更快照（每 snapshot 一份全量）——join 最新快照取 region_id，否则按 snapshot 放大
-branch_latest as (
-    select system_book, branch_num, region_id
-    from (
-        select system_book, branch_num, region_id,
-               row_number() over (partition by system_book, branch_num order by snapshot desc) as rn
-        from {{ ref('stg_lemeng_branch') }}
-    )
-    where rn = 1
+-- 战区归属：唯一取法在宏（as-of + 截断），不许在这里再写一份（#3006）。
+-- 区间是半开的：每家店每天恰好命中一段 ⇒ 不会按 snapshot 放大。
+branch_asof as (
+    {{ region_asof_intervals(ref('stg_lemeng_branch')) }}
 )
 select
     u.system_book,
@@ -167,8 +167,10 @@ select
     -- 🔴 2026-11-08（战区变更事故）：**region_id 不进代理键**。它是 dim_branch 的**派生属性**
     --   （跟着维表变），一旦进键，战区一改就生成新 key、delete+insert 删不掉旧行 ⇒ mart 里
     --   新旧战区各存一份（实测：64188 七家店 2026-11-08 由 25411 → 25476，mart 出现重复）。
-    --   业务键 = (system_book, bizday, domain, branch_num, client_fid)，region 由这行**当前**
-    --   维表推出，改了就原地更新（delete+insert 命中同一 key）。
+    --   业务键 = (system_book, bizday, domain, branch_num, client_fid)，region 由这行**营业日当时**
+    --   的维表推出（as-of），改了就原地更新（delete+insert 命中同一 key）。
+    --   ⚠️ 下游 `fct_outbound_region` 把战区桶**放进了自己的键** ⇒ 历史归属一变，它的旧行删不掉。
+    --     所以历史重述之后必须对它整表重建（`data.mart_restate` 的 refresh 步骤）。
     md5(concat_ws('|',
         u.system_book,
         u.bizday::text,
@@ -194,6 +196,8 @@ left join return_dom d
       and u.system_book = d.system_book
       and u.bizday = d.bizday
       and u.branch_num = d.branch_num
-left join branch_latest b
+left join branch_asof b
        on u.system_book = b.system_book
       and u.branch_num = b.branch_num
+      and u.bizday >= b.valid_from
+      and (b.valid_to is null or u.bizday < b.valid_to)
