@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.418.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.417.2...v0.418.0) - 2026-12-02
+- 【新增】data: 出库族切到 as-of 战区规则 + 历史重述驱动 data.mart_restate（夜间按月分块） ([#3019](https://github.com/MYTech-Co-LTD/platform-core/pull/3019), [5a28453](https://github.com/MYTech-Co-LTD/platform-core/commit/5a284533d0537b7aca5087fcfffc6dcbd536292c))
+
+
 ## [0.417.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.417.1...v0.417.2) - 2026-12-02
 - 【修复】data: contribution__region_l1_net 审计仍自带「取最新快照」——与已改 as-of 的事实侧口径不同 ([#3017](https://github.com/MYTech-Co-LTD/platform-core/pull/3017), [6a4e893](https://github.com/MYTech-Co-LTD/platform-core/commit/6a4e8930c515346b4b4766642599636f5584163b))
 
