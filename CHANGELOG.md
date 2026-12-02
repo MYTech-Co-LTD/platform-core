@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.421.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.420.0...v0.421.0) - 2026-12-02
+- 【新增】aftersales: 工单处理时间筛选精确到分 ([#3035](https://github.com/MYTech-Co-LTD/platform-core/pull/3035), [9bb2c54](https://github.com/MYTech-Co-LTD/platform-core/commit/9bb2c54707e975de6c862132596a322ba380a523))
+
+
 ## [0.420.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.419.0...v0.420.0) - 2026-12-02
 - 【新增】aftersales: 我的工单详情展示基本单位与售后意见 ([#3033](https://github.com/MYTech-Co-LTD/platform-core/pull/3033), [f1bbf7b](https://github.com/MYTech-Co-LTD/platform-core/commit/f1bbf7bf1ddd19e2f22c048fe9a16a88b5f63b85))
 
