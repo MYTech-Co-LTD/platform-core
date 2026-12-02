@@ -241,10 +241,12 @@ export const JOB_REGISTRY: JobDef[] = [
   // ⇒ 进度从湖里推导，不另存状态）、耗尽预算即停。队列在仓内 `deploy/backfill-queue.txt`。
   { key: 'data.backfill_slice', scope: 'data', requiresEnv: ['DUCKLE_TOKEN','LEMENG_ZOS_BUCKET','LEMENG_ZOS_REGION','LEMENG_ZOS_ENDPOINT'], script: 'scripts/lemeng/backfill-slice.mjs', env: { LEMENG_ZOS_BUCKET: 'shanhai-data', LEMENG_ZOS_REGION: 'xinan1', LEMENG_ZOS_ENDPOINT: 'xinan-1-internal.zos.ctyun.cn' }, cron: '5,35 16-23 * * *', timezone: 'UTC', timeoutMs: 1800000, maxAttempts: 1, expectedIntervalSecs: 1800, description: '夜间回填切片（CST 00:05–07:35 每 30 分钟一轮；队列=deploy/backfill-queue.txt；每条每轮推进 1 天，进度从湖推导）' },
   // 增量 mart 的「历史重述」驱动（#3018）：派生属性的取法变了（战区归属改 as-of），增量窗口够不到的
-  // 旧日期必须按月分块重算（全史一把梭会打崩 pg_duckdb）。进度入库、只在夜间窗口（UTC 15:50–17:55）
-  // 跑、预算用尽即停；分块全部完成后再对「键里带派生维度」的下游整表重建（fct_outbound_region）。
+  // 旧日期必须按月分块重算（全史一把梭会打崩 pg_duckdb）。进度入库、预算用尽即停；分块全部完成后再对
+  // 「键里带派生维度」的下游整表重建（fct_outbound_region）。
+  // 窗口：脚本自己只认夜间窗口 UTC 15:50–17:55（CST 23:50–01:55：小时车道已收、02:30 主档未起）；
+  // 排班故意多排几次、窗口外的轮次空转 —— 15:50 那一轮抢在 CST 00:05 的回填切片之前，少抢一个并发槽。
   // **触发方式 = 改 MART_RESTATE_RULE（带日期的新名字）并走 PR**；没有新名字就是空转，不自动侦测。
-  { key: 'data.mart_restate', scope: 'data', requiresEnv: ['DATA_WAREHOUSE_URL','LEMENG_ZOS_BUCKET','LEMENG_ZOS_REGION','LEMENG_ZOS_ENDPOINT'], script: 'scripts/lemeng/mart-restate.mjs', env: { MART_RESTATE_RULE: 'region_asof_20261202', MART_RESTATE_MODEL: 'fct_hq_outbound', MART_RESTATE_FROM: '2024-11-01', MART_RESTATE_REFRESH: 'fct_outbound_region', DATA_PLANE_DOMAINS: 'lemeng', MATERIALIZE_MODE: 'container', LEMENG_ZOS_BUCKET: 'shanhai-data', LEMENG_ZOS_REGION: 'xinan1', LEMENG_ZOS_ENDPOINT: 'xinan-1-internal.zos.ctyun.cn' }, cron: '5,25,45 16-17 * * *', timezone: 'UTC', timeoutMs: 1080000, maxAttempts: 1, expectedIntervalSecs: 1200, description: '增量 mart 历史重述（按月分块 + 下游整表重建；进度入库 data.mart_restate_step；UTC 16:05–17:45 每 20 分钟一轮；触发=改 MART_RESTATE_RULE 走 PR）' },
+  { key: 'data.mart_restate', scope: 'data', requiresEnv: ['DATA_WAREHOUSE_URL','LEMENG_ZOS_BUCKET','LEMENG_ZOS_REGION','LEMENG_ZOS_ENDPOINT'], script: 'scripts/lemeng/mart-restate.mjs', env: { MART_RESTATE_RULE: 'region_asof_20261202', MART_RESTATE_MODEL: 'fct_hq_outbound', MART_RESTATE_FROM: '2024-11-01', MART_RESTATE_REFRESH: 'fct_outbound_region', DATA_PLANE_DOMAINS: 'lemeng', MATERIALIZE_MODE: 'container', LEMENG_ZOS_BUCKET: 'shanhai-data', LEMENG_ZOS_REGION: 'xinan1', LEMENG_ZOS_ENDPOINT: 'xinan-1-internal.zos.ctyun.cn' }, cron: '5,25,45,50 15-17 * * *', timezone: 'UTC', timeoutMs: 1080000, maxAttempts: 1, expectedIntervalSecs: 1200, description: '增量 mart 历史重述（按月分块 + 下游整表重建；进度入库 data.mart_restate_step；排班 UTC 15:05–17:50，脚本自己只认夜间窗口 15:50–17:55，窗口外空转；触发=改 MART_RESTATE_RULE 走 PR）' },
   // 对账「缺整天」自愈（#2742 第②刀）：窗口内**没进 recon_break** 且平台侧有营业的日子 ⇒ 逐日重触发
   // console 回填（源快照没落是 gap 的唯一成因，无需 diagnose）；随后 04:30 的台账闸重建 dbt ⇒ 闭环。
   // 判据与宿主 restate 的 `kind=gap` 同源；`diff` 那一半（要逐小时判别，依赖 diagnose.sh 32KB）
