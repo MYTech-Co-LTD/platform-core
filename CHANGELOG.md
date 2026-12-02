@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.418.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.418.0...v0.418.1) - 2026-12-02
+- 【修复】data: mart_restate 三处只有真跑才暴露的错——status 默认值、pg date 对象、分块排序 ([#3021](https://github.com/MYTech-Co-LTD/platform-core/pull/3021), [33da26c](https://github.com/MYTech-Co-LTD/platform-core/commit/33da26c413bf340a199eae86e84ce88afaeb535e))
+
+
 ## [0.418.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.417.2...v0.418.0) - 2026-12-02
 - 【新增】data: 出库族切到 as-of 战区规则 + 历史重述驱动 data.mart_restate（夜间按月分块） ([#3019](https://github.com/MYTech-Co-LTD/platform-core/pull/3019), [5a28453](https://github.com/MYTech-Co-LTD/platform-core/commit/5a284533d0537b7aca5087fcfffc6dcbd536292c))
 
