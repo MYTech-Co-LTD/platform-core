@@ -4,7 +4,7 @@
 --
 -- ★ **方言**：本文件含 `read_parquet` ⇒ 整条被 pg_duckdb 路由进 **DuckDB**（不是 PG）。
 --   只用两引擎共有或 DuckDB 可用的写法：不用 `to_char`（DuckDB 无此函数）、不用 `DISTINCT ON`、
---   不用复合 interval 字面量 `'1 month - 1 day'`；截止月用编译期字面量 `{{ compile_time_month() }}`
+--   不用复合 interval 字面量 `'1 month - 1 day'`；截止月用编译期字面量 `{{ sealed_period_cutoff() }}`
 --   （0 行也必须能跑通——求值期炸不会因为空集而放过，#2750 真机）。
 -- 契约：dbt singular test 返回任何行即失败；失败行落
 --   `<目标 schema>_dbt_test_failures.audit_lemeng__goal__monthly_store_sale_sale_rate`。
@@ -41,7 +41,7 @@ with recheck_goal as (
     ) r
     where r['form_def_id'] = 'goal-monthly-store'
       and r['bizday']::date < {{ audit_until_date() }}
-      and json_extract_string(r['payload'], '$.period') < {{ compile_time_month() }}
+      and json_extract_string(r['payload'], '$.period') < {{ sealed_period_cutoff() }}
 ),
 goal_latest as (
     -- 取每 (period, 门店) 最新一次提交。**不能写 DISTINCT ON**：本文件整条路由进 DuckDB
@@ -71,7 +71,7 @@ recheck_actual as (
       and f.bizday >= (select min((period || '-01')::date) from goal_latest)
       and f.bizday <= (select max(((period || '-01')::date + interval '1 month' - interval '1 day')::date) from goal_latest)
       and f.bizday < {{ audit_until_date() }}
-      and strftime(date_trunc('month', f.bizday), '%Y-%m') < {{ compile_time_month() }}
+      and strftime(date_trunc('month', f.bizday), '%Y-%m') < {{ sealed_period_cutoff() }}
     group by 1, 2
 ),
 recheck as (
@@ -87,7 +87,7 @@ materialized as (
         sum(target_sale)::numeric(20,4) as target_v
     from {{ ref('mart_goal_achievement__monthly_store_sale') }}
     where collected_bizday < {{ audit_until_date() }}
-      and period < {{ compile_time_month() }}
+      and period < {{ sealed_period_cutoff() }}
 )
 select
     a.actual_v as recheck_actual,

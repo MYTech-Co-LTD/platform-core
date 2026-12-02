@@ -18,7 +18,7 @@ with recheck_goal as (
     ) r
     where r['form_def_id'] = 'goal-monthly-store'
       and r['bizday']::date < {{ audit_until_date() }}
-      and json_extract_string(r['payload'], '$.period') < {{ compile_time_month() }}
+      and json_extract_string(r['payload'], '$.period') < {{ sealed_period_cutoff() }}
 ),
 goal_latest as (
     -- 取每 (period, 门店) 最新一次提交。**不能写 DISTINCT ON**：本文件整条路由进 DuckDB
@@ -48,7 +48,7 @@ recheck_actual as (
       and f.bizday >= (select min((period || '-01')::date) from goal_latest)
       and f.bizday <= (select max(((period || '-01')::date + interval '1 month' - interval '1 day')::date) from goal_latest)
       and f.bizday < {{ audit_until_date() }}
-      and strftime(date_trunc('month', f.bizday), '%Y-%m') < {{ compile_time_month() }}
+      and strftime(date_trunc('month', f.bizday), '%Y-%m') < {{ sealed_period_cutoff() }}
     group by 1, 2
 ),
 recheck as (
@@ -64,7 +64,7 @@ materialized as (
         sum(target_outbound)::numeric(20,4) as target_v
     from {{ ref('mart_goal_achievement__monthly_store_sale') }}
     where collected_bizday < {{ audit_until_date() }}
-      and period < {{ compile_time_month() }}
+      and period < {{ sealed_period_cutoff() }}
 )
 select
     a.actual_v as recheck_actual,
