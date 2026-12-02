@@ -42,15 +42,22 @@
         else snapshot
       end as valid_from,
       lead(snapshot) over (partition by system_book, branch_num order by snapshot) as valid_to,
+      -- 该门店自己的首个快照日：标签要用它判「早于首快照」，不能用 valid_from=1900 代替
+      -- （第一个区间同时含「首快照当天」那一段真实 as-of；2026-12-02 实测门店 271 被误标 clamped）。
+      min(snapshot) over (partition by system_book, branch_num) as first_snapshot,
       region_id
     from {{ source }}
 {% endmacro %}
 
-{# 归属来源标签：给报表一眼看出「这段是约定归属」还是「当时确实如此」。 #}
-{% macro region_source_expr(interval_alias) %}
+{#
+  归属来源标签：给报表一眼看出「这段是约定归属」还是「当时确实如此」。
+  必须传营业日表达式 —— clamped 的判据是「营业日早于**该门店**首个快照」，不是「落在第一个区间」：
+  每家店进维的时间不同（有的 2026-09-26，有的 09-30 才开），首日当天维里已有它，属于 as-of。
+#}
+{% macro region_source_expr(interval_alias, bizday_expr) %}
   case
     when {{ interval_alias }}.region_id is null then 'unmapped'
-    when {{ interval_alias }}.valid_from = date '1900-01-01' then 'clamped'
+    when {{ bizday_expr }} < {{ interval_alias }}.first_snapshot then 'clamped'
     else 'asof'
   end
 {% endmacro %}

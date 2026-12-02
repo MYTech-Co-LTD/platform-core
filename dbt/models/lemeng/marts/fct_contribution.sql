@@ -90,7 +90,7 @@ outbound_region as (
            -- 维里没有这家门店（如批发幻影 branch_num=99）⇒ 保留事实自带的 region_id，
            -- 幻影战区语义不变；有维则一律以 as-of 为准。
            coalesce(rd.region_id, o.region_id) as region_id_asof,
-           {{ region_source_expr('rd') }} as region_source
+           {{ region_source_expr('rd', 'o.bizday') }} as region_source
       from outbound o
       left join dim_asof rd
              on rd.system_book = o.system_book
