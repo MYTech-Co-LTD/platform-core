@@ -50,12 +50,14 @@ FROM node:22-alpine AS build
 # integrity（sha512，574/574 条 resolution 全覆盖）校验，且实测同包两源 sha256 逐字节
 # 相同——registry 只是**传输通道**。收益实测（4.37MB tarball ×3）：npmmirror 5.7–8.0 MB/s
 # vs npmjs 0.6–1.9 MB/s。
-# 注：2026-11-10 起默认源切到腾讯镜像——npmmirror 当日全站超时。
-# 镜像源可构建期覆盖：默认腾讯镜像。2026-11-10 构建机实测 registry.npmmirror.com 全站
-# 8s 超时 / 0 B/s（同一 tarball：腾讯 0.22s、npmjs 1.52s），连续两次部署失败在
-# Dockerfile.server:119（issue #1839）。单点镜像再次故障时用
-# `docker build --build-arg NPM_REGISTRY=...` 覆盖，不必改代码。
-ARG NPM_REGISTRY=https://mirrors.cloud.tencent.com/npm
+# 源的历史（每次切换都是「上一个源挂了」，记下来免得下次又凭印象换回去）：
+#   · 2026-11-10：npmmirror 全站 8s 超时 / 0 B/s ⇒ 默认切腾讯（同一 tarball 腾讯 0.22s）；
+#   · **2026-12-02：腾讯 522 抖动**（构建机实测同一分钟内元数据 522 / 版本 200 / tarball 522，
+#     间隔几分钟又 200）⇒ corepack 下不到 pnpm 本体，**连续三次部署全部失败在装依赖那一步**，
+#     全仓部署被堵。切回 npmmirror，实测 tarball 200 @0.59s、元数据 200 @0.23s。
+# ⇒ 教训：这两个源**都会挂**，不是谁更稳；单点镜像仍是构建的脆弱面（见下方 2026-12-02 的待办）。
+# 镜像源可构建期覆盖：单点再次故障时用 `docker build --build-arg NPM_REGISTRY=...`，不必改代码。
+ARG NPM_REGISTRY=https://registry.npmmirror.com
 ENV COREPACK_HOME=/opt/corepack \
     COREPACK_NPM_REGISTRY=${NPM_REGISTRY} \
     NPM_REGISTRY=${NPM_REGISTRY}
