@@ -15,5 +15,11 @@ export default defineConfig({
       },
     },
     setupFiles: ['./src/test-setup.ts'],
+    // 用例级超时：组件测试里有「点击 → 异步取数 → 渲染抽屉」这样的链路，CI 并发跑包时
+    // 默认 5s 不够（2026-12-02 实测：`Roles.test.tsx` 报 `Test timed out in 5000ms`，
+    // 而它内部的 waitFor 本身已经放到 5s ⇒ 内层等待可以吃掉整个预算）。
+    // 15s 与 modules/data、apps/server 两个包同一口径；真卡死仍由它收掉。
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
   },
 })
