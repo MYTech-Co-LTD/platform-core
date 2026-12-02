@@ -137,7 +137,7 @@ describe('ProcessDialog', () => {
     expect(quotes.at(-1)).toEqual({ amountType: 'ratio', refundRatio: 0.1 })
   })
 
-  it('附件只显示 chip，不渲染 <img> 缩略图（不提前下载字节）', async () => {
+  it('附件显示缩略图（复用打开弹窗时的预缓存，不额外下载）', async () => {
     m.mockImplementation(async (url: string) => {
       if (url.includes('/tickets/7')) {
         return json({
@@ -151,10 +151,34 @@ describe('ProcessDialog', () => {
     })
     open()
     await screen.findByText('处理工单 AS-00000007')
-    expect(screen.getByText('图片 1')).toBeInTheDocument()
-    expect(document.querySelector('img')).toBeNull()
-    // 打开处理弹窗就预缓存了这张图（不是等预览才下载）
+    // 标题是缩略图的契约（点击打开原图预览）
+    expect(screen.getByTitle('图片 1')).toBeInTheDocument()
+    await waitFor(() => expect(document.querySelector('img')).not.toBeNull())
+    // 缩略图命中打开弹窗时的预缓存：只下载一次
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+  })
+
+  it('展示冻结的批次号 / 发货数量 / 单位，以及只读提报时间（精确到分）', async () => {
+    m.mockImplementation(async (url: string) => {
+      if (url.includes('/tickets/7')) {
+        return json({
+          ...detail,
+          settlement_lot_no: 'LOT-1、LOT-2',
+          settlement_unit: '箱',
+          created_at: '2026-12-02T03:04:05Z',
+        })
+      }
+      if (url.includes('/rules')) return json(rules)
+      if (url.includes('/quote')) return json({ amountMinor: 0, damageAmountMinor: 900 })
+      return json({ error: 'NOT_FOUND' }, 404)
+    })
+    open()
+    await screen.findByText('处理工单 AS-00000007')
+    expect(screen.getByText('LOT-1、LOT-2')).toBeInTheDocument()
+    expect(screen.getByText('箱')).toBeInTheDocument()
+    expect(screen.getByText('15')).toBeInTheDocument() // basic_quantity
+    expect(screen.getByText('提报时间')).toBeInTheDocument()
+    expect(screen.getByText(/2026-12-02 \d{2}:04/)).toBeInTheDocument()
   })
 
   it('关闭再打开处理弹窗：图片走缓存，不重复下载', async () => {

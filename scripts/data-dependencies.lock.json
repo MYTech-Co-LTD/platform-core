@@ -101,7 +101,15 @@
       "type": "text"
     },
     {
+      "name": "item_unit",
+      "type": "text"
+    },
+    {
       "name": "line_key",
+      "type": "text"
+    },
+    {
+      "name": "lot_no",
       "type": "text"
     },
     {

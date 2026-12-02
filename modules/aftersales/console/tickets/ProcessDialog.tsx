@@ -15,9 +15,12 @@ import type {
 } from '../../api-types'
 import { ApiError, apiGet, apiSend, messageOf } from '../lib/api'
 import { formatMinor } from '../lib/format'
+import { AttachmentStrip } from './AttachmentStrip'
 import { preloadImageAttachments } from './lib/attachment-cache'
-import { isExcelType } from './lib/attachment-kind'
 import { QUALITY_OPTIONS, STATUS_LABEL } from './lib/labels'
+
+/** 提报时间展示到分（2026-12-02）：工单 created_at，只读。 */
+const fmtMinute = (v: string | null | undefined): string => (v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '—')
 
 /** 规则表可能是多页（`size` 上限 100）——按 total 翻完，别只读第一页就断定「没有比例」。 */
 async function fetchAllRules(): Promise<RuleItem[]> {
@@ -194,6 +197,10 @@ export function ProcessDialog(props: {
               { key: 'store', label: '门店', children: detail.store_name },
               { key: 'product', label: '商品', children: detail.product_name },
               { key: 'qty', label: '报损数量', children: detail.damage_quantity },
+              // 结算行冻结事实（2026-12-02）：只读，批次号可能聚合多个（如「L1、L2」）
+              { key: 'lot', label: '批次号', children: detail.settlement_lot_no || '—' },
+              { key: 'shipped', label: '发货数量', children: detail.basic_quantity },
+              { key: 'unit', label: '单位', children: detail.settlement_unit || '—' },
               { key: 'price', label: '单价', children: formatMinor(detail.settlement_price_minor ?? detail.basic_unit_price_minor) },
               { key: 'damage', label: '报损金额', children: formatMinor(detail.damage_amount_minor) },
               { key: 'order', label: '关联订单', children: detail.related_order || '—' },
@@ -202,20 +209,14 @@ export function ProcessDialog(props: {
           />
 
           {images.length > 0 ? (
-            // 2026-11-27：这里**只放元数据 chip，不放 `<img>`**——缩略图会让处理弹窗一打开
-            // 就下载全部图片字节。字节只在附件预览弹窗里按需加载（见 AttachmentPreview）。
-            <Space wrap>
-              {images.map((a, i) => (
-                <Typography.Link key={a.id} onClick={() => props.onPreview?.(images, i)}>
-                  {a.contentType.startsWith('video/')
-                    ? `视频 ${i + 1}`
-                    : a.contentType.startsWith('image/')
-                      ? `图片 ${i + 1}`
-                      : isExcelType(a.contentType) ? `表格 ${i + 1}` : `附件 ${i + 1}`}
-                  {a.url === null ? '（不可预览）' : ''}
-                </Typography.Link>
-              ))}
-            </Space>
+            // 2026-12-02：改为缩略图/原视频（图片复用打开弹窗时已预缓存的字节，不额外下载；
+            // 视频只用预签名 URL + metadata）。点击仍打开原图/原视频预览。
+            <div>
+              <Typography.Text>附件</Typography.Text>
+              <div style={{ marginTop: 6 }}>
+                <AttachmentStrip items={images} onOpen={(i) => props.onPreview?.(images, i)} />
+              </div>
+            </div>
           ) : null}
 
           <Radio.Group
@@ -283,10 +284,16 @@ export function ProcessDialog(props: {
             </Typography.Text>
           </div>
 
-          <div>
-            <Typography.Text>水印时间</Typography.Text>
-            <div><DatePicker value={watermark} onChange={setWatermark} style={{ width: 200 }} /></div>
-          </div>
+          <Space size={24} align="start">
+            <div>
+              <Typography.Text type="secondary">提报时间</Typography.Text>
+              <div>{fmtMinute(detail.created_at)}</div>
+            </div>
+            <div>
+              <Typography.Text>水印时间</Typography.Text>
+              <div><DatePicker value={watermark} onChange={setWatermark} style={{ width: 200 }} /></div>
+            </div>
+          </Space>
 
           <div>
             <Typography.Text>售后意见</Typography.Text>
