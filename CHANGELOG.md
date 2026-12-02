@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.417.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.417.0...v0.417.1) - 2026-12-02
+- 【修复】data: compact_state 边界——月初热腿空 glob + 重建滞后双计 ([#3015](https://github.com/MYTech-Co-LTD/platform-core/pull/3015), [cb94168](https://github.com/MYTech-Co-LTD/platform-core/commit/cb9416801a15c3b145c2dc3fad148e543235a907))
+- 【修复】data: region_source 把「门店进维首日」误标成 clamped——按该门店首个快照判 ([#3014](https://github.com/MYTech-Co-LTD/platform-core/pull/3014), [ab0f506](https://github.com/MYTech-Co-LTD/platform-core/commit/ab0f506dc6e2680a550eec91e362e6c3acc848e3))
+
+
 ## [0.417.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.416.2...v0.417.0) - 2026-12-02
 - 【新增】aftersales: 处理弹窗补批次号/发货数量/单位与附件缩略图 ([#3009](https://github.com/MYTech-Co-LTD/platform-core/pull/3009), [b8581e4](https://github.com/MYTech-Co-LTD/platform-core/commit/b8581e4531ecab76c210cd1f6b677ccc8b3ca9fe))
 - 【修复】data: 战区归属的三份定义合一——as-of 宏 + 截断约定，审计与事实共用 ([#3007](https://github.com/MYTech-Co-LTD/platform-core/pull/3007), [a9f1c5f](https://github.com/MYTech-Co-LTD/platform-core/commit/a9f1c5f3a9f9f9e022d7f04b6caa2d2fdd16546e))
