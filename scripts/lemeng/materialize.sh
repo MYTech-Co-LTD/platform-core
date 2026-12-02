@@ -539,9 +539,23 @@ if [ "$SCOPE" = backfill ]; then
     *bf_to*) ;;
     *) echo "MATERIALIZE_FAILED:noop（MATERIALIZE_DBT_VARS 缺 bf_to——只压下界=全史重跑=崩溃路径）" >&2; exit 2 ;;
   esac
-  echo "── backfill: select=${MATERIALIZE_SELECT} vars=${MATERIALIZE_DBT_VARS} ──"
+  # 整表重建（可选，默认关；2026-12-02，#3018）：只给「键里带派生维度 ⇒ 历史一变旧行就删不掉」的
+  # 增量模型用（`fct_outbound_region` 把战区桶放进了 unique_key，delete+insert 命不中旧键）。
+  # **只允许单个模型**：对多模型选择器做 full-refresh 等于全史重跑（backfill_bounds.sql 头注：
+  # 会打崩 pg_duckdb）。分块重述由 `data.mart_restate` 逐块调本档完成，不走这里。
+  case "${MATERIALIZE_FULL_REFRESH:-}" in
+    '') _BFR='' ;;
+    1)
+      if printf '%s' "$MATERIALIZE_SELECT" | grep -Eq '[+*[:space:]]'; then
+        echo "MATERIALIZE_FAILED:noop（MATERIALIZE_FULL_REFRESH 只允许单个模型，不许带 + / * / 空格：${MATERIALIZE_SELECT}）" >&2
+        exit 2
+      fi
+      _BFR=--full-refresh ;;
+    *) echo "MATERIALIZE_FAILED:noop（MATERIALIZE_FULL_REFRESH 只认空或 1）" >&2; exit 2 ;;
+  esac
+  echo "── backfill: select=${MATERIALIZE_SELECT} vars=${MATERIALIZE_DBT_VARS}${_BFR:+ full-refresh} ──"
   # 退出码用 rc 文件带出（POSIX sh 无 pipefail/PIPESTATUS；与 tables 档同一手法）。
-  ( if mat_dbt $(mat_dbt_args) --select "$MATERIALIZE_SELECT" --exclude tag:audit --exclude tag:audit_window --vars "$MATERIALIZE_DBT_VARS" 2>&1; then
+  ( if mat_dbt $(mat_dbt_args) --select "$MATERIALIZE_SELECT" $_BFR --exclude tag:audit --exclude tag:audit_window --vars "$MATERIALIZE_DBT_VARS" 2>&1; then
       echo 0 >"$_rc"
     else
       echo $? >"$_rc"
