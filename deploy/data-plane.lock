@@ -1,4 +1,4 @@
-sha256-of-rest 862054140605a1c19baff29dd6b7b75fac2248eb8f288fd84310a3989d6c8244
+sha256-of-rest 35fd1e57195af8d56e5047143b67c33fbc2fcdac1cbd684536d6ce63d5c11271
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -39,7 +39,7 @@ fc5c4f2e4f6673cf5aaf1daf8550b07495afe7ffae13b1258fdb62fdf1daf3a6 dbt/dbt_project
 6fe2bccc77c1edc3927f65ffbc519caf5512cf116077a14de7a79238170f8011 dbt/macros/audit_until_date.sql ${REPO}/dbt/macros/audit_until_date.sql 0644
 82fe60979f1a8a8bbbd76fc60d7288aa60f6d3631bc2e0f3fa862571899d1677 dbt/macros/backfill_bounds.sql ${REPO}/dbt/macros/backfill_bounds.sql 0644
 35e6a2f2d091ac3877d3f68ff11c1929fbf3c34cb79bd75553255ef79e7d2045 dbt/macros/closed_before_predicate.sql ${REPO}/dbt/macros/closed_before_predicate.sql 0644
-134047f6f0bc7acec3a2eac8355112ba4b6fc3fa2942c8f7932152655496360a dbt/macros/compact_state.sql ${REPO}/dbt/macros/compact_state.sql 0644
+2100d97c351d27535de6291e2327458e2165e640f13725f5e396fe6156c7e767 dbt/macros/compact_state.sql ${REPO}/dbt/macros/compact_state.sql 0644
 26d553e851b08aed2e399284165f9b314bf09a3ae13047a03386270a12f4f2b6 dbt/macros/generate_schema_name.sql ${REPO}/dbt/macros/generate_schema_name.sql 0644
 71852a85e16960d4dfdc0a9587618f9f05c886412fb61002d7e0a4c2c74b3a09 dbt/macros/incremental_cutoff.sql ${REPO}/dbt/macros/incremental_cutoff.sql 0644
 154b1c2dfc26a2042af4a0c52e762d4cf938d95cdd8941ff453554c79dade412 dbt/macros/region_asof.sql ${REPO}/dbt/macros/region_asof.sql 0644
@@ -95,7 +95,7 @@ abe31aac6b5e7f36b6072ca8cbac89eb79ed639d25d83a6012fdacc25107ee0d dbt/models/leme
 cec7545bcd313bfbd4592a3b9dedce7b5723ef53c597a1d5775f2c676bb0c113 dbt/models/lemeng/staging/stg_lemeng_branch_indicator.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_branch_indicator.sql 0644
 1facd0d7a4fb7980087b02ecbd5e70d71ea8fffc54cce5c2cf0b64973848ac9a dbt/models/lemeng/staging/stg_lemeng_business_collection.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_business_collection.sql 0644
 b6c3efcb6351a8cc69a01dacd9734cdd20edbe6311f4cedc023d11031411fd5e dbt/models/lemeng/staging/stg_lemeng_business_collection_coupon.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_business_collection_coupon.sql 0644
-65dd1a510256c6040a3bf2bc897de0f470367c695951eeed7d03cdcd819d8563 dbt/models/lemeng/staging/stg_lemeng_business_collection_receive.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_business_collection_receive.sql 0644
+2b45c86dfc4b0a8d3c90abf0abdbaf04647054eb7f1edeadebe1baee6909afc9 dbt/models/lemeng/staging/stg_lemeng_business_collection_receive.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_business_collection_receive.sql 0644
 4185bdd5ec044744580562f27c958e89691ed27f6fe3f374b9d8793b57298a6a dbt/models/lemeng/staging/stg_lemeng_client.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_client.sql 0644
 06b819aaeebb036f4fc74af12af739d457b8413ba27abd28e98881ca9abaadfb dbt/models/lemeng/staging/stg_lemeng_client_expense.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_client_expense.sql 0644
 5c42280d67aca816f0f6a46ff73fa9dd284057377473e833011df12ebdcb3bc9 dbt/models/lemeng/staging/stg_lemeng_customer_analysis.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_customer_analysis.sql 0644
@@ -108,7 +108,7 @@ b69b970d4ac40b211d12b2ae67f5b864106c7eecf9967c265e9f1493d773c108 dbt/models/leme
 4a9ec0df1a570cb4d52ec01f14dc61a33db15b54790f43f7de32c44998fd6fbe dbt/models/lemeng/staging/stg_lemeng_item_purchase.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_item_purchase.sql 0644
 7d9f74c58f1484b76c23ebf2683c8c4aab7b252d0dacd9e93f1eae83188c4333 dbt/models/lemeng/staging/stg_lemeng_item_sales.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_item_sales.sql 0644
 22f7324902c1406eda977eceda3e513b200a482467db2f8e10768fa07238e805 dbt/models/lemeng/staging/stg_lemeng_loss_adjustment.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_loss_adjustment.sql 0644
-2bbbe7aaf7eb4b0bd8ee8c810599bfbfd8e17087a316b94dc907f727f99cc9cd dbt/models/lemeng/staging/stg_lemeng_member_summary.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_member_summary.sql 0644
+b9e3b4f4670107a58e1f5abde4f27653da04880280a6ba7350b9ff1069ecdeef dbt/models/lemeng/staging/stg_lemeng_member_summary.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_member_summary.sql 0644
 dd71456205cae18d4bed699ffdda4a82ff0845e6d825a49a7087226a0806bf67 dbt/models/lemeng/staging/stg_lemeng_recon_source.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_recon_source.sql 0644
 6bd394b224f5bad662a3a69525e537f22d2d209d65c7a30891b65e742bae7161 dbt/models/lemeng/staging/stg_lemeng_request_order.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_request_order.sql 0644
 12f3ba71c43e6eb9239869374f92735af717af428ad5d7ab0ece2b422fbe22d1 dbt/models/lemeng/staging/stg_lemeng_retail_order_line.sql ${REPO}/dbt/models/lemeng/staging/stg_lemeng_retail_order_line.sql 0644

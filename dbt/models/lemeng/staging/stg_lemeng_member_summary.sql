@@ -6,9 +6,14 @@ config(materialized='view')
 --   全部 order_sale_type 的 vip 合计才是报表口径（漏「拼团」型差 82.19——2026-10-25 网关锚）。
 -- 【店维】三批静态全店（branch_nums 各≤100，API 上限 100 家/次——2026-10-26 实测）。
 --
--- ⚠️ 两腿读（湖封版分区压缩，spec 2026-11-26 §16 推广 #1）：冷腿 `_MONTH/v=<契约sha>/**`，
---   活跃腿原始 glob 且 `bizday >= 边界`（边界=索引最大 ok 月的次月 1 日，编译期字面量）。
+-- ⚠️ 两腿读（湖封版分区压缩，spec 2026-11-26 §16 推广 #1；2026-12-02 边界修复 #3012）：
+--   冷腿 `_MONTH/v=<契约sha>/**` 且 `bizday <= boundary_end`（编译期字面量）；
+--   活跃腿原始 glob `bizday=<hot_months>-*` 且 `bizday >= hot_start`（= boundary_end + 1 天）。
+--   `hot_months` 是**月份区间**而非单月（至少覆盖一个已压月）⇒ 月初该月还没文件时也不会成为空 glob
+--   （空 glob 是 pg_duckdb 规划期 `No files found`，SQL 层 catch 不到）。两腿行级严格互补：
+--   冷腿到 boundary_end 为止，热腿从次月 1 日起，同一逻辑日只由一条腿提供（修重建滞后双计）。
 --   索引不可用 ⇒ 冷腿整段不渲染，退化为单腿读原始（慢但正确）。parity 已逐月核平（2024-11..2026-10）。
+--   规则与单测：`dbt/macros/compact_state.sql` / `scripts/lib/compact-boundary.test.ts`。
 {% set cs = compact_state('member_summary') %}
 {% if cs.enabled %}
 select
@@ -39,6 +44,9 @@ select
 from read_parquet(
   's3://{{ var("zos_bucket") }}/{{ var("lemeng_member_summary_prefix") }}_month/_MONTH/v={{ cs.sha }}/**/*.parquet'
 ) r
+-- 冷腿上界：编译期边界。没有它，索引前进后旧编译视图会把新压进来的月份也读进冷腿，
+-- 与热腿的日文件重叠 ⇒ 双计（2026-12-01 实测；#3012）。
+where r['bizday']::date <= date '{{ cs.boundary_end }}'
 union all
 {% endif %}
 select
@@ -67,6 +75,8 @@ select
   r['branch_code']::varchar as branch_code,
   r['branch_name']::varchar as branch_name
 from read_parquet(
-'s3://{{ var("zos_bucket") }}/{{ var("lemeng_member_summary_prefix") }}/*/bizday={{ cs.tail_prefix }}-*/all.parquet'
+'s3://{{ var("zos_bucket") }}/{{ var("lemeng_member_summary_prefix") }}/*/bizday={{ cs.hot_months }}-*/all.parquet'
 ) r
-where r['bizday']::date >= date '{{ cs.boundary }}'
+-- 热腿下界：boundary_end + 1 天（与冷腿上界严格互补）。glob 用 `hot_months` 而不是单个
+-- `tail_prefix`：月初 tail 月还没有日文件（采集的是 yesterday），单月 glob 会变成空 glob。
+where r['bizday']::date >= date '{{ cs.hot_start }}'
