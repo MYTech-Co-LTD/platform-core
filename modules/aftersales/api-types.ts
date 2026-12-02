@@ -104,6 +104,10 @@ export interface TicketSettlement {
   settlement_line_key: string
   settlement_price_minor: number | null
   settlement_bizday: string | null
+  /** 批次号（2026-12-02，建单时冻结）：空串 = 源数据无批次。**仅管理端接口返回**。 */
+  settlement_lot_no?: string
+  /** 结算行单位（建单时冻结）；null = 源数据无单位。**仅管理端接口返回**。 */
+  settlement_unit?: string | null
 }
 
 /** `GET /tickets/:id`：列表行 + 详情独有的字段 + 附件（附件 URL 由服务端预签名，未配 ZOS 时为 null） */

@@ -308,7 +308,7 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
               product_code, store_code,
               damage_quantity, basic_quantity, basic_unit_price_minor,
               settlement_source, settlement_order_no, settlement_item_code, settlement_line_key,
-              settlement_price_minor, settlement_bizday,
+              settlement_price_minor, settlement_bizday, settlement_lot_no, settlement_unit,
               status, amount_type, amount_minor, refund_ratio,
               operator, remark, opinion, related_order, arrival_at, created_at, processed_at,
               watermark_at::text as watermark_at, store_affiliation,
@@ -574,6 +574,11 @@ export function normalizeTicketRow(row: Record<string, unknown>): Record<string,
     // 提报规范性（2026-11-28）：snake_case 随 `...row` 透出，camelCase 供 console 直读。
     // guest 的 SELECT 列清单不含该列 ⇒ 门店侧天然拿不到（不是靠删字段）。
     submissionQuality: row.submission_quality === undefined ? undefined : String(row.submission_quality),
+    // 结算行冻结事实（2026-12-02）：snake_case 随 `...row` 透出；camelCase 供前端直读。
+    settlementLotNo: row.settlement_lot_no === undefined ? undefined : String(row.settlement_lot_no),
+    settlementUnit: row.settlement_unit === undefined
+      ? undefined
+      : (row.settlement_unit === null ? null : String(row.settlement_unit)),
   }
 }
 

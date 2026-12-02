@@ -98,11 +98,11 @@ describePg('工单域', () => {
     await pool.query(
       `insert into data.dim_settlement_order_line(
          org, source, store_code, store_name, order_no, order_bizday, order_time,
-         item_code, item_name, line_key, quantity, money, price_minor)
+         item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)
        values ($1,'transfer','S01','测试门店','MO3120992607050085',current_date - 1,'2026-10-07 11:07:31',
-               'I001','测试商品','0',30,1500,500),
+               'I001','测试商品','LOT-A、LOT-B','箱','0',30,1500,500),
               ($1,'wholesale','S99','品品甜外地仓','WO3120992609180055',current_date - 1,'2026-10-07 11:07:31',
-               'I001','测试商品','0',10,990,99)`,
+               'I001','测试商品','','件','0',10,990,99)`,
       [ORG],
     )
   })
@@ -439,6 +439,24 @@ describePg('工单域', () => {
     // 管理端读得到（同一条数据，只是面向不同）
     const admin = (await (await appManage.request(`/tickets/${id}`)).json()) as { submissionQuality?: string }
     expect(admin.submissionQuality).toBe('false_claim')
+  })
+
+  it('建单冻结结算行批次号/单位；管理端详情可见，访客侧不返回', async () => {
+    const created = await submit(appGuest, validBody('req-lot-unit'))
+    const { id } = (await created.json()) as { id: number }
+
+    const admin = (await (await appManage.request(`/tickets/${id}`)).json()) as {
+      settlement_lot_no?: string
+      settlement_unit?: string | null
+      basic_quantity?: number
+    }
+    expect(admin).toMatchObject({
+      settlement_lot_no: 'LOT-A、LOT-B', settlement_unit: '箱', basic_quantity: 30,
+    })
+
+    const guest = (await (await appGuest.request(`/guest/tickets/${id}`)).json()) as Record<string, unknown>
+    expect(guest).not.toHaveProperty('settlement_lot_no')
+    expect(guest).not.toHaveProperty('settlement_unit')
   })
 
   it('reject 处理 ⇒ cancelled、金额强制 0', async () => {

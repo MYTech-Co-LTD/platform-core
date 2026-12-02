@@ -283,11 +283,13 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
       //    六列随工单定死：后续调价/促销不得改写历史工单的金额依据（与 ② 的快照纪律同一原则）。
       const line = await client.query<{
         source: string; store_code: string; store_name: string | null; bizday: string
-        price_minor: string; quantity: string | null
+        price_minor: string; quantity: string | null; lot_no: string | null; item_unit: string | null
       }>(
         // quantity 是「基本数量」的来源（迁移 010 / issue #2884）：建单时冻结结算行的采购数量，
         // 让按比例退款的免赔门槛真正生效。它是 decimal(14,6)，pg 返回字符串。
-        `select source, store_code, store_name, order_bizday::text as bizday, price_minor, quantity
+        // lot_no / item_unit（2026-12-02）：结算行的批次号与单位，随单冻结，处理弹窗只读展示。
+        `select source, store_code, store_name, order_bizday::text as bizday, price_minor, quantity,
+                lot_no, item_unit
            from data.dim_settlement_order_line
           where org = $1 and order_no = $2 and item_code = $3 and line_key = $4`,
         [org, body.orderNo, body.itemCode, body.lineKey],
@@ -313,10 +315,11 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
            product_code, product_name, store_code, store_name,
            damage_quantity, basic_quantity, remark,
            settlement_source, settlement_order_no, settlement_item_code, settlement_line_key,
-           settlement_price_minor, settlement_bizday, store_affiliation, arrival_at,
+           settlement_price_minor, settlement_bizday, settlement_lot_no, settlement_unit,
+           store_affiliation, arrival_at,
            brand_code, brand_name, brand_source, brand_origin,
            store_level_code, store_level_name, store_level_source)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27)
          returning id`,
         [
           org, body.clientRequestId, identity.userId,
@@ -326,7 +329,10 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
           settlement.quantity ?? '0',
           body.remark ?? '',
           settlement.source, body.orderNo, body.itemCode, body.lineKey,
-          Number(settlement.price_minor), settlement.bizday, storeAffiliation, body.arrivalAt ?? null,
+          Number(settlement.price_minor), settlement.bizday,
+          // 批次号缺失落空串（读侧展示「—」）；单位可为 null。
+          settlement.lot_no ?? '', settlement.item_unit ?? null,
+          storeAffiliation, body.arrivalAt ?? null,
           brand.code, brand.name, brand.source, brand.origin,
           level.code, level.name, level.source,
         ],

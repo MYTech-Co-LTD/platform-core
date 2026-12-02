@@ -575,7 +575,7 @@ async function main() {
                 w.order_no, w.item_code, w.item_name, w.order_detail_num,
                 w.quantity, w.money,
                 round(w.money / nullif(w.quantity, 0) * 100)::bigint as price_minor,
-                w.bizday::text as bizday, w.create_time
+                w.bizday::text as bizday, w.create_time, w.lot_number, w.item_unit
            from staging.stg_lemeng_wholesale_out w
            ${ovJoin}
           where w.state_code = 3 and w.money is not null and w.money > 0
@@ -590,6 +590,10 @@ async function main() {
               max(t.create_time) as order_time,
               t.item_code,
               max(t.item_name) as item_name,
+              -- 批次号（2026-12-02）：源 staging 有 lot_number，但一单同商品可能跨批次 ⇒ 去重聚合；
+              -- 空串映射成 NULL，避免出现「L1、、L2」。
+              string_agg(distinct nullif(t.lot_number, ''), '、') as lot_no,
+              max(t.item_unit) as item_unit,
               coalesce(t.item_grade_num, 0)::text as line_key,
               sum(t.quantity) as quantity,
               sum(t.out_money) as money,
@@ -607,11 +611,12 @@ async function main() {
               'wholesale' as source,
               m.store_code, m.store_name, m.order_no, m.bizday, m.create_time,
               m.item_code, m.item_name, m.order_detail_num::text as line_key,
+              m.lot_number as lot_no, m.item_unit,
               m.quantity, m.money, m.price_minor, m.client_fid
          from wo_mapped m`,
       ovFids.length > 0 ? [ovFids, ovCodes] : undefined,
     )
-    /** @type {{ source: string, store_code: string | null, store_name: string | null, order_no: string, order_bizday: string, order_time: string | null, item_code: string, item_name: string | null, line_key: string, quantity: string | number | null, money: string | number | null, price_minor: string | number, client_fid: string | null }[]} */
+    /** @type {{ source: string, store_code: string | null, store_name: string | null, order_no: string, order_bizday: string, order_time: string | null, item_code: string, item_name: string | null, lot_no: string | null, item_unit: string | null, line_key: string, quantity: string | number | null, money: string | number | null, price_minor: string | number, client_fid: string | null }[]} */
     const faceRowsAll = faceRows.rows
     const unmappedFids = [...new Set(faceRowsAll
       .filter((/** @type {any} */ r) => r.source === 'wholesale' && r.store_code === null && r.client_fid !== null)
@@ -627,10 +632,10 @@ async function main() {
       for (let i = 0; i < faceInsertable.length; i += 5000) {
         const chunk = faceInsertable.slice(i, i + 5000)
         await platform.query(
-          `insert into data.dim_settlement_order_line (org, source, store_code, store_name, order_no, order_bizday, order_time, item_code, item_name, line_key, quantity, money, price_minor)
-           select t.org, t.source, t.store_code, t.store_name, t.order_no, t.order_bizday, t.order_time, t.item_code, t.item_name, t.line_key, t.quantity, t.money, t.price_minor
-             from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::date[], $7::text[], $8::text[], $9::text[], $10::text[], $11::decimal(14,6)[], $12::decimal(14,2)[], $13::bigint[]) as
-                  t(org, source, store_code, store_name, order_no, order_bizday, order_time, item_code, item_name, line_key, quantity, money, price_minor)`,
+          `insert into data.dim_settlement_order_line (org, source, store_code, store_name, order_no, order_bizday, order_time, item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)
+           select t.org, t.source, t.store_code, t.store_name, t.order_no, t.order_bizday, t.order_time, t.item_code, t.item_name, t.lot_no, t.item_unit, t.line_key, t.quantity, t.money, t.price_minor
+             from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::date[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[], $13::decimal(14,6)[], $14::decimal(14,2)[], $15::bigint[]) as
+                  t(org, source, store_code, store_name, order_no, order_bizday, order_time, item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)`,
           [
             chunk.map((/** @type {any} */ r) => r.org),
             chunk.map((/** @type {any} */ r) => String(r.source)),
@@ -641,6 +646,8 @@ async function main() {
             chunk.map((/** @type {any} */ r) => (r.order_time === null ? null : String(r.order_time))),
             chunk.map((/** @type {any} */ r) => String(r.item_code)),
             chunk.map((/** @type {any} */ r) => (r.item_name === null ? null : String(r.item_name))),
+            chunk.map((/** @type {any} */ r) => (r.lot_no === null || r.lot_no === undefined ? '' : String(r.lot_no))),
+            chunk.map((/** @type {any} */ r) => (r.item_unit === null || r.item_unit === undefined ? null : String(r.item_unit))),
             chunk.map((/** @type {any} */ r) => String(r.line_key)),
             chunk.map((/** @type {any} */ r) => (r.quantity === null ? null : Number(r.quantity))),
             chunk.map((/** @type {any} */ r) => (r.money === null ? null : Number(r.money))),
