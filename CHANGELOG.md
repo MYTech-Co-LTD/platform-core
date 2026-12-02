@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.417.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.416.2...v0.417.0) - 2026-12-02
+- 【新增】aftersales: 处理弹窗补批次号/发货数量/单位与附件缩略图 ([#3009](https://github.com/MYTech-Co-LTD/platform-core/pull/3009), [b8581e4](https://github.com/MYTech-Co-LTD/platform-core/commit/b8581e4531ecab76c210cd1f6b677ccc8b3ca9fe))
+- 【修复】data: 战区归属的三份定义合一——as-of 宏 + 截断约定，审计与事实共用 ([#3007](https://github.com/MYTech-Co-LTD/platform-core/pull/3007), [a9f1c5f](https://github.com/MYTech-Co-LTD/platform-core/commit/a9f1c5f3a9f9f9e022d7f04b6caa2d2fdd16546e))
+
+
 ## [0.416.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.416.1...v0.416.2) - 2026-12-01
 - 【修复】data: 内容指纹改成显式列 + 可交换聚合，并加「指纹不能恒定」自检 ([#3003](https://github.com/MYTech-Co-LTD/platform-core/pull/3003), [cb0cff5](https://github.com/MYTech-Co-LTD/platform-core/commit/cb0cff5d8908d9492f9eaf8dbcfa5f62d8be9636))
 
