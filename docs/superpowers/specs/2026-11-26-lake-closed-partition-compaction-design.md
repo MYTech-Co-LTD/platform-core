@@ -253,3 +253,29 @@ P0 做到「管线落地」时撞到四条引擎形状约束（详见记忆 `duc
 1. `member_summary`（日快照，无热层，最安全）；
 2. `inventory_movement`（日增量明细）；
 3. `retail_order_line`（**最后**：它同时有热层三腿与 10m 车道，压缩腿与热腿的边界要单独验）。
+
+---
+
+## 17. 读面边界修复（2026-12-02，#3012）
+
+首两个源上线后，月边界暴露两个缺陷（生产实测，`fct_member_summary` 连带全红）：
+
+| 缺陷 | 触发 | 根因 | 修法 |
+|---|---|---|---|
+| **月初空 glob** | 索引在月初前进到上月（如 12-01 写 `ym=2026-11`）⇒ `tail_prefix=2026-12`；12 月要到**次日 09:52 CST** 才有第一个日文件（采集 `${date-1d}`） | 热腿只按 `tail_prefix` **单月**裁路径，没有任何恒存在对象兜底；空 glob 是 pg_duckdb **规划期** `No files found`，SQL 层 catch 不到 | 热腿 glob 改成**编译期月份区间**（`hot_months`）：基础集合 = `[tail .. 当前月]`，外加锚月。锚月优先「上一年同月」（跨年时 pattern 精确、只多读一个月）；源上线不足一年时退回**边界月**（压缩的输入，parity 已核过，必然有原始文件）。行级下界仍是 `hot_start = boundary_end + 1 天`。 |
+| **重建滞后双计** | 索引已前进、视图还是旧编译 ⇒ 冷腿 `_MONTH/v=<sha>/**` 没有上界，把新压进来的月份也读进来；热腿同时读该月日文件 | 冷腿边界只是一个**编译期快照**，glob 却会随湖内容增长 | 冷腿加 `bizday <= boundary_end` 上界。冷腿到 boundary_end 为止、热腿从次月 1 日起，**同一逻辑日只由一条腿提供**。 |
+
+规则唯一实现的两侧：
+- dbt：`dbt/macros/compact_state.sql`（返回 `boundary / boundary_end / tail_prefix / hot_start / hot_months`）；
+- JS 镜像 + CI 单测：`scripts/lib/compact-boundary.mjs` / `scripts/lib/compact-boundary.test.ts`
+  （钉住 `ym=2026-11 ⇒ boundary 2026-11-01、tail 2026-12`、跨年/跨十位的月份 pattern、冷热互补）。
+
+**未启用路径同时修正**：索引不可用时的单腿退路原来渲染 `bizday=-*`（本身就是空 glob）⇒
+默认值改为 `hot_months='*'`（`bizday=*-*`，全史原始）。「变慢不变错」这条 fail-safe 之前其实是坏的。
+
+⚠️ **GC 前提前置**：热腿的非空依赖「已压月的原始文件仍在湖里」。§8 的原始文件 GC 落地时，
+必须同时落一个**恒存在的哨兵对象**（或保留一个锚月），否则月初会重新变成空 glob。
+
+**遗留（已知、可接受）**：跨十位/跨年的字符类 glob 会放大成笛卡尔积（例如 `09..10` 多读一个
+`01` 月、跨年且源不足一年时多读数月），行级 WHERE 保证不双计，只是多开若干 footer。
+GC 落地后这些「多读的旧月」会消失。判别式与单测见上。
