@@ -1,4 +1,4 @@
-sha256-of-rest 8d9b688a186b896452b37fd8488ac38c553db4c847832fbd72656a0cdd02f34f
+sha256-of-rest 42b9faf56d081d0c8632a37a7d57cd72b528d419f4b7ced806e014fdd8755f4b
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -42,6 +42,7 @@ fc5c4f2e4f6673cf5aaf1daf8550b07495afe7ffae13b1258fdb62fdf1daf3a6 dbt/dbt_project
 134047f6f0bc7acec3a2eac8355112ba4b6fc3fa2942c8f7932152655496360a dbt/macros/compact_state.sql ${REPO}/dbt/macros/compact_state.sql 0644
 26d553e851b08aed2e399284165f9b314bf09a3ae13047a03386270a12f4f2b6 dbt/macros/generate_schema_name.sql ${REPO}/dbt/macros/generate_schema_name.sql 0644
 71852a85e16960d4dfdc0a9587618f9f05c886412fb61002d7e0a4c2c74b3a09 dbt/macros/incremental_cutoff.sql ${REPO}/dbt/macros/incremental_cutoff.sql 0644
+4b1fef0aba0276a4ebb3fdcc83dd149b045676ba89e3a68ff73441ccccbbb171 dbt/macros/region_asof.sql ${REPO}/dbt/macros/region_asof.sql 0644
 9c185256707b7f2807efeb0d4be89c3cd472c05bb071bc9758198a45bd76b5bb dbt/macros/retail_order_line_hot_union.sql ${REPO}/dbt/macros/retail_order_line_hot_union.sql 0644
 d9a9697ca436b57024e8f2bf998ae08b91e42dd0698616b6198827bda6f49d41 dbt/macros/subject_org.sql ${REPO}/dbt/macros/subject_org.sql 0644
 a08b5caf277d6a045dbbb2e0f811ea51bf54371387c30209d86c1fb2fc8233e6 dbt/macros/time_semantics.sql ${REPO}/dbt/macros/time_semantics.sql 0644
@@ -63,7 +64,7 @@ e0f4bd5711212b09100cc1042231ead8d5d38afe849e55377ebff91bd22a52af dbt/models/leme
 e77275ffb58163daef3a299c12cd86df87b8a9310430a9ad939d3c55ba569d6e dbt/models/lemeng/marts/fct_branch_indicator.sql ${REPO}/dbt/models/lemeng/marts/fct_branch_indicator.sql 0644
 9167604ca11f1c754da44ceaafcf572e9c117cc280f12bb8ffa752fb299305f3 dbt/models/lemeng/marts/fct_client_contribution.sql ${REPO}/dbt/models/lemeng/marts/fct_client_contribution.sql 0644
 17311adaca856f8ec5358e83c7df8a20ab1944210aa1cf295e30ac0af45ec87b dbt/models/lemeng/marts/fct_client_expense.sql ${REPO}/dbt/models/lemeng/marts/fct_client_expense.sql 0644
-373d5720e8828a0c4628551cd2be6c1cfa178ca8da4ed09a4ebb1e9685182e96 dbt/models/lemeng/marts/fct_contribution.sql ${REPO}/dbt/models/lemeng/marts/fct_contribution.sql 0644
+b804a6725ac302a813398c462b84867d11aa29c734423be49058d5ed1a8ac4c9 dbt/models/lemeng/marts/fct_contribution.sql ${REPO}/dbt/models/lemeng/marts/fct_contribution.sql 0644
 da1438f70a42e822e531a46fb48ea9508badebe5b78fc1cfb486a8a8e493cd91 dbt/models/lemeng/marts/fct_hq_outbound.sql ${REPO}/dbt/models/lemeng/marts/fct_hq_outbound.sql 0644
 70bf99b6d637e5d44742dca4e6d69720cd5ea7f4a08ac9da2a24762c48f6cbc5 dbt/models/lemeng/marts/fct_inventory_snapshot.sql ${REPO}/dbt/models/lemeng/marts/fct_inventory_snapshot.sql 0644
 b6d2b5114e4d2c6990ae5792858301c34ec79f6eec338705175e2415840c81d7 dbt/models/lemeng/marts/fct_loss_adjustment.sql ${REPO}/dbt/models/lemeng/marts/fct_loss_adjustment.sql 0644
@@ -217,7 +218,7 @@ fb2bfc271d0206b008181facd0d7e9caa629cc0fce186d1be2be9379852f58d7 dbt/tests/lemen
 e565eeb921491efb3fd4da9a0854f28c4052dd4d5e8ceb6e5b21e84b0b02645a dbt/tests/lemeng/audit_lemeng__contribution__margin_rate.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__contribution__margin_rate.sql 0644
 d5aae1b084436b195e49a2604af60c26e3d1a6d6d88f3096ae833f392a667bab dbt/tests/lemeng/audit_lemeng__contribution__net_amount.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__contribution__net_amount.sql 0644
 16e5faf683a8e147d0e9841b1d27005c654c085b561128aabdd4254802becb8f dbt/tests/lemeng/audit_lemeng__contribution__region_l1_net.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__contribution__region_l1_net.sql 0644
-84aed348ac0ec606e12bf6c610bac3460c3185783d057ee9ee2c6ab4c3c320a6 dbt/tests/lemeng/audit_lemeng__contribution__region_net.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__contribution__region_net.sql 0644
+cf6c308d7d0b67b17b2a4dcd3d232a9d20e8b27a07b728c0907cef8a0ed6e5da dbt/tests/lemeng/audit_lemeng__contribution__region_net.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__contribution__region_net.sql 0644
 0b4d1274b9e42cff9d610fad1cb0ebf49f77456a77119ce5592a1a7f7de63c64 dbt/tests/lemeng/audit_lemeng__expense__branch_net.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__expense__branch_net.sql 0644
 445ecf136524bcde4236d91ff90ae82937490606b2ebacd01e3f3695517154ac dbt/tests/lemeng/audit_lemeng__expense__branch_payable.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__expense__branch_payable.sql 0644
 0f57ea37f5591db02236efead6fb8a0fe447acd99cd11f35faf8578f8b80b8af dbt/tests/lemeng/audit_lemeng__expense__branch_receivable.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__expense__branch_receivable.sql 0644

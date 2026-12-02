@@ -79,6 +79,24 @@ orphan_expense as (
           and o.bizday = e.bizday
           and o.branch_num = e.branch_num
     )
+),
+-- 战区归属：**唯一取法**在本宏（as-of + 截断），不许在这里再写一份（#4，2026-12-02）。
+-- 之前这条规则有三份实现且互相不同 ⇒ 11,756 行（8.5%）归属对不上。
+dim_asof as (
+    {{ region_asof_intervals(ref('dim_lemeng_branch')) }}
+),
+outbound_region as (
+    select o.*,
+           -- 维里没有这家门店（如批发幻影 branch_num=99）⇒ 保留事实自带的 region_id，
+           -- 幻影战区语义不变；有维则一律以 as-of 为准。
+           coalesce(rd.region_id, o.region_id) as region_id_asof,
+           {{ region_source_expr('rd') }} as region_source
+      from outbound o
+      left join dim_asof rd
+             on rd.system_book = o.system_book
+            and rd.branch_num = o.branch_num
+            and o.bizday >= rd.valid_from
+            and (rd.valid_to is null or o.bizday < rd.valid_to)
 )
 select
     o.system_book,
@@ -86,7 +104,8 @@ select
     o.bizday,
     o.domain,
     o.branch_num,
-    o.region_id,
+    o.region_id_asof as region_id,
+    o.region_source,
     o.r_net,
     o.c_cost,
     o.g_gross,
@@ -104,7 +123,7 @@ select
     --    **不许静默丢** —— 否则「各一级之和」看着等于总量，其实只是恰好排除了不该算的。
     r.region_l1,
     coalesce(r.region_l1, '未归属')::varchar as region_l1_bucket
-from outbound o
+from outbound_region o
 -- ★ join 必须带 `domain = 'transfer'`（见头注）：wholesale 行挂门店费用 = 把 99 的费用错记给批发。
 left join branch_expense e
        on o.domain = 'transfer'
@@ -114,7 +133,7 @@ left join branch_expense e
 -- 键带 system_book（两账套战区 id 空间不相交）；left 保未登记/幻影行不被丢。
 left join {{ ref('dim_region') }} r
        on r.system_book = o.system_book
-      and r.region_id = o.region_id
+      and r.region_id = o.region_id_asof
 
 union all
 
@@ -126,6 +145,9 @@ select
     'expense' as domain,
     x.branch_num,
     0::bigint as region_id,
+    -- 费用孤儿行没有出库、无战区可归属 ⇒ 与 region_id=0 同义，标签显式写 unmapped。
+    -- ⚠️ `union all` 按位置对齐：本列必须与上一支的 region_source **同位置**。
+    'unmapped'::varchar as region_source,
     0::numeric(20, 2) as r_net,
     0::numeric(20, 2) as c_cost,
     0::numeric(20, 2) as g_gross,
