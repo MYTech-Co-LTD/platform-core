@@ -86,9 +86,25 @@ export function inWindow(now, spec = DEFAULT_WINDOW_UTC) {
 }
 
 /**
+ * 日期归一成 `YYYY-MM-DD`。
+ * 为什么需要：pg 的 `date` 列读回来是 **JS Date 对象**，`String(date)` 得到
+ * `Fri Aug 01 2025 …`——拼进 dbt 变量成了 `date '2025-08-01T00:00:00.000Z'`（类型错误），
+ * 按它排序等于按星期几的英文排序（2025-08 排到了 2024-11 前面）。2026-12-02 试跑两个都踩到。
+ * @param {unknown} v
+ * @returns {string}
+ */
+export function ymd(v) {
+  if (v instanceof Date) return v.toISOString().slice(0, 10)
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(v ?? ''))
+  if (!m) throw new Error(`ymd: 不是日期：${JSON.stringify(v)}`)
+  return m[1]
+}
+
+/**
  * 下一步该跑什么：分块优先（按日期序），全部分块 done 之后才轮到 refresh。
  * 重试用尽的步骤不再入选（留给判红）。
- * @param {Array<{kind: string, chunk_from: string|null, status: string, attempts: number}>} rows
+ * @param {Array<{kind: string, chunk_from: string|Date|null, status: string, attempts: number}>} rows
+ *   `chunk_from` 写成 `string|Date`：pg 的 date 列默认回 Date 对象（调用方即使已转文本，这里也不假设）。
  * @param {number} [maxAttempts]
  * @returns {any|null}
  */
@@ -97,7 +113,7 @@ export function nextStep(rows, maxAttempts = DEFAULT_MAX_ATTEMPTS) {
     (r.status === 'pending' || r.status === 'failed') && Number(r.attempts) < maxAttempts
   const chunk = rows
     .filter((r) => r.kind === STEP.CHUNK)
-    .sort((x, y) => String(x.chunk_from).localeCompare(String(y.chunk_from)))
+    .sort((x, y) => ymd(x.chunk_from).localeCompare(ymd(y.chunk_from)))
     .find(eligible)
   if (chunk) return chunk
   const chunksPending = rows.some((r) => r.kind === STEP.CHUNK && r.status !== 'done')
@@ -170,16 +186,44 @@ export async function ensureTable(pool) {
       model       text        not null,
       chunk_from  date,
       chunk_to    date,
-      status      text        not null check (status in ('pending','running','done','failed')),
+      status      text        not null default 'pending' check (status in ('pending','running','done','failed')),
       attempts    integer     not null default 0 check (attempts >= 0),
       last_error  text,
       started_at  timestamptz,
       finished_at timestamptz,
       primary key (rule, step_key)
     );
+    -- 2026-12-02 试跑踩到：首版建表 status 是 not null 却**没有默认值**，入队语句也没给它赋值
+    -- ⇒ 第一条 insert 就违反非空约束。表已建出来的环境靠这句补上默认值（幂等，可重复跑）。
+    alter table data.mart_restate_step alter column status set default 'pending';
     comment on table data.mart_restate_step is
       '增量 mart 的历史重述进度（mart-restate.mjs）：一块一行；改 MART_RESTATE_RULE 才会有新工作';
   `)
+}
+
+/**
+ * 入队（幂等）：同名规则已有的步骤不重复生成。每个分块一行 + 可选的 refresh 一行。
+ * `status` **显式写**，不依赖表默认值——入队语句自己必须是完整的一行（试跑踩过非空约束）。
+ * @param {any} pool
+ * @param {{rule: string, model: string, refresh: string}} cfg
+ * @param {Array<{from: string, to: string}>} chunks
+ * @returns {Promise<void>}
+ */
+export async function enqueueSteps(pool, cfg, chunks) {
+  for (const c of chunks) {
+    await pool.query(
+      `insert into data.mart_restate_step (rule, step_key, kind, model, chunk_from, chunk_to, status)
+       values ($1, $2, 'chunk', $3, $4::date, $5::date, 'pending') on conflict do nothing`,
+      [cfg.rule, `${STEP.CHUNK}:${c.from}`, cfg.model, c.from, c.to],
+    )
+  }
+  if (cfg.refresh) {
+    await pool.query(
+      `insert into data.mart_restate_step (rule, step_key, kind, model, status)
+       values ($1, 'refresh', 'refresh', $2, 'pending') on conflict do nothing`,
+      [cfg.rule, cfg.refresh],
+    )
+  }
 }
 
 async function main() {
@@ -208,20 +252,7 @@ async function main() {
 
     // ① 入队（幂等）：已有同名规则的行不重复生成。
     const chunks = monthChunks(cfg.from, cfg.until)
-    for (const c of chunks) {
-      await pool.query(
-        `insert into data.mart_restate_step (rule, step_key, kind, model, chunk_from, chunk_to)
-         values ($1, $2, 'chunk', $3, $4::date, $5::date) on conflict do nothing`,
-        [cfg.rule, `${STEP.CHUNK}:${c.from}`, cfg.model, c.from, c.to],
-      )
-    }
-    if (cfg.refresh) {
-      await pool.query(
-        `insert into data.mart_restate_step (rule, step_key, kind, model)
-         values ($1, 'refresh', 'refresh', $2) on conflict do nothing`,
-        [cfg.rule, cfg.refresh],
-      )
-    }
+    await enqueueSteps(pool, cfg, chunks)
     // ② 上一轮若被部署重启打断，会留下 running：本 job 同一时刻只有一个实例 ⇒ 一律视作未完成。
     const stale = await pool.query(
       `update data.mart_restate_step set status = 'pending'
@@ -229,7 +260,7 @@ async function main() {
       [cfg.rule],
     )
     const { rows } = await pool.query(
-      'select step_key, kind, model, chunk_from, chunk_to, status, attempts from data.mart_restate_step where rule = $1 order by kind desc, chunk_from',
+      'select step_key, kind, model, chunk_from::text as chunk_from, chunk_to::text as chunk_to, status, attempts from data.mart_restate_step where rule = $1 order by kind desc, chunk_from',
       [cfg.rule],
     )
     const count = (/** @type {(r: any) => boolean} */ f) => rows.filter(f).length
@@ -249,7 +280,7 @@ async function main() {
     let ran = 0
     for (;;) {
       const cur = await pool.query(
-        'select step_key, kind, model, chunk_from, chunk_to, status, attempts from data.mart_restate_step where rule = $1',
+        'select step_key, kind, model, chunk_from::text as chunk_from, chunk_to::text as chunk_to, status, attempts from data.mart_restate_step where rule = $1',
         [cfg.rule],
       )
       const step = nextStep(cur.rows, cfg.maxAttempts)
@@ -259,8 +290,8 @@ async function main() {
       if (remain < 60_000) { console.log(`${SCRIPT_NAME}: 本轮预算用尽，余下留到下一轮`); break }
       const timeout = Math.min(cfg.stepTimeoutMs, remain)
       const isRefresh = step.kind === STEP.REFRESH
-      const bfFrom = isRefresh ? cfg.from : String(step.chunk_from)
-      const bfTo = isRefresh ? cfg.until : String(step.chunk_to)
+      const bfFrom = isRefresh ? cfg.from : ymd(step.chunk_from)
+      const bfTo = isRefresh ? cfg.until : ymd(step.chunk_to)
       await pool.query(
         `update data.mart_restate_step set status = 'running', attempts = attempts + 1,
                 started_at = now(), finished_at = null where rule = $1 and step_key = $2`,
