@@ -40,22 +40,11 @@ expense_branch as (
     where r['bizday']::date < {{ audit_until_date() }}
     group by 1, 2, 3
 ),
-branch_latest as (
-    -- dim_branch 是日更快照（每 snapshot 一份全量）——取最新一份，否则按 snapshot 放大。
-    select system_book, branch_num, region_id
-    from (
-        select r['system_book']::varchar as system_book,
-               r['branch_num']::int      as branch_num,
-               r['region_id']::bigint    as region_id,
-               row_number() over (
-                   partition by r['system_book']::varchar, r['branch_num']::int
-                   order by r['snapshot'] desc
-               ) as rn
-        from read_parquet(
-            's3://{{ var("zos_bucket") }}/{{ var("lemeng_branch_prefix") }}/system_book=*/snapshot=**/*.parquet'
-        ) r
-    )
-    where rn = 1
+branch_asof as (
+    -- 战区归属**与事实侧同一个宏**（`dbt/macros/region_asof.sql`）——2026-12-02 之前这里
+    -- 自己写了一份「取最新快照」，与事实侧的 as-of 语义不同 ⇒ 11,756 行（8.5%）假红。
+    -- 现在两侧共用一条规则：`snapshot ≤ bizday` 的最后一个快照；早于首个快照则截断并标 clamped。
+    {{ region_asof_intervals("(select r['system_book']::varchar as system_book, r['branch_num']::int as branch_num, r['snapshot']::date as snapshot, r['region_id']::bigint as region_id from read_parquet('s3://" ~ var("zos_bucket") ~ "/" ~ var("lemeng_branch_prefix") ~ "/system_book=*/snapshot=**/*.parquet') r)") }}
 ),
 recheck as (
     -- 费用**只挂到有 transfer 的门店日**（与构件同口径）；无 transfer 的门店日费用不进本指标。
@@ -65,8 +54,10 @@ recheck as (
     from transfer_branch t
     left join expense_branch e
            on e.system_book = t.system_book and e.bizday = t.bizday and e.branch_num = t.branch_num
-    left join branch_latest b
+    left join branch_asof b
            on b.system_book = t.system_book and b.branch_num = t.branch_num
+          and t.bizday >= b.valid_from
+          and (b.valid_to is null or t.bizday < b.valid_to)
     group by 1, 2, 3
 ),
 materialized as (
