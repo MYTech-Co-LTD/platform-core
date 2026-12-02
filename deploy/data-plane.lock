@@ -1,4 +1,4 @@
-sha256-of-rest 4e523f9c4eb1095d9247851cda1df6241c0c85f43c0c261f7589756fb7dc2183
+sha256-of-rest 154cebfad33f3344fa30026f365d3f55bac350ba4c3447de9ef714b0cd5802a4
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -36,7 +36,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 contracts/forms
 abd88829de180ca5ea0263da30edb5ffb23c23269306685cd80916c8c8380abc contracts/forms/data-plane/ops-round-2026-11.json ${REPO}/contracts/forms/data-plane/ops-round-2026-11.json 0644
 cedff0c70846f8b2506b1fe683cd9f2f4aa4e662d5d8cd388cd3f98ea9a798e0 dbt/README.md ${REPO}/dbt/README.md 0644
 fc5c4f2e4f6673cf5aaf1daf8550b07495afe7ffae13b1258fdb62fdf1daf3a6 dbt/dbt_project.yml ${REPO}/dbt/dbt_project.yml 0644
-2342da42ee59d5c91a61f71511c062f72cdcc2e8fe3d41e13d15542238b42893 dbt/macros/audit_until_date.sql ${REPO}/dbt/macros/audit_until_date.sql 0644
+c45e8855957c83d62c7a6e843249c3d4d8e83ee5ffb4050cc77497fd6aaa593a dbt/macros/audit_until_date.sql ${REPO}/dbt/macros/audit_until_date.sql 0644
 82fe60979f1a8a8bbbd76fc60d7288aa60f6d3631bc2e0f3fa862571899d1677 dbt/macros/backfill_bounds.sql ${REPO}/dbt/macros/backfill_bounds.sql 0644
 35e6a2f2d091ac3877d3f68ff11c1929fbf3c34cb79bd75553255ef79e7d2045 dbt/macros/closed_before_predicate.sql ${REPO}/dbt/macros/closed_before_predicate.sql 0644
 2100d97c351d27535de6291e2327458e2165e640f13725f5e396fe6156c7e767 dbt/macros/compact_state.sql ${REPO}/dbt/macros/compact_state.sql 0644

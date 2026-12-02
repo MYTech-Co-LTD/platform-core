@@ -28,6 +28,9 @@
   ⚠️ 副作用必须可见：被排除的月份由 `audit_lemeng__goal__sealed_deferral.sql`（severity=warn）
   逐月列出并存进 `dbt_test__audit` —— **不许把「跳过」当成「通过」**（本仓对空转绿的红线）。
 #}
-{% macro sealed_period_cutoff() %}
+{## 空白控制必须有：宏会出现在**行内**位置，也会出现在 SQL 行注释里（`-- … {{ }}`）。
+#   不带 `-` 时输出以换行开头 ⇒ 字面量被甩到下一行，在注释上下文里就成了一条裸语句：
+#   `syntax error at or near "'2026-11'"`（2026-12-02 真机，sale_rate 那条审计）。 ##}
+{% macro sealed_period_cutoff() -%}
 {{ compile_time_month(-2) }}
-{% endmacro %}
+{%- endmacro %}
