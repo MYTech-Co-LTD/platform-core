@@ -11,6 +11,12 @@
 
 ## [Unreleased]
 
+## [0.419.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.418.2...v0.419.0) - 2026-12-02
+- 【修复】data: sealed_period_cutoff 宏输出前导换行——注释里的行内调用被甩成裸语句 ([#3029](https://github.com/MYTech-Co-LTD/platform-core/pull/3029), [de9dda6](https://github.com/MYTech-Co-LTD/platform-core/commit/de9dda60c4c5b3e9912d270c688cd0ffaef32f56))
+- 【新增】aftersales: 提单页关联订单行后显示基本单位 ([#3027](https://github.com/MYTech-Co-LTD/platform-core/pull/3027), [129d132](https://github.com/MYTech-Co-LTD/platform-core/commit/129d13281631266fb1c56469c786fafe259ef9d5))
+- 【修复】data: goal 达成率对账在月界必红——按「已封版月」比对，并把跳过做成可见的 WARN ([#3025](https://github.com/MYTech-Co-LTD/platform-core/pull/3025), [8192998](https://github.com/MYTech-Co-LTD/platform-core/commit/81929988000a6eae3ff6330427e1df9082d38241))
+
+
 ## [0.418.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.418.1...v0.418.2) - 2026-12-02
 - 【修复】data: publish-dims 联合分支列顺序对齐 ([#3023](https://github.com/MYTech-Co-LTD/platform-core/pull/3023), [ff0721d](https://github.com/MYTech-Co-LTD/platform-core/commit/ff0721d8b32ea9a4b35d0efa9c22d36f517a7ace))
 
