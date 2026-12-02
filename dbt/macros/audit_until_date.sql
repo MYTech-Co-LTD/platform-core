@@ -13,3 +13,21 @@
 {% macro audit_until_date() %}
 {{ shanghai_days_ago(2) }}
 {% endmacro %}
+
+{#
+  sealed_period_cutoff() —— **已封版月份的上界（不含）**：`period < 本值` 的月份才可比对。
+
+  为什么不能用 `compile_time_month()`（今天所在月）：达成模型按**整月**聚合，而复算侧截至
+  `audit_until_date`（今天−2）⇒ 「刚结束、但最后两天仍落在窗口外」的月份两侧必然不等。
+  2026-12-02 实测：`sale_rate` / `outbound_rate` 各差 1 行，差额 5,960.00 正好等于门店 153 的
+  11-30 销售额（12-04 窗口滑过月末后自愈，但每月 1–3 号都会复发）。
+
+  推导：某月已封 ⇔ 该月最后一天 < 今天−2 ⇔ `月份 < month(今天−2)`。编译期求值，保持字面量
+  （pg_duckdb 的文件裁剪只认字面量，同 `audit_until_date` 的理由）。
+
+  ⚠️ 副作用必须可见：被排除的月份由 `audit_lemeng__goal__sealed_deferral.sql`（severity=warn）
+  逐月列出并存进 `dbt_test__audit` —— **不许把「跳过」当成「通过」**（本仓对空转绿的红线）。
+#}
+{% macro sealed_period_cutoff() %}
+{{ compile_time_month(-2) }}
+{% endmacro %}
