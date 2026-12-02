@@ -101,7 +101,7 @@
                 <div class="flex items-center justify-between min-w-0 gap-2">
                   <span class="font-medium truncate tnum">{{ order.orderNo }}</span>
                   <span class="text-xs text-gray-400 shrink-0 tnum">
-                    {{ order.bizday }} · {{ order.lines[0]?.quantity ?? '—' }} 件
+                    {{ order.bizday }} · {{ order.lines[0]?.quantity ?? '—' }} {{ order.lines[0]?.unitName ?? '件' }}
                   </span>
                 </div>
               </t-option>
@@ -129,6 +129,10 @@
           <div class="flex justify-between">
             <span class="text-gray-600">基本数量：</span>
             <span class="tnum">{{ selectedLine.quantity ?? '—' }}</span>
+          </div>
+          <div class="flex justify-between">
+            <span class="text-gray-600">基本单位：</span>
+            <span>{{ selectedLine.unitName ?? '—' }}</span>
           </div>
           <div class="flex justify-between">
             <span class="text-gray-600">基本单价：</span>
@@ -196,7 +200,7 @@
             <label class="block text-sm font-medium text-gray-700 mb-2">
               <span class="text-[#E5484D]">*</span>报损数量
               <span v-if="selectedLine?.quantity" class="ml-2 text-xs font-normal text-gray-400 tnum">
-                本单共 {{ selectedLine.quantity }} 件
+                本单共 {{ selectedLine.quantity }} {{ selectedLine.unitName ?? '件' }}
               </span>
             </label>
             <div class="flex items-center gap-3">
@@ -379,7 +383,7 @@
       <!-- 提交前摘要（2026-11-26）：按提交的那一刻，一眼确认「报的是什么」 -->
       <div v-if="selectedLine" class="flex items-center justify-between mb-2 px-1 text-xs text-gray-500">
         <span class="truncate">
-          {{ selectedLine.itemName ?? selectedLine.itemCode }} × {{ formData.damage_quantity ?? 0 }}
+          {{ selectedLine.itemName ?? selectedLine.itemCode }} × {{ formData.damage_quantity ?? 0 }} {{ selectedLine.unitName ?? '' }}
         </span>
         <span class="shrink-0 tnum">{{ selectedOrder?.orderNo }}</span>
       </div>

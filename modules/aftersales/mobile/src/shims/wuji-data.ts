@@ -309,6 +309,8 @@ export interface SettlementLineRow {
   lineKey: string
   quantity: number | null
   priceMinor: number
+  /** 该行商品的基本单位（2026-12-02）；null = 源数据无单位，页面回落「件」 */
+  unitName: string | null
 }
 /** 访客可见的工单列表行（服务端 `normalizeTicketRow` 出的形状，snake_case + 部分 camel 别名）。 */
 export interface TicketListRow {

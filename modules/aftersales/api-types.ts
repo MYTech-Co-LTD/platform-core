@@ -163,6 +163,8 @@ export interface SettlementOrder {
     lineKey: string
     quantity: number | null
     priceMinor: number
+    /** 该行商品的基本单位（2026-12-02，来自结算行 item_unit）；null = 源数据无单位 */
+    unitName: string | null
   }[]
 }
 

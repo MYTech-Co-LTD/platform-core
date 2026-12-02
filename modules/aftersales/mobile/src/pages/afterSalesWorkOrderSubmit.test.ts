@@ -64,7 +64,7 @@ const ORDER = {
   source: 'transfer' as const,
   bizday: '2026-10-07',
   createTime: '2026-10-07 11:07:31',
-  lines: [{ itemCode: 'I001', itemName: '苹果', lineKey: '0', quantity: 30, priceMinor: 500 }],
+  lines: [{ itemCode: 'I001', itemName: '苹果', lineKey: '0', quantity: 30, priceMinor: 500, unitName: '箱' }],
 }
 
 // TDesign 组件要显式装上，否则 `<t-select>` / `<t-card>` 不渲染成真元素。
@@ -136,8 +136,10 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     const selects = w.findAllComponents(Select)
     await selects[1]!.vm.$emit('update:modelValue', ORDER.orderNo)
     await flushPromises()
-    // 上界从 placeholder 挪到了 label（「本单共 30 件」）——比占位符更常驻、更好找
-    expect(w.text()).toContain('本单共 30 件')
+    // 上界从 placeholder 挪到了 label（「本单共 30 箱」）——比占位符更常驻、更好找；
+    // 2026-12-02 起单位来自所选结算行（不再硬编码「件」）。
+    expect(w.text()).toContain('本单共 30 箱')
+    expect(w.text()).toContain('基本单位')
   })
 
   /**

@@ -187,10 +187,11 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
     const res = await ctx.pool.query<{
       source: string; order_no: string; order_bizday: string; order_time: string | null
       item_code: string; item_name: string | null; line_key: string
-      quantity: string | null; price_minor: string
+      quantity: string | null; price_minor: string; item_unit: string | null
     }>(
+      // item_unit（2026-12-02）：提单页选行后展示「基本单位」，与处理弹窗冻结的单位同源。
       `select source, order_no, order_bizday::text as order_bizday, order_time,
-              item_code, item_name, line_key, quantity, price_minor
+              item_code, item_name, line_key, quantity, price_minor, item_unit
          from data.dim_settlement_order_line
         where org = $1 and store_code = $2
           and order_bizday >= current_date - $3::int
@@ -201,7 +202,10 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
     /** 按单分组：一单 = {orderNo, source, bizday, createTime, lines[]}——选单页的两级选择面。 */
     const orders = new Map<string, {
       orderNo: string; source: string; bizday: string; createTime: string | null
-      lines: { itemCode: string; itemName: string | null; lineKey: string; quantity: number | null; priceMinor: number }[]
+      lines: {
+        itemCode: string; itemName: string | null; lineKey: string
+        quantity: number | null; priceMinor: number; unitName: string | null
+      }[]
     }>()
     for (const r of res.rows) {
       let o = orders.get(r.order_no)
@@ -215,6 +219,7 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
         lineKey: r.line_key,
         quantity: r.quantity === null ? null : Number(r.quantity),
         priceMinor: Number(r.price_minor),
+        unitName: r.item_unit,
       })
     }
     return c.json({ orders: [...orders.values()] })
