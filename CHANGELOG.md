@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.418.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.418.1...v0.418.2) - 2026-12-02
+- 【修复】data: publish-dims 联合分支列顺序对齐 ([#3023](https://github.com/MYTech-Co-LTD/platform-core/pull/3023), [ff0721d](https://github.com/MYTech-Co-LTD/platform-core/commit/ff0721d8b32ea9a4b35d0efa9c22d36f517a7ace))
+
+
 ## [0.418.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.418.0...v0.418.1) - 2026-12-02
 - 【修复】data: mart_restate 三处只有真跑才暴露的错——status 默认值、pg date 对象、分块排序 ([#3021](https://github.com/MYTech-Co-LTD/platform-core/pull/3021), [33da26c](https://github.com/MYTech-Co-LTD/platform-core/commit/33da26c413bf340a199eae86e84ce88afaeb535e))
 
