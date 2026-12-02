@@ -43,7 +43,7 @@ expense_branch as (
 branch_asof as (
     -- 战区归属**与事实侧同一个宏**（`dbt/macros/region_asof.sql`）——2026-12-02 之前这里
     -- 自己写了一份「取最新快照」，与事实侧的 as-of 语义不同 ⇒ 11,756 行（8.5%）假红。
-    -- 现在两侧共用一条规则：`snapshot ≤ bizday` 的最后一个快照；早于首个快照则截断并标 clamped。
+    -- 现在两侧共用一条规则：snapshot ≤ 事实营业日 的最后一个快照；早于首个快照则截断并标 clamped。
     {{ region_asof_intervals("(select r['system_book']::varchar as system_book, r['branch_num']::int as branch_num, r['snapshot']::date as snapshot, r['region_id']::bigint as region_id from read_parquet('s3://" ~ var("zos_bucket") ~ "/" ~ var("lemeng_branch_prefix") ~ "/system_book=*/snapshot=**/*.parquet') r)") }}
 ),
 recheck as (
