@@ -27,13 +27,14 @@ export interface TicketFilters {
   store: string
   relatedOrder: string
   opinion: string
-  /** `YYYY-MM-DD`；按 Asia/Shanghai 整天、两端都含 */
+  /** `YYYY-MM-DD`（整天）或 `YYYY-MM-DD HH:mm`（精确到分）；按 Asia/Shanghai、两端都含 */
   processedFrom: string
   processedTo: string
 }
 
 const STATUSES: readonly TicketStatus[] = ['pending', 'completed', 'cancelled']
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+const MINUTE_RE = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/
 
 /** ILIKE 的 `%` `_` 在用户输入里是通配符——转义掉，否则输入 `%` 等于匹配全部。 */
 export const escapeLike = (s: string): string => s.replace(/[\\%_]/g, (m) => `\\${m}`)
@@ -43,6 +44,18 @@ export function isDateOnly(s: string): boolean {
   if (!DATE_RE.test(s)) return false
   const d = new Date(`${s}T00:00:00Z`)
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
+}
+
+/**
+ * 处理时间筛选值：`YYYY-MM-DD`（整天）或 `YYYY-MM-DD HH:mm`（精确到分）。
+ * 分钟值用上海时区回读校验——`2026-02-30 10:00` 这类滚日必须被抓住，不能静默顺延。
+ */
+export function isDateOrMinute(s: string): boolean {
+  if (DATE_RE.test(s)) return isDateOnly(s)
+  if (!MINUTE_RE.test(s)) return false
+  const d = new Date(`${s.replace(' ', 'T')}:00+08:00`)
+  return !Number.isNaN(d.getTime())
+    && d.toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).slice(0, 16) === s
 }
 
 export type ParsedFilters =
@@ -70,8 +83,8 @@ export function parseTicketFilters(get: (name: string) => string | undefined): P
   if (level && level !== UNLEVELED_LEVEL && !LEVEL_CODE_RE.test(level)) {
     return { ok: false, error: 'INVALID_LEVEL' }
   }
-  if (processedFrom && !isDateOnly(processedFrom)) return { ok: false, error: 'INVALID_DATE' }
-  if (processedTo && !isDateOnly(processedTo)) return { ok: false, error: 'INVALID_DATE' }
+  if (processedFrom && !isDateOrMinute(processedFrom)) return { ok: false, error: 'INVALID_DATE' }
+  if (processedTo && !isDateOrMinute(processedTo)) return { ok: false, error: 'INVALID_DATE' }
 
   return {
     ok: true,
@@ -136,13 +149,15 @@ export function ticketWhere(org: string, f: TicketFilters): { sql: string; param
   }
   if (f.processedFrom) {
     params.push(f.processedFrom)
-    where.push(`processed_at >= ($${params.length}::date)::timestamp at time zone 'Asia/Shanghai'`)
+    // date-only 与 `YYYY-MM-DD HH:mm` 都按上海本地时间解释；`::timestamp` 对两者同形。
+    where.push(`processed_at >= ($${params.length}::timestamp at time zone 'Asia/Shanghai')`)
   }
   if (f.processedTo) {
     params.push(f.processedTo)
-    // 上界是「包含当天」⇒ < 次日 00:00（Asia/Shanghai）。两端都含。
+    // 两端都含：date-only ⇒ < 次日 00:00；精确到分 ⇒ < 下一分钟（含选中的那一分钟）。
+    const step = f.processedTo.includes(' ') ? "interval '1 minute'" : "interval '1 day'"
     where.push(
-      `processed_at < ((($${params.length}::date) + 1)::timestamp at time zone 'Asia/Shanghai')`,
+      `processed_at < ((($${params.length}::timestamp) + ${step}) at time zone 'Asia/Shanghai')`,
     )
   }
   return { sql: where.join(' and '), params }

@@ -46,11 +46,14 @@ export function SearchBar(props: {
       <DatePicker.RangePicker
         allowEmpty={[true, true]}
         value={range}
-        placeholder={['处理开始日', '处理结束日']}
+        // 2026-12-02：处理时间精确到分；date-only 仍兼容（服务端两种格式都收）。
+        showTime={{ format: 'HH:mm' }}
+        format="YYYY-MM-DD HH:mm"
+        placeholder={['处理开始时间', '处理结束时间']}
         onChange={(v) => setDraft({
           ...draft,
-          processedFrom: v?.[0]?.format('YYYY-MM-DD') ?? '',
-          processedTo: v?.[1]?.format('YYYY-MM-DD') ?? '',
+          processedFrom: v?.[0]?.format('YYYY-MM-DD HH:mm') ?? '',
+          processedTo: v?.[1]?.format('YYYY-MM-DD HH:mm') ?? '',
         })}
       />
       <Button type="primary" onClick={() => props.onSearch(draft)}>搜索</Button>

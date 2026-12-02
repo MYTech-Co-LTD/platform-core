@@ -15,7 +15,7 @@ export interface TicketFilters {
   store: string
   relatedOrder: string
   opinion: string
-  /** `YYYY-MM-DD`；按 Asia/Shanghai 整天、两端都含（服务端语义） */
+  /** `YYYY-MM-DD`（整天）或 `YYYY-MM-DD HH:mm`（精确到分）；Asia/Shanghai、两端都含（服务端语义） */
   processedFrom: string
   processedTo: string
 }

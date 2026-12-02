@@ -240,10 +240,11 @@ describePg('工单页对齐无极（#2884）', () => {
       brand_code: 'xiongmao', brand_name: '熊喵', brand_source: 'store', brand_origin: 'source_field',
       store_level_code: 'A', store_level_name: '一级', store_level_source: 'manual',
     })
+    const ppAt = new Date()
     const pp = await createTicket({
       code: 'AS-90000102', store_name: '品品甜二号店', product_name: '香蕉',
       status: 'completed', amount_type: 'ratio', amount_minor: 800, refund_ratio: '0.5000',
-      opinion: '已处理', watermark_at: '2026-11-25', processed_at: new Date(),
+      opinion: '已处理', watermark_at: '2026-11-25', processed_at: ppAt,
       brand_code: 'pptd', brand_name: '品品甜', brand_source: 'store', brand_origin: 'source_field',
       store_level_code: 'B', store_level_name: '二级', store_level_source: 'manual',
     })
@@ -269,6 +270,14 @@ describePg('工单页对齐无极（#2884）', () => {
     // 处理时间：只 completed 有值 ⇒ 当天范围应只命中 pp
     const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })
     expect((await list(`processedFrom=${today}&processedTo=${today}`)).items.map((i) => i.id)).toEqual([pp])
+    // 2026-12-02：精确到分（`YYYY-MM-DD HH:mm`）——同一分钟命中、下一分钟不再命中
+    const minute = ppAt.toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).slice(0, 16)
+    expect((await list(
+      `processedFrom=${encodeURIComponent(minute)}&processedTo=${encodeURIComponent(minute)}`,
+    )).items.map((i) => i.id)).toEqual([pp])
+    const nextMinute = new Date(ppAt.getTime() + 60_000)
+      .toLocaleString('sv-SE', { timeZone: 'Asia/Shanghai' }).slice(0, 16)
+    expect((await list(`processedFrom=${encodeURIComponent(nextMinute)}`)).items).toEqual([])
     // 未分类（brand_code='') 不在任何品牌结果里，但可被 __unclassified__ 筛出
     expect((await list('brand=pptd')).items.map((i) => i.id)).not.toContain(wh)
     expect((await list('brand=__unclassified__')).items.map((i) => i.id)).toContain(wh)
@@ -295,7 +304,12 @@ describePg('工单页对齐无极（#2884）', () => {
     expect(processed.watermark_at).toBe('2026-11-25')
     expect(processed.damage_amount_minor).toBe(900)
 
-    for (const qs of ['status=foo', 'brand=foo', 'level=__bad__', 'processedFrom=2026-02-30']) {
+    for (const qs of [
+      'status=foo', 'brand=foo', 'level=__bad__', 'processedFrom=2026-02-30',
+      // 分钟格式也要校验真实性/形状（不能把坏值当「不过滤」）
+      `processedFrom=${encodeURIComponent('2026-02-30 10:00')}`,
+      `processedTo=${encodeURIComponent('2026-11-20 10:3')}`,
+    ]) {
       expect((await appManage.request(`/tickets?${qs}`)).status, qs).toBe(400)
     }
   })
