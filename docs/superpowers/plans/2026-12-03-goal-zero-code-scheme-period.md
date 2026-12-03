@@ -15,7 +15,7 @@
 - **canonical 关系**：每方案一份长表，`scheme_key, period, bizday, 维度…, metric_key, target, actual, rate, pace, data_status, org`；
 - **指标**：每方案固定（rate/pace × 指标），薄声明引用 canonical 关系，周期不产生新指标；
 - **报表**：每方案一张模板；每期一张实例（period 写死），复用模板与指标；
-- **编排**：host（`apps/server`）负责草案包与期报表生成；data 模块只拥有方案/语义，不反向调 forms/notify。
+- **归属**：目标层独立为 **`modules/goals` 薄控制面**（方案/期/草案包/发布就绪/审计/API/稳定视图）；forms/data/notify 各自保持原样；canonical 关系与编译器在数据面 dbt；host 负责跨模块编排与期报表生成。
 
 ## Global Constraints
 
@@ -24,6 +24,10 @@
 - 一个物化 job、一个日报 job 循环方案×期；不按周期建 job，不按目标建 OO 规则。
 - 迁移幂等；平台 DB 与数据面 DB 分清；`load_log.max_bizday` 不可用于周期关系（freshness 用 `materialized_at` + 上游 actuals）。
 - 现有试点（2026-11 / 门店 153）在迁移期间保持可用，不重写历史。
+- **模块三同**：`manifest.id = goals`、schema `goals`、API 前缀 `/api/modules/goals`；路由与 `api.internal` 双向核对。
+- **跨模块只读**：数据面 job 只读 `goals.v_goal_scheme` 稳定视图；`modules/data` 的 `dataDependencies` 声明它（B13 登记），不直连 `goals.goal_scheme` 基表。
+- **事件**：`forms.goal.daily` 保留；goals 模块新增事件才用 `goals.*`。
+- **权限**：`goals:view` / `goals:manage`；不新增平台专用码，发布仍由人执行。
 
 ## 波次
 
@@ -34,17 +38,40 @@
 
 ---
 
-## Task F0.1：方案 / 期对象
+## Task F0.0：`modules/goals` 模块脚手架
 
 **Files**
-- Create: `modules/data/migrations/0XX_goal_scheme.sql`（编号以落地时最大号 +1；幂等）
-- Create: `modules/data/domain/goal-scheme.ts` + `.test.ts`
-- Modify: `modules/data/manifest.yaml`（权限码 / 路由声明）
-- Modify: `modules/data/routes/*`（scheme CRUD / period CRUD）
+- Create: `modules/goals/manifest.yaml`（id=goals；权限 `goals:view`/`goals:manage`；`api.internal` 先声明 F0.1 的路由）
+- Create: `modules/goals/index.ts`（模块注册；路由/迁移装载）
+- Create: `modules/goals/migrations/001_goal_kernel.sql`（schema `goals`；编号按模块内从 001 起）
+- Create: `modules/goals/module.test.ts`（装载期双向核对：路由集合 == 声明集合）
+- Modify: `apps/server/src/modules.ts`（装配新模块；确认 `manifest.id = schema = 前缀`）
+
+**不做**：不建 console 页（F2 再补）；不碰 forms/data/notify 的路由与表。
+
+- [ ] 写失败测试：manifest 声明了但路由不存在 / 路由存在但未声明 ⇒ 装载失败。
+- [ ] 实现最小模块（无业务表也能装载）；跑 `pnpm vitest run modules/goals/module.test.ts`。
+- [ ] `pnpm smoke` / `check-manifests` 绿。
+
+**验收**：模块可被宿主装载、API 前缀为 `/api/modules/goals`、权限码按租户扇出。
+
+---
+
+## Task F0.1：方案 / 期对象 + 稳定视图
+
+**Files**
+- Create: `modules/goals/migrations/002_goal_scheme_period.sql`（幂等）
+- Create: `modules/goals/domain/goal-scheme.ts` + `.test.ts`
+- Create: `modules/goals/routes.ts`（scheme CRUD / period CRUD；写侧 `goals:manage`）
+- Modify: `modules/goals/manifest.yaml`（路由 + `api.internal` 双向一致）
+- Modify: `modules/data/manifest.yaml`（`dataDependencies: [goals.v_goal_scheme]`，B13 登记）
+- Create: `scripts/data-dependencies.lock.json` 登记（`--write-lock`）
 
 **对象（最小）**
 ```sql
-create table if not exists data.goal_scheme (
+create schema if not exists goals;
+
+create table if not exists goals.goal_scheme (
   org text not null,
   key text not null,              -- 如 monthly_store_sale
   version integer not null default 1,
@@ -61,7 +88,7 @@ create table if not exists data.goal_scheme (
   primary key (org, key, version)
 );
 
-create table if not exists data.goal_period (
+create table if not exists goals.goal_period (
   org text not null,
   scheme_key text not null,
   period text not null,           -- YYYY-MM
@@ -71,6 +98,13 @@ create table if not exists data.goal_period (
   created_at timestamptz not null default now(),
   primary key (org, scheme_key, period)
 );
+
+-- 数据面 job 的唯一读面：只暴露已发布方案；不带基表写面。
+create or replace view goals.v_goal_scheme as
+select org, key, version, label, period_kind, dimensions, target_source, actuals,
+       owner_dept, updated_at
+  from goals.goal_scheme
+ where status = 'published';
 ```
 
 **校验**
@@ -81,7 +115,8 @@ create table if not exists data.goal_period (
 
 - [ ] 写失败测试：字段不存在 / 表单未开分析面 / 指标不可见 / 维度越界 → 拒。
 - [ ] 实现存储与域校验；迁移幂等。
-- [ ] 跑 `pnpm vitest run modules/data/domain/goal-scheme.test.ts` + `pnpm smoke`。
+- [ ] 跑 `pnpm vitest run modules/goals/domain/goal-scheme.test.ts` + `pnpm smoke`。
+- [ ] `pnpm gates`：`check-manifests` / B13 数据依赖列集登记 / 租户隔离 lint 绿。
 
 **验收**：同一方案下可建多个 period；period 不改方案版本。
 
@@ -91,8 +126,9 @@ create table if not exists data.goal_period (
 
 **Files**
 - Modify: `dbt/models/goals/*`（由「每 goal 一份 mart」改为「每方案一份 canonical 长表」；保留 stg 摊平）
-- Modify: `scripts/gen-goal-achievement.mjs` + `.test.mjs`（读方案定义，不读 period 列表）
+- Modify: `scripts/gen-goal-achievement.mjs` + `.test.mjs`（从 `goals.v_goal_scheme` 取已发布方案，不读 period 列表）
 - Modify: `dbt/semantics/l1_metrics.yml`（指标改为引用 canonical 关系；列集固定）
+- Modify: `deploy/data-plane-manifest.txt`（数据面 job 的读面声明：`goals.v_goal_scheme`）
 - Regenerate: `deploy/data-plane.lock`、契约/生成物
 
 **形状**
@@ -105,8 +141,10 @@ staging.goal_achievement(
 
 - 段①：forms parquet 摊平（period × 维度 × 目标字段）；
 - 段②：PG 原生 join actuals marts + 日期 spine + `data_status`；
-- **不按 period 生成模型**；一个模型覆盖所有期；
-- `period` 是行维度，`bizday` = 周期首日（查询日期参数仍用它）。
+- **不按 period 生成模型**；一个方案一个模型，覆盖所有期；
+- 新**方案**（新字段集/新 actuals 映射）= 新增一份模型（平台能力扩展，走评审）；新**期** = 不加模型；
+- `period` 是行维度，`bizday` = 周期首日（查询日期参数仍用它）；
+- 方案读取只经 `goals.v_goal_scheme`（已发布），job 不直连 `goals.goal_scheme`。
 
 - [ ] 先跑双跑对照：新 canonical 关系 vs 现 `mart_goal_achievement__monthly_store_sale`，2026-11 逐行一致。
 - [ ] 迁移试点：保留旧模型一个版本周期（读旧写新），报表切到新关系后再退役。
@@ -185,7 +223,8 @@ staging.goal_achievement(
 2. 2026-11 试点数据与报表保持可用；
 3. 指标/模板/规则不随周期增殖（数量恒定）；
 4. 日报按期间出数，空期可见跳过；
-5. 负对照：跨租户不可见、部门门分母收缩、target=0 ⇒ NULL。
+5. 负对照：跨租户不可见、部门门分母收缩、target=0 ⇒ NULL；
+6. `modules/goals` 可独立启停；forms/data/notify 没有 goal 业务表；数据面只读 `goals.v_goal_scheme`。
 
 ## 明确不做
 

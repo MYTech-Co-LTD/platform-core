@@ -177,6 +177,23 @@
 
 **明确不在本修正内**：新方案本身（新实际值映射/新字段集）仍是平台能力扩展；三级分解平衡、封版 as-of 另立通用件。
 
+**模块归属（2026-12-03 人审同意：独立薄模块）**：
+
+| 归属 | 负责 | 不负责 |
+|---|---|---|
+| **`modules/goals`（新，薄控制面）** | `goal_scheme` / `goal_period`、方案版本、期状态、草案包、发布就绪、目标级审计、权限、API、稳定视图 `goals.v_goal_scheme` | 不存目标值、不渲染报表、不投递通知、不做物化 |
+| `modules/forms` | 表单 / 轮次 / 提交（原样） | 不感知“目标” |
+| `modules/data` | 指标声明、报表模板/实例、monitor（原样） | 不存方案/期 |
+| `modules/notify` | 事件 / 模板 / 规则 / 投递（原样） | 不感知目标 |
+| 数据面 `dbt/models/goals/` | canonical 达成关系 + 编译器（数据面工件，不是模块） | 不做权限/发布 |
+| host `apps/server` | 跨模块草案包编排、期报表生成、定义交付数据面 job | 不承载业务存储 |
+
+约束：
+- 模块三同：`manifest.id = goals`、schema `goals`、API 前缀 `/api/modules/goals`；路由与 `api.internal` 双向核对；
+- 数据面 job 只读 `goals.v_goal_scheme` 稳定视图；`modules/data` 的 `dataDependencies` 声明该视图（B13 登记），不 job 直连 `goals.goal_scheme` 基表；
+- 事件前缀：现有 `forms.goal.daily` **保留**（forms 声明、goals 只引用）；goals 模块新增事件才用 `goals.*`；
+- 权限最小集：`goals:view`、`goals:manage`（草案/发布）；不新增平台专用码，发布门仍由人执行。
+
 ### D9 双通道划分：运营实时统计 vs 分析批（2026-11-23 人审同意）
 
 **判定规则（两问定通道）**：
