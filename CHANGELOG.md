@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.422.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.422.0...v0.422.1) - 2026-12-03
+- 【修复】aftersales: 停售商品可提交售后；400 增加日志与可读提示 ([#3046](https://github.com/MYTech-Co-LTD/platform-core/pull/3046), [49dc07d](https://github.com/MYTech-Co-LTD/platform-core/commit/49dc07db268f56cf3f00a3499f6357ca354a0b93))
+
+
 ## [0.422.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.421.2...v0.422.0) - 2026-12-03
 - 【新增】aftersales: 工单处理支持二次编辑 ([#3041](https://github.com/MYTech-Co-LTD/platform-core/pull/3041), [eb1ee7f](https://github.com/MYTech-Co-LTD/platform-core/commit/eb1ee7fe437eb7231d9c06a9b2a2527cbf939119))
 
