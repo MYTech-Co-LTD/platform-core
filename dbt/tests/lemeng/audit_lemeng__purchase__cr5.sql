@@ -7,6 +7,12 @@
 --
 -- 口径（构件头注已详述，此处不复制）：净采购额 = Σ(purchase_item_money − purchase_item_return_money)；
 -- 分子只取净额 > 0 的前 5 家；分母含全部供应商；**(未映射) 部门的处理两侧必须一致**。
+--
+-- 【为什么是「已封版月」窗口，且不能回日窗口族】（#3038，接 #1750/#2455 两次教训）
+--   物化侧 `fct_purchase_concentration.bizday` 是**月初 1 号**（月度桶）。日窗口 (today−10) 必然把
+--   `bizday=月初` 滤掉 ⇒ 物化侧空集 ⇒ 哨兵天天红；即便窗口盖到月初，也是「半月复算 vs 整月物化」不可比。
+--   ⇒ 本测试固定由**月度族** `data.dbt_audit_month` 调度，窗口 = 最后一个已封版月
+--   从 `audit_month_start()` 到 `audit_month_end()`（半开）。静态门禁：窗口族测试不得出现月度聚合。
 with purchase as (
     select
         r['system_book']::varchar as system_book,
@@ -16,8 +22,8 @@ with purchase as (
         (coalesce(r['purchase_item_money']::numeric, 0)
        - coalesce(r['purchase_item_return_money']::numeric, 0)) as net_p
     from {{ window_read_parquet('s3://' ~ var("zos_bucket") ~ '/' ~ var("lemeng_item_purchase_prefix") ~ '/*/bizday=**/*.parquet') }} r
-    where r['bizday']::date >= date '{{ window_start_date() }}'
-      and r['bizday']::date < {{ audit_until_date() }}
+    where r['bizday']::date >= {{ audit_month_start() }}
+      and r['bizday']::date < least({{ audit_month_end() }}, {{ audit_until_date() }})
 ),
 item_latest as (
     -- dim_item 是快照表：取最新一份，否则按 snapshot 放大（与构件同范式）。
@@ -79,8 +85,8 @@ materialized as (
            sum(top5_p)::numeric(20, 2)  as top5_p,
            sum(total_p)::numeric(20, 2) as total_p
     from {{ ref('fct_purchase_concentration') }}
-    where bizday >= date '{{ window_start_date() }}'
-      and bizday < {{ audit_until_date() }}
+    where bizday >= {{ audit_month_start() }}
+      and bizday < least({{ audit_month_end() }}, {{ audit_until_date() }})
     group by 1, 2, 3
 )
 select

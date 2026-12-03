@@ -131,8 +131,8 @@ R="$(cd "$(dirname "$0")/../.." && pwd)"
 LANE_10M=$(mat_lane_select retail_10m 2>/dev/null || true)
 check "车道 retail_10m → fct_retail_sale" sh -c '[ "$1" = "fct_retail_sale" ]' _ "$LANE_10M"
 LANE_PUR=$(mat_lane_select nonretail_1h.purchase 2>/dev/null || true)
-check "车道 nonretail_1h.purchase → fct_purchase fct_purchase_concentration" \
-  sh -c '[ "$1" = "fct_purchase fct_purchase_concentration" ]' _ "$LANE_PUR"
+check "车道 nonretail_1h.purchase → fct_purchase（concentration 已改表、移出车道）" \
+  sh -c '[ "$1" = "fct_purchase" ]' _ "$LANE_PUR"
 LANE_DAILY=$(mat_lane_select daily_report 2>/dev/null || true)
 check "车道 daily_report → 两个日粒度 mart" \
   sh -c '[ "$1" = "fct_retail_item_profit fct_retail_profit" ]' _ "$LANE_DAILY"
@@ -141,6 +141,26 @@ if mat_lane_select nope >/dev/null 2>&1; then
 else
   ok "未知车道 ⇒ 非零退出（fail loud）"
 fi
+# ── ④-d 月度对账窗口（#3038）：start = 月初；glob 与 start 同月 ─────────────
+AMF=$(extract audit_month_pair)
+[ -n "$AMF" ] || bad "audit_month_pair 抽取失败（函数不存在或格式变了）"
+eval "$AMF"
+MP=$(audit_month_pair)
+MP_START=${MP%% *}; MP_GLOB=${MP#* }
+MP_VERDICT=$(python3 - "$MP_START" "$MP_GLOB" <<'PYM'
+import datetime, sys
+start, glob = sys.argv[1], sys.argv[2]
+try:
+    d = datetime.date.fromisoformat(start)
+except ValueError:
+    print('bad'); raise SystemExit
+print('ok' if d.day == 1 and glob == d.strftime('%Y-%m') + '-*' else 'bad')
+PYM
+)
+check "月度窗口：start 是月初且 glob 与 start 同月（${MP_START} / ${MP_GLOB}）" \
+  sh -c '[ "$1" = ok ]' _ "$MP_VERDICT"
+check "audit 档引用 MATERIALIZE_AUDIT_MONTH（静态接线）" \
+  sh -c 'printf "%s" "$1" | grep -Fq "MATERIALIZE_AUDIT_MONTH"' _ "$SRC_CONTENT"
 check "tick 档引用 MATERIALIZE_LANE（静态接线）" \
   sh -c 'printf "%s" "$1" | grep -Fq "MATERIALIZE_LANE"' _ "$SRC_CONTENT"
 check "hourly 档引用 MATERIALIZE_LANE / MATERIALIZE_HOURLY_SELECT（静态接线）" \

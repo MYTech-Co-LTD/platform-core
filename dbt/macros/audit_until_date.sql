@@ -34,3 +34,34 @@
 {% macro sealed_period_cutoff() -%}
 {{ compile_time_month(-2) }}
 {%- endmacro %}
+
+{#
+  audit_month_start() / audit_month_end() —— **月度对账的整月窗口**（半开 `[start, end)`）。
+
+  用途：被审 mart 的 grain 是**月**（如 `fct_purchase_concentration.bizday` = 月初 1 号）时，
+  日窗口（today−10）与整月桶结构性不可比——物化侧那一行 `bizday=11-01` 会被 `>= 11-23`
+  整个滤掉，对账在空集上「通过」或恒红（#1750 首次踩、#2455 分族时复发、#3038 收口）。
+  月度审计必须用整月窗口，且整月窗口不能再放回日窗口族。
+
+  窗口边界沿用 `sealed_period_cutoff()` 的封版规则（**编译期**求值，保持字面量，理由同
+  `audit_until_date`）：
+    · `end`   = `month(今天−2)` 的 1 号（该月最后一天 < 今天−2 的月份才封版）；
+    · `start` = 上一个月的 1 号。
+  即每次审「最后一个已封版月」：12-03 审 11 月；12-01/02 仍审 10 月（11-30 还在 T-1/T-2
+  重采窗内），12-03 起自动滚到 11 月。
+
+  ⚠️ 上界仍要与 `audit_until_date()` 取 `least()`：两条契约（T-3 不追新 + 整月可比）都要在，
+  静态门禁按 CTE 块检查 `audit_until_date` 是否出现。
+
+  空白控制理由同 `sealed_period_cutoff`（行内调用；不带 `-` 会把字面量甩成裸语句）。
+#}
+{% macro audit_month_end() -%}
+{%- set cutoff = (run_started_at + modules.datetime.timedelta(hours=8)).date() - modules.datetime.timedelta(days=2) -%}
+date '{{ cutoff.replace(day=1).strftime('%Y-%m-%d') }}'
+{%- endmacro %}
+
+{% macro audit_month_start() -%}
+{%- set cutoff = (run_started_at + modules.datetime.timedelta(hours=8)).date() - modules.datetime.timedelta(days=2) -%}
+{%- set start = (cutoff.replace(day=1) - modules.datetime.timedelta(days=1)).replace(day=1) -%}
+date '{{ start.strftime('%Y-%m-%d') }}'
+{%- endmacro %}

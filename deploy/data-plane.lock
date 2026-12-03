@@ -1,4 +1,4 @@
-sha256-of-rest 154cebfad33f3344fa30026f365d3f55bac350ba4c3447de9ef714b0cd5802a4
+sha256-of-rest eb9c05e25b82c7ea5c18cfee6119950bf41d002c218d997909ecbf079345446a
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -36,7 +36,7 @@ e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 contracts/forms
 abd88829de180ca5ea0263da30edb5ffb23c23269306685cd80916c8c8380abc contracts/forms/data-plane/ops-round-2026-11.json ${REPO}/contracts/forms/data-plane/ops-round-2026-11.json 0644
 cedff0c70846f8b2506b1fe683cd9f2f4aa4e662d5d8cd388cd3f98ea9a798e0 dbt/README.md ${REPO}/dbt/README.md 0644
 fc5c4f2e4f6673cf5aaf1daf8550b07495afe7ffae13b1258fdb62fdf1daf3a6 dbt/dbt_project.yml ${REPO}/dbt/dbt_project.yml 0644
-c45e8855957c83d62c7a6e843249c3d4d8e83ee5ffb4050cc77497fd6aaa593a dbt/macros/audit_until_date.sql ${REPO}/dbt/macros/audit_until_date.sql 0644
+5206d43adcfe588b5937696443a43a045f2c006f45562e20eb907e8a5dd90286 dbt/macros/audit_until_date.sql ${REPO}/dbt/macros/audit_until_date.sql 0644
 82fe60979f1a8a8bbbd76fc60d7288aa60f6d3631bc2e0f3fa862571899d1677 dbt/macros/backfill_bounds.sql ${REPO}/dbt/macros/backfill_bounds.sql 0644
 35e6a2f2d091ac3877d3f68ff11c1929fbf3c34cb79bd75553255ef79e7d2045 dbt/macros/closed_before_predicate.sql ${REPO}/dbt/macros/closed_before_predicate.sql 0644
 2100d97c351d27535de6291e2327458e2165e640f13725f5e396fe6156c7e767 dbt/macros/compact_state.sql ${REPO}/dbt/macros/compact_state.sql 0644
@@ -46,7 +46,7 @@ c45e8855957c83d62c7a6e843249c3d4d8e83ee5ffb4050cc77497fd6aaa593a dbt/macros/audi
 9c185256707b7f2807efeb0d4be89c3cd472c05bb071bc9758198a45bd76b5bb dbt/macros/retail_order_line_hot_union.sql ${REPO}/dbt/macros/retail_order_line_hot_union.sql 0644
 d9a9697ca436b57024e8f2bf998ae08b91e42dd0698616b6198827bda6f49d41 dbt/macros/subject_org.sql ${REPO}/dbt/macros/subject_org.sql 0644
 a08b5caf277d6a045dbbb2e0f811ea51bf54371387c30209d86c1fb2fc8233e6 dbt/macros/time_semantics.sql ${REPO}/dbt/macros/time_semantics.sql 0644
-ec737f9446b8127fbd3e36e0b42f3e785b6be536e3681ba0905ec448e725c206 dbt/macros/window_read_parquet.sql ${REPO}/dbt/macros/window_read_parquet.sql 0644
+02ad79b8dae8beca943e42e282662680fb4bcb4c987f599aeb518e0b0ed7f021 dbt/macros/window_read_parquet.sql ${REPO}/dbt/macros/window_read_parquet.sql 0644
 f0d45cde1b1a35109bf8f9214cfb23f9be642ae0844daa16352a2277dfa82530 dbt/models/README.md ${REPO}/dbt/models/README.md 0644
 4b23bb3e11f34e8eef67950a256d00f9c4593d1ade26c66ab952a3fafbd3001f dbt/models/forms/data_plane/stg_forms_submission__goal_monthly_store.sql ${REPO}/dbt/models/forms/data_plane/stg_forms_submission__goal_monthly_store.sql 0644
 8139cde8ca7990865be2ce95f7ae9fa4c6bd8e3e0af5b23799bbf9f4d7dc605f dbt/models/forms/data_plane/stg_forms_submission__ops_round_2026_11.sql ${REPO}/dbt/models/forms/data_plane/stg_forms_submission__ops_round_2026_11.sql 0644
@@ -72,7 +72,7 @@ bf09e065bd157b35e93d4f70a1c6305bbf6174c6da7f2af3b6ad59573acb6d97 dbt/models/leme
 cfd049dc6fda3611158bb3fcce1b1b9fdce8114d6d00653706457a1cbd9e94f5 dbt/models/lemeng/marts/fct_order_event.sql ${REPO}/dbt/models/lemeng/marts/fct_order_event.sql 0644
 c610485b20255afe70db975da9ae924d1b74d305abe8bd4f66bc830daf1b584b dbt/models/lemeng/marts/fct_outbound_region.sql ${REPO}/dbt/models/lemeng/marts/fct_outbound_region.sql 0644
 997faadea19fb0f0fa6073dd959681163ac934cf27f1c73c7a82240cf65c48e7 dbt/models/lemeng/marts/fct_purchase.sql ${REPO}/dbt/models/lemeng/marts/fct_purchase.sql 0644
-b8ed8d27a21fa6162347a3ca3b4e522c253f7f8415cc7f5f87efac74ca0018f1 dbt/models/lemeng/marts/fct_purchase_concentration.sql ${REPO}/dbt/models/lemeng/marts/fct_purchase_concentration.sql 0644
+fcf92baebc68e9c187f6682aa4dab36dea4f2a78908d4c33af374dbbd58e3063 dbt/models/lemeng/marts/fct_purchase_concentration.sql ${REPO}/dbt/models/lemeng/marts/fct_purchase_concentration.sql 0644
 6725df11de04ac0585a9a1b17e10707340fd2bd0d9bb69676c868c96aa22b82a dbt/models/lemeng/marts/fct_request_fulfillment.sql ${REPO}/dbt/models/lemeng/marts/fct_request_fulfillment.sql 0644
 9af131d458ecc3c15bfb49b1c81c7074b3977cad238cc316b68828825e12df53 dbt/models/lemeng/marts/fct_retail_comparable_growth.sql ${REPO}/dbt/models/lemeng/marts/fct_retail_comparable_growth.sql 0644
 794ed5519c9bf4cf326c20c3943a8cb0392ed60df3a1063ae9b03fcc5170c306 dbt/models/lemeng/marts/fct_retail_item_profit.sql ${REPO}/dbt/models/lemeng/marts/fct_retail_item_profit.sql 0644
@@ -248,7 +248,7 @@ ae0910e5c3895d85cf525035f2b11f99708caf584b573d800205cacaa2287fb3 dbt/tests/lemen
 eaeb0da81defdc8d9397683e1c1086a0d6612c77bf6e43ee573e4f6e6f214443 dbt/tests/lemeng/audit_lemeng__outbound__region_net.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__outbound__region_net.sql 0644
 67154caf6e240e18fd3f47cf02a522fb80699929ea9f8cc5e65f38b51012df86 dbt/tests/lemeng/audit_lemeng__outbound__store_delivery.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__outbound__store_delivery.sql 0644
 8a00689a5cdde4cf5e8ded7a3dab6037f9129b8817c0bef7e76e04261dc2b30c dbt/tests/lemeng/audit_lemeng__purchase__amount.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__purchase__amount.sql 0644
-0427da2476429db02baf62adc4bbb961e1149946277580eab172e8deca936438 dbt/tests/lemeng/audit_lemeng__purchase__cr5.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__purchase__cr5.sql 0644
+865f51a8451e2457f772bb6c86ecf69d1f9f88d1c8ad80b1ed75460c46079a6a dbt/tests/lemeng/audit_lemeng__purchase__cr5.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__purchase__cr5.sql 0644
 408418c0d3f5854bb6fa592b554cfa706d7949f088c882dad5db000186affc27 dbt/tests/lemeng/audit_lemeng__purchase__item_count.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__purchase__item_count.sql 0644
 1f6271aa4e3aea4e8df86c98776d164a62fdb35624ec63a4ec17bb5c1d38683c dbt/tests/lemeng/audit_lemeng__purchase__net_amount.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__purchase__net_amount.sql 0644
 bfb33a233250470d162a48eb1eeddb06133ba21e69df7d58a9f2d4ce509d8fe2 dbt/tests/lemeng/audit_lemeng__purchase__present_amount.sql ${REPO}/dbt/tests/lemeng/audit_lemeng__purchase__present_amount.sql 0644
@@ -460,13 +460,13 @@ bbcc8969b337591f9431a1a06f0d603deab72d59364ce21722bb3139e7a31100 scripts/lemeng/
 474bc40f692a2f1b4cba7cf1c02005e9ed2894e3616cf0ebe54aff461694d019 scripts/lemeng/check-zero-row-days.py /opt/lemeng-check-zero-row-days.py 0755
 08480101d431e8429860e10ed21200817c864dc407f9847e8f30c6f805a00d3e scripts/lemeng/compare-console-schedules.py ${REPO}/scripts/lemeng/compare-console-schedules.py 0644
 0ca6c7eed72d0dd69c5fb73cab28dccb36da2d1f6cfba26e5a48dbe450914fac scripts/lemeng/console-gc.sh /opt/lemeng-console-gc.sh 0755
-ac6d9a9a6b51534675598789e95ccc9650dc06f2aa407acebd35d285b0144e39 scripts/lemeng/data-lanes.json ${REPO}/scripts/lemeng/data-lanes.json 0644
+a07d19dbce2c66943c0460a8547497323f497fc33b75ce9ab68a205b8b8901db scripts/lemeng/data-lanes.json ${REPO}/scripts/lemeng/data-lanes.json 0644
 1ee2533aa08dbf23be165d3e722b6625e423bc8fe7b0697dbc74c145004d0aa9 scripts/lemeng/dbt-failed-nodes.py ${REPO}/scripts/lemeng/dbt-failed-nodes.py 0755
 ffeddbeba2f0b7df748a60e737009cd45689320dad2ea1233230c20eb541acba scripts/lemeng/delete-supplanted-hour-partitions.py ${REPO}/scripts/lemeng/delete-supplanted-hour-partitions.py 0644
 11802d4ad217623f340aac3429bba62da61e3f40f6a12a947c8055043a4c28a7 scripts/lemeng/diagnose.sh /opt/lemeng-diagnose.sh 0755
 465fee98255167a80bd21a6e1921bfe21399c4a9eda24130545701fc9dd73cf3 scripts/lemeng/emit-probe.py /opt/lemeng-emit-probe.py 0755
 2ac1faaa0b9631d97968ae992705c0c7976b5ee64b1882255320b7f64fc19afb scripts/lemeng/gc-hot-hours.sh /opt/lemeng-gc-hot-hours.sh 0755
-1f34dfc57de2c2c330b95ffea43ad33bf3687cdc4bf131623935bc89080962ed scripts/lemeng/materialize.sh /opt/lemeng-materialize.sh 0755
+b5279a52bfb71d99e010374b71adcfffff71048c5584ca10f80a782c561b9321 scripts/lemeng/materialize.sh /opt/lemeng-materialize.sh 0755
 c67f6edec71c9576ecb4d9ee1f146ce1218b4da809fc41aae99e7f40be53d3ae scripts/lemeng/nightly-backfill.sh /opt/lemeng-nightly-backfill.sh 0755
 98074d99903bd7092dc8e8179ebec4a968e123e72884502a2a2664e08607eeb9 scripts/lemeng/oo-config-audit.sh /opt/lemeng-oo-config-audit.sh 0755
 7a81135e5d096b2792647d0c4b9d3686f1ef74d13f9169d0339fb0f9c9c215cb scripts/lemeng/oo-notify-bridge.sh /opt/lemeng-oo-notify-bridge.sh 0755

@@ -284,13 +284,15 @@ describe('registry · dbt hourly/tables（Wave 8 P1 / A3 拆车道）', () => {
   })
 })
 
-describe('registry · dbt 对账分族（full / window，#2428）', () => {
+describe('registry · dbt 对账分族（full / window / month，#2428 / #3038）', () => {
   const FULL = [
     { scope: 'platform', key: 'data.dbt_audit_a1', cron: '30 22 * * *', n: 5 },
     { scope: 'platform', key: 'data.dbt_audit_a2a', cron: '30 21 * * *', n: 8 },
     { scope: 'platform', key: 'data.dbt_audit_a2b', cron: '0 22 * * *', n: 6 },
   ] as const
-  const WINDOW = { scope: 'platform', key: 'data.dbt_audit_window', cron: '30 23 * * *', n: 24 } as const
+  const WINDOW = { scope: 'platform', key: 'data.dbt_audit_window', cron: '30 23 * * *', n: 23 } as const
+  // 月度族（#3038）：grain=月的 mart 专用，窗口 = 最后一个已封版月。
+  const MONTH = { scope: 'platform', key: 'data.dbt_audit_month', cron: '0 0 * * *', n: 1 } as const
 
   /** 递归收集 dbt/models 下的 .sql（ref 解析用）。 */
   function collectSql(dir: string, out: string[] = []): string[] {
@@ -343,13 +345,26 @@ describe('registry · dbt 对账分族（full / window，#2428）', () => {
     expect(w.timeoutMs).toBe(5400000)
     expect(w.env?.MATERIALIZE_SCOPE).toBe('audit')
     expect(w.env?.MATERIALIZE_AUDIT_WINDOW).toBe('1')
+    expect(w.env?.MATERIALIZE_AUDIT_MONTH).toBeUndefined()
     expect(w.env?.DATA_PLANE_DOMAINS).toBe('lemeng')
     expect(w.env?.MATERIALIZE_MODE).toBe('container')
     expect(existsSync(repoPath(w.script))).toBe(true)
+    // 月度族（#3038）：开关必须是 MONTH、不能同时开 WINDOW；排在 tables 档之后。
+    const m = JOB_REGISTRY.find((x) => x.key === MONTH.key)!
+    expect(m).toBeDefined()
+    expect(m.cron).toBe(MONTH.cron)
+    expect(m.timeoutMs).toBe(1800000)
+    expect(m.maxAttempts).toBe(1)
+    expect(m.env?.MATERIALIZE_SCOPE).toBe('audit')
+    expect(m.env?.MATERIALIZE_AUDIT_MONTH).toBe('1')
+    expect(m.env?.MATERIALIZE_AUDIT_WINDOW).toBeUndefined()
+    expect(m.env?.DATA_PLANE_DOMAINS).toBe('lemeng')
+    expect(m.env?.MATERIALIZE_MODE).toBe('container')
+    expect(existsSync(repoPath(m.script))).toBe(true)
   })
 
   it('★ 选择器每条都对应仓内 dbt test 文件（抄错名字 ⇒ 红）', () => {
-    for (const c of [...FULL, WINDOW]) {
+    for (const c of [...FULL, WINDOW, MONTH]) {
       const names = auditNames(c.key)
       expect(names.length, c.key).toBe(c.n)
       const missing = names.filter((n) => !existsSync(repoPath(`dbt/tests/lemeng/${n}.sql`)))
@@ -357,7 +372,7 @@ describe('registry · dbt 对账分族（full / window，#2428）', () => {
     }
   })
 
-  it('★ 分族不混：全史段不得引用增量模型；窗口段每条至少要有一个增量模型', () => {
+  it('★ 分族不混：全史段不得引用增量模型；窗口段每条至少一个增量模型；月度族必须非增量', () => {
     const refsOf = (name: string): string[] => {
       const text = readFileSync(repoPath(`dbt/tests/lemeng/${name}.sql`), 'utf8')
       return [...text.matchAll(/ref\('([a-z0-9_]+)'\)/g)].map((m) => m[1])
@@ -376,6 +391,23 @@ describe('registry · dbt 对账分族（full / window，#2428）', () => {
       expect(refs.filter((r) => !materialized.has(r)), `${WINDOW.key} / ${name} 的 ref 解析不到`).toEqual([])
       const inc = refs.filter((r) => materialized.get(r) === 'incremental')
       expect(inc.length, `${WINDOW.key} / ${name} 没有增量模型 refs（分族错位？）`).toBeGreaterThan(0)
+    }
+    // 月度族（#3038）：被审 mart 必须是每天全量重述的非增量模型（历史不会腐烂），
+    // 且必须用整月窗口宏——拿月窗去审一个历史会错的增量表 = 假绿/恒红二选一。
+    for (const name of auditNames(MONTH.key)) {
+      const text = readFileSync(repoPath(`dbt/tests/lemeng/${name}.sql`), 'utf8')
+      const refs = refsOf(name)
+      expect(refs.filter((r) => !materialized.has(r)), `${MONTH.key} / ${name} 的 ref 解析不到`).toEqual([])
+      const inc = refs.filter((r) => materialized.get(r) === 'incremental')
+      expect(inc, `${MONTH.key} / ${name} 引用了增量模型（历史会腐烂 ⇒ 月度审计失义）`).toEqual([])
+      expect(text.includes('audit_month_start'), `${MONTH.key} / ${name} 没用 audit_month_start（整月窗口）`).toBe(true)
+      expect(text.includes('window_start_date'), `${MONTH.key} / ${name} 仍用日窗口宏 window_start_date`).toBe(false)
+    }
+    // grain 门禁（#3038 的直接教训）：窗口族是日窗口；测试里出现月度聚合 = 结构性不可比
+    // （#1750 修过一次、#2455 分族时又塞回去，连红 17 天）。
+    for (const name of auditNames(WINDOW.key)) {
+      const text = readFileSync(repoPath(`dbt/tests/lemeng/${name}.sql`), 'utf8')
+      expect(text.includes("date_trunc('month'"), `${WINDOW.key} / ${name} 含月度聚合（应进月度族）`).toBe(false)
     }
   })
 
