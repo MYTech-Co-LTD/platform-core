@@ -14,6 +14,7 @@ select
   json_extract_string(r['payload'], '$.period') as f_period,
   json_extract_string(r['payload'], '$.branch_num') as f_branch_num,
   json_extract_string(r['payload'], '$.store_name') as f_store_name,
+  json_extract_string(r['payload'], '$.system_book') as f_system_book,
   cast(json_extract_string(r['payload'], '$.target_sale') as decimal(18,4)) as f_target_sale,
   cast(json_extract_string(r['payload'], '$.target_outbound') as decimal(18,4)) as f_target_outbound
 from read_parquet(

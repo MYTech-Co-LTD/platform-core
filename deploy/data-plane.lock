@@ -1,4 +1,4 @@
-sha256-of-rest 531a1e47236415597caff12848bf23370c625bf6e56c955ccdc623126d4da8cc
+sha256-of-rest aa7b1bcffc69fe0bba6f85a9f317be37ace05afb6b32b7bd0b6d2fbb0d30cf90
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -32,7 +32,7 @@ cf360aca3445384606591f28c8d08bd7ccbfd87d37692f12dfd26e9e87913bbe contracts/commo
 df200b1b35f2b4319759c110db62ef584ef3fda533844730cf543c10fc881baa contracts/common/lemeng.wholesale_return.json ${REPO}/contracts/common/lemeng.wholesale_return.json 0644
 a9209aad12e3020eefc11f94f51d935c49d1bff9eabf94fb0262d182a6a37c7a contracts/customers/README.md ${REPO}/contracts/customers/README.md 0644
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 contracts/forms/data-plane/.gitkeep ${REPO}/contracts/forms/data-plane/.gitkeep 0644
-78371448209f15711072ad9d90addcd60ab1d92dfd9d88b9bbed64bbcff00cae contracts/forms/data-plane/goal-monthly-store.json ${REPO}/contracts/forms/data-plane/goal-monthly-store.json 0644
+02c75366b8b30aec16de8f1bc82800788fa719c52990c5f1298ebc66d73e8766 contracts/forms/data-plane/goal-monthly-store.json ${REPO}/contracts/forms/data-plane/goal-monthly-store.json 0644
 abd88829de180ca5ea0263da30edb5ffb23c23269306685cd80916c8c8380abc contracts/forms/data-plane/ops-round-2026-11.json ${REPO}/contracts/forms/data-plane/ops-round-2026-11.json 0644
 cedff0c70846f8b2506b1fe683cd9f2f4aa4e662d5d8cd388cd3f98ea9a798e0 dbt/README.md ${REPO}/dbt/README.md 0644
 fc5c4f2e4f6673cf5aaf1daf8550b07495afe7ffae13b1258fdb62fdf1daf3a6 dbt/dbt_project.yml ${REPO}/dbt/dbt_project.yml 0644
@@ -48,7 +48,7 @@ d9a9697ca436b57024e8f2bf998ae08b91e42dd0698616b6198827bda6f49d41 dbt/macros/subj
 a08b5caf277d6a045dbbb2e0f811ea51bf54371387c30209d86c1fb2fc8233e6 dbt/macros/time_semantics.sql ${REPO}/dbt/macros/time_semantics.sql 0644
 02ad79b8dae8beca943e42e282662680fb4bcb4c987f599aeb518e0b0ed7f021 dbt/macros/window_read_parquet.sql ${REPO}/dbt/macros/window_read_parquet.sql 0644
 f0d45cde1b1a35109bf8f9214cfb23f9be642ae0844daa16352a2277dfa82530 dbt/models/README.md ${REPO}/dbt/models/README.md 0644
-4b23bb3e11f34e8eef67950a256d00f9c4593d1ade26c66ab952a3fafbd3001f dbt/models/forms/data_plane/stg_forms_submission__goal_monthly_store.sql ${REPO}/dbt/models/forms/data_plane/stg_forms_submission__goal_monthly_store.sql 0644
+47f34e2d2bec0e846f24aebc2dcca3868afbc4ba9e7aadf7ecde838e38be2231 dbt/models/forms/data_plane/stg_forms_submission__goal_monthly_store.sql ${REPO}/dbt/models/forms/data_plane/stg_forms_submission__goal_monthly_store.sql 0644
 8139cde8ca7990865be2ce95f7ae9fa4c6bd8e3e0af5b23799bbf9f4d7dc605f dbt/models/forms/data_plane/stg_forms_submission__ops_round_2026_11.sql ${REPO}/dbt/models/forms/data_plane/stg_forms_submission__ops_round_2026_11.sql 0644
 097a7542c97549a303727e5dd3beb4dbbfdd535a0975909ccf6b93a953cd1bc9 dbt/models/forms/staging/schema.yml ${REPO}/dbt/models/forms/staging/schema.yml 0644
 f835c647338bedab4855c99e71694b8fae501be35b940ae8779735f4dbf8dbbd dbt/models/forms/staging/sources.yml ${REPO}/dbt/models/forms/staging/sources.yml 0644
