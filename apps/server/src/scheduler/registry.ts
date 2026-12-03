@@ -147,6 +147,9 @@ export const JOB_REGISTRY: JobDef[] = [
   // 通道/收件人/模板全走 notify 规则面（收件人 = 持 data:query 的看数人），本 job 不新增密钥。
   // CST 08:30（= UTC 00:30）——经营晨会前送达；幂等键 = 每 goal×metric×日（同日重跑不重复）。
   { key: 'goal.daily_push', scope: 'platform', requiresEnv: ['DATABASE_URL','DATA_WAREHOUSE_URL'], script: 'scripts/goal-daily-push.mjs', cron: '30 0 * * *', timezone: 'UTC', timeoutMs: 300000, maxAttempts: 2, expectedIntervalSecs: 86400, description: '目标达成日报（当月 Σactual/Σtarget + 落后门店 → forms.goal.daily；CST 08:30）' },
+  // 期报表实例（F1.2 / D13）：已发布方案 × 目标期 → 同一 goal_achievement 模板 + period。
+  // 默认 dry-run；调度跑必须带 --apply（见脚本参数）。seed 恒 disabled（四步开闸）。
+  { key: 'goal.period_report', scope: 'platform', requiresEnv: ['DATABASE_URL'], script: 'scripts/goal-period-report.mjs', args: ['--apply'], cron: '50 1 * * *', timezone: 'UTC', timeoutMs: 120000, maxAttempts: 1, expectedIntervalSecs: 86400, description: '目标期报表生成（已发布方案×期 → data.reports 期实例；CST 09:50；seed disabled）' },
   // OA 审批对账（#2363 P1 / #2385 P2 收口）：两个脚本此前只在仓内、**零调度登记**——配置齐全也不会
   // 运行。照 `notify.reconcile` 的既有形态登记（registry 调脚本；两个脚本把统计 JSON 打到 stdout，
   // 由 runner 收进 `platform.job_run.output_tail`，即「输出统计写入 job 日志」；失败告警走执行器的
