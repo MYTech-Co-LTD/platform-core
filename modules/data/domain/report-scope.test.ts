@@ -111,6 +111,29 @@ describe('validatePanelMetrics（写入侧可加性 / 源裁剪）', () => {
     )).toEqual({ ok: false, reason: 'KPI_NOT_TOTALABLE', metricId: 'ratio' })
   })
 
+  it('显式 ratio 的不可加指标 ⇒ KPI/line 放行（聚合语义 = Σ分子/Σ分母）', () => {
+    const rows = [...catRows, {
+      id: 'goal_rate', requiredScope: null, totalable: false, sourceSystem: 'lemeng',
+      ratio: { numerator: 'sum(m.actual)', denominator: 'sum(m.target)' },
+    }]
+    for (const panel of [
+      { chart: 'kpi', title: 't', metricId: 'goal_rate', format: 'percent', span: 12 },
+      { chart: 'line', title: 't', metricId: 'goal_rate', dims: ['bizday'], args: {}, span: 24, slice: { dimensions: ['bizday'] } },
+    ]) {
+      expect(validatePanelMetrics(specOf(panel), rows, adopted), `${panel.chart} 应放行`).toEqual({ ok: true })
+    }
+    // 比率折线没有 slice.dimensions ⇒ 渲染端会前端求和（rate 相加 = 错数）⇒ 拒
+    expect(validatePanelMetrics(
+      specOf({ chart: 'line', title: 't', metricId: 'goal_rate', dims: ['bizday'], args: {}, span: 24 }),
+      rows, adopted,
+    )).toEqual({ ok: false, reason: 'CHART_REQUIRES_SERVER_GROUPING', metricId: 'goal_rate' })
+    // 负对照：同 id 但没有 ratio ⇒ 仍按不可加拒（只放开显式声明）
+    expect(validatePanelMetrics(
+      specOf({ chart: 'kpi', title: 't', metricId: 'ratio', format: 'number', span: 12 }),
+      catRows, adopted,
+    )).toEqual({ ok: false, reason: 'KPI_NOT_TOTALABLE', metricId: 'ratio' })
+  })
+
   it('指标所属源系统未接入 ⇒ 拒', () => {
     expect(validatePanelMetrics(
       specOf({ chart: 'table', title: 't', metricId: 'cost', dims: [], args: {}, span: 24 }),

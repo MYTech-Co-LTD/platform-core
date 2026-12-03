@@ -15,6 +15,12 @@ export interface ScopeRow {
   requiredScope: string | null
   totalable: boolean
   sourceSystem: string | null
+  /**
+   * 比率结构（060）：显式声明了 `ratio` 的指标，line/bar 的「逐点再聚合」与 kpi 的「合计」
+   * 都是 **Σ分子/Σ分母**（authorize 的 ratio 路径），不是 Σvalue ⇒ 可进 KPI/图表。
+   * 缺省/null = 按 `totalable` 判（既有安全面不变）。
+   */
+  ratio?: { numerator: string; denominator: string } | null
 }
 
 export type DeriveResult =
@@ -27,6 +33,7 @@ export type ValidateResult =
   | {
     ok: false
     reason: 'UNKNOWN_PANEL_METRIC' | 'METRIC_SOURCE_NOT_ADOPTED' | 'CHART_REQUIRES_ADDITIVE' | 'KPI_NOT_TOTALABLE'
+      | 'CHART_REQUIRES_SERVER_GROUPING'
     metricId: string
   }
   // ai_text 的结构闸没有 metricId 可点名（问题出在「整份规格缺什么」，不在某个面板）。
@@ -145,11 +152,24 @@ export function validatePanelMetrics(
       if (metric.sourceSystem !== null && !adoptedSources.has(metric.sourceSystem)) {
         return { ok: false, reason: 'METRIC_SOURCE_NOT_ADOPTED', metricId: id }
       }
+      // 比率指标（060）：显式 ratio ⇒ 聚合语义是 Σ分子/Σ分母，合法进 KPI/折线/柱状。
+      // cross_table / waterfall 仍要求 totalable——它们的语义是「多度量同格并列 / 逐项累加」，
+      // 不在这波的能力边界内（不做通用放开）。
+      const ratioAggregable = metric.ratio !== undefined && metric.ratio !== null
+      const ratioCharts = panel.chart === 'line' || panel.chart === 'bar'
+        || panel.chart === 'bullet' || panel.chart === 'sparkline'
+      // 比率折线/柱状：按轴的值必须是服务端 Σ分子/Σ分母。没有 slice.dimensions 时渲染端会把
+      // 明细行按轴**前端求和**（对 rate 就是错数）⇒ 写入即拒，要求显式下推分组。
+      if (ratioAggregable && (panel.chart === 'line' || panel.chart === 'bar')
+        && (panel.slice?.dimensions ?? []).length === 0) {
+        return { ok: false, reason: 'CHART_REQUIRES_SERVER_GROUPING', metricId: id }
+      }
       if ((panel.chart === 'line' || panel.chart === 'bar' || panel.chart === 'cross_table' || panel.chart === 'waterfall'
-        || panel.chart === 'bullet' || panel.chart === 'sparkline') && !metric.totalable) {
+        || panel.chart === 'bullet' || panel.chart === 'sparkline')
+        && !metric.totalable && !(ratioAggregable && ratioCharts)) {
         return { ok: false, reason: 'CHART_REQUIRES_ADDITIVE', metricId: id }
       }
-      if ((panel.chart === 'kpi' || panel.chart === 'bullet') && !metric.totalable) {
+      if ((panel.chart === 'kpi' || panel.chart === 'bullet') && !metric.totalable && !ratioAggregable) {
         return { ok: false, reason: 'KPI_NOT_TOTALABLE', metricId: id }
       }
     }

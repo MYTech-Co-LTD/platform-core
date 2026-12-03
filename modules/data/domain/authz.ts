@@ -70,6 +70,18 @@ export interface MaskSpec {
   grantedBy: string
 }
 
+/**
+ * 比率指标结构（迁移 060）：声明的分子/分母**聚合表达式**（如 `sum(mart.actual_sale)`）。
+ *
+ * 为什么必须存：`select_sql` 是拼好的 `num / nullif(den, 0)`，合计路径拿它只能 `sum(value)`
+ * ——把各粒度的比率相加。有了这两个表达式，合计可以下推成 `sum(num) / nullif(sum(den), 0)`。
+ * 真值只来自 L1 物化路径（sync 从声明 `ratio` 原样搬运）；普通指标 / L2 行为 null。
+ */
+export interface MetricRatio {
+  numerator: string
+  denominator: string
+}
+
 export interface MetricDef {
   id: string
   title: string
@@ -112,6 +124,11 @@ export interface MetricDef {
    */
   ownerDept?: string | null
   visibleDepts?: string[] | null
+  /**
+   * 比率结构（迁移 060）：只有 L1 率类声明才带。合计/分组必须用它重算
+   * （`Σ分子 / Σ分母`），不能对外层 `value` 再求和。缺省/null = 非比率指标。
+   */
+  ratio?: MetricRatio | null
 }
 
 /** 下钻的条件列（spec 2026-10-22 §2.3）：持 `grantedBy` 才投影；无码 ⇒ 该列**不在场**。 */
@@ -393,6 +410,18 @@ function grainDimsOf(metric: MetricDef): string[] {
   return metric.groupBy.split(',').map((d) => d.trim()).filter((d) => d !== '')
 }
 
+/**
+ * L1 `select_sql` 的关系名（sync 的 `buildSelectSql` 形状：`select <expr> as value[, 维度] from <关系>`）。
+ *
+ * 为什么在这里本地解析而不是 import `parseL1Select`：`semantic-compiler` 运行期 import 本文件的
+ * `sqlQuote`，反向 import 会成环。形状契约两侧同源由测试锁住（authz.test.ts 的 ratio 段）。
+ * 解析不到 ⇒ null（调用方按非比率指标走，绝不拼一条猜出来的 FROM）。
+ */
+function relationOfL1Select(selectSql: string): string | null {
+  const m = /\bfrom\s+([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)?)\s*$/i.exec(selectSql.trim())
+  return m === null ? null : m[1]!
+}
+
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /**
@@ -456,7 +485,15 @@ export function authorizeCore(
   catalog: MetricDef[], requester: Requester, metricId: string,
   args: Record<string, unknown>, maskCatalog: MetricDef[], extraFilters: string[],
   scopePlan?: ScopePlan,
-): { ok: true; inner: string; subject: string; metric: MetricDef; applied: Record<string, string>; exempted: string[]; wantTotal: boolean }
+): {
+  ok: true; inner: string; subject: string; metric: MetricDef; applied: Record<string, string>; exempted: string[]
+  wantTotal: boolean
+  /**
+   * 比率指标的分组聚合 SQL 生成器（迁移 060）：`dims=[]` ⇒ 单行合计；否则按 dims 分组。
+   * 非比率指标 / 关系名解析不到 ⇒ 缺省（调用方走原有 `sum(value)` 路径，逐字节不变）。
+   */
+  ratioDimsSql?: (dims: readonly string[]) => string
+}
   | { ok: false; reason: DenyReason; metricId: string; detail?: string } {
   const metric = catalog.find((m) => m.id === metricId)
   if (!metric) return { ok: false, reason: 'metric_not_declared', metricId }
@@ -502,12 +539,47 @@ export function authorizeCore(
   // （spec §3.2 不变量 2：合计与明细不得一个掩一个不掩）。
   // ★ 按**列**解析（spec §5.3.1 R10 裁决 C，堵 #820）：掩码集从**全量** catalog 取，不再只读
   //   本行 `metric.masks`——L2 行 masks 恒 null，只读本行 ⇒ L2 恒不掩（fail-open 洞）。
-  const masked = maskedSelectSql(metric.selectSql, effectiveMasks(maskCatalog, metric), requester.hasScope)
-  const inner =
-    `${masked.sql} WHERE ${metric.subjectColumn} = ${sqlQuote(subject)}` +
-    filters.join('') +
-    (metric.groupBy ? ` GROUP BY ${metric.groupBy}` : '')
-  return { ok: true, inner, subject, metric, applied: masked.applied, exempted: masked.exempted, wantTotal }
+  const masks = effectiveMasks(maskCatalog, metric)
+  const masked = maskedSelectSql(metric.selectSql, masks, requester.hasScope)
+  const where =
+    ` WHERE ${metric.subjectColumn} = ${sqlQuote(subject)}` +
+    filters.join('')
+  const inner = `${masked.sql}${where}` + (metric.groupBy ? ` GROUP BY ${metric.groupBy}` : '')
+  // 比率（060）：`select_sql` 已把 num/den 拼死，外层 sum(value) 是「把各粒度比率相加」。
+  // 有 `ratio` 时另建一份**同一过滤面**的聚合 select（可选维度），合计 = Σ分子/Σ分母。
+  // 掩码走同一次展开（声明相同 ⇒ 分子/分母列上的掩码与明细一致）。
+  const ratioDimsSql = ratioDimsSqlOf(metric, masks, requester.hasScope, where)
+  return {
+    ok: true, inner, subject, metric, applied: masked.applied, exempted: masked.exempted, wantTotal,
+    ...(ratioDimsSql === undefined ? {} : { ratioDimsSql }),
+  }
+}
+
+/**
+ * 比率指标的聚合 select（迁移 060）。`dims` 为空 ⇒ 无 GROUP BY（单行合计）：
+ *   `select <num> / nullif(<den>, 0) as value[, dims] from <relation> WHERE …[ GROUP BY dims]`
+ *
+ * ⚠️ 空分母 → NULL（与声明侧 `nullif` 同一口径），绝不产出 0/0 或 0。
+ * ⚠️ 关系名取自 `select_sql` 的**同一个** FROM（ratio 表达式就写在这个关系上）——不引入第二个数据源。
+ */
+function ratioDimsSqlOf(
+  metric: MetricDef,
+  masks: MaskSpec[] | null,
+  hasScope: (scope: string) => boolean,
+  where: string,
+): ((dims: readonly string[]) => string) | undefined {
+  if (metric.ratio == null) return undefined
+  const relation = relationOfL1Select(metric.selectSql)
+  if (relation === null) return undefined
+  const { numerator, denominator } = metric.ratio
+  return (dims) => {
+    const sel = dims.length === 0
+      ? `select ${numerator} / nullif(${denominator}, 0) as value from ${relation}`
+      : `select ${numerator} / nullif(${denominator}, 0) as value, ${dims.join(', ')} from ${relation}`
+    // 掩码在「值表达式内」展开（与 select_sql 同一条定点替换）；关系/维度不参与掩码。
+    const sql = maskedSelectSql(sel, masks, hasScope).sql
+    return `${sql}${where}${dims.length === 0 ? '' : ` GROUP BY ${dims.join(', ')}`}`
+  }
 }
 
 /**
@@ -517,8 +589,9 @@ export function authorizeCore(
  */
 function buildSlicedPlan(p: {
   metric: MetricDef; inner: string; slicing: SlicingSpec | undefined; wantTotal: boolean
+  ratioDimsSql?: (dims: readonly string[]) => string
 }): { sql: string; totalSql?: string } {
-  const { metric, inner, slicing, wantTotal } = p
+  const { metric, inner, slicing, wantTotal, ratioDimsSql } = p
   const dims = grainDimsOf(metric)
   const limit = slicing?.limit === undefined ? MAX_QUERY_ROWS : Math.min(slicing.limit, MAX_QUERY_ROWS)
   const selDims = slicing?.dimensions === undefined ? null : [...new Set(slicing.dimensions)]
@@ -527,6 +600,8 @@ function buildSlicedPlan(p: {
   if (wantTotal || (selDims !== null && selDims.length === 0)) {
     // 显式合计 / dimensions=[]：无外层 LIMIT——合计必须作用于全量匹配行（截断求和 = 错数）。
     // `value` 是 sync 编译器给指标 expression 的固定别名（buildSelectSql：`select <expr> as value, …`）。
+    // 比率（060）：合计 = Σ分子/Σ分母，**不是** Σvalue（那是把各粒度比率相加）。
+    if (ratioDimsSql !== undefined) return { sql: `SELECT value AS total FROM ( ${ratioDimsSql([])} ) t` }
     return { sql: `SELECT sum(value) AS total FROM ( ${inner} ) t` }
   }
   if (isFullSet) {
@@ -541,20 +616,28 @@ function buildSlicedPlan(p: {
     // 切片形态只在显式 total=true 时给 totalSql——切片后的部分合计不是全局合计，缺省即「未请求」。
     const totalSql = !wantTotal && metric.totalable === true && (slicing === undefined || slicing.total === true)
       ? `SELECT sum(value) AS total FROM ( ${inner} ) t`
-      : undefined
+      : (!wantTotal && ratioDimsSql !== undefined && slicing?.total === true
+        ? `SELECT value AS total FROM ( ${ratioDimsSql([])} ) t`
+        : undefined)
     return { sql, ...(totalSql !== undefined ? { totalSql } : {}) }
   }
   // 真子集 = 外层再聚合（掩码先于聚合不变量：掩码已在内层列引用处展开）。
   // 要求 totalable（不可加指标的子集再聚合 = 错数），该拒绝在 authorize 的前置校验里给出。
   // 显式 total=true ⇒ 附 totalSql（过滤范围的部分合计；缺省不带——部分合计≠全局合计）。
+  // 比率（060）：分组逐点各自 Σ分子/Σ分母；totalSql 同理。
   const totalSql = slicing !== undefined && slicing.total === true
-    ? `SELECT sum(value) AS total FROM ( ${inner} ) t`
+    ? (ratioDimsSql !== undefined
+      ? `SELECT value AS total FROM ( ${ratioDimsSql([])} ) t`
+      : `SELECT sum(value) AS total FROM ( ${inner} ) t`)
     : undefined
   // 子集聚合也要吃 orderBy（Top-N）：外层输出列 = selDims + value，按 value/dim 排。
   const ob = slicing?.orderBy ?? []
   const orderSql = ob.length > 0
     ? ` ORDER BY ${ob.map((o) => `${o.column} ${o.dir === 'asc' ? 'asc' : 'desc'}`).join(', ')}`
     : ''
+  if (ratioDimsSql !== undefined) {
+    return { sql: `${ratioDimsSql(selDims)}${orderSql} LIMIT ${limit}`, ...(totalSql !== undefined ? { totalSql } : {}) }
+  }
   return {
     sql: `select ${selDims.join(', ')}, sum(value) as value from ( ${inner} ) t group by ${selDims.join(', ')}${orderSql} LIMIT ${limit}`,
     ...(totalSql !== undefined ? { totalSql } : {}),
@@ -596,8 +679,9 @@ export function authorize(
         }
       }
       const sel = [...new Set(slicing.dimensions)]
-      // 真子集 / 空集都要做外层再聚合 ⇒ 不可加指标拒绝（fail-closed，spec §5「totalable」约束）
-      if ((sel.length === 0 || sel.length < grain.length) && metric.totalable !== true) {
+      // 真子集 / 空集都要做外层再聚合 ⇒ 不可加指标拒绝（fail-closed，spec §5「totalable」约束）。
+      // 比率指标例外（060）：它的再聚合是 Σ分子/Σ分母（不是 Σvalue），语义合法。
+      if ((sel.length === 0 || sel.length < grain.length) && metric.totalable !== true && metric.ratio == null) {
         return { ok: false, reason: 'bad_param', metricId, detail: 'slicing_not_additive' }
       }
     }
@@ -626,7 +710,10 @@ export function authorize(
     return {
       ok: true,
       plan: {
-        ...buildSlicedPlan({ metric, inner: core.inner, slicing, wantTotal: core.wantTotal }),
+        ...buildSlicedPlan({
+          metric, inner: core.inner, slicing, wantTotal: core.wantTotal,
+          ...(core.ratioDimsSql === undefined ? {} : { ratioDimsSql: core.ratioDimsSql }),
+        }),
         metricId, subject: core.subject, total: core.wantTotal,
         applied: core.applied, exempted: core.exempted,
       },
@@ -638,7 +725,10 @@ export function authorize(
   return {
     ok: true,
     plan: {
-      ...buildSlicedPlan({ metric, inner: core.inner, slicing: undefined, wantTotal: core.wantTotal }),
+      ...buildSlicedPlan({
+        metric, inner: core.inner, slicing: undefined, wantTotal: core.wantTotal,
+        ...(core.ratioDimsSql === undefined ? {} : { ratioDimsSql: core.ratioDimsSql }),
+      }),
       metricId, subject: core.subject, total: core.wantTotal,
       applied: core.applied, exempted: core.exempted,
     },

@@ -59,9 +59,9 @@ describe('compileTemplate', () => {
 describe('目标达成模板（件② #2708 / C2）', () => {
   const goal = templateById('goal_achievement')!
 
-  it('槽位形状：达成/进度单行表 + 按门店达标表（target=1 着色）+ 节奏 + 分析', () => {
-    // 比率不可加 ⇒ kpi/line 会被 publish lint 拒；表格式对不可加指标合法。
-    expect(goal.slots.map((s) => s.chart)).toEqual(['table', 'table', 'table', 'table', 'ai_text'])
+  it('槽位形状：达成/进度 KPI + 按门店达标表（target=1 着色）+ 节奏折线 + 分析', () => {
+    // 比率声明（060）⇒ KPI 合计 = Σ分子/Σ分母、折线逐点同理，与 data-analysis 呈现一致。
+    expect(goal.slots.map((s) => s.chart)).toEqual(['kpi', 'kpi', 'table', 'line', 'ai_text'])
     const table = goal.slots.find((s) => s.key === 'by_store')!
     expect(table.dims).toEqual(['branch_num'])
     const sale = table.measures!.find((m) => m.key === 'sale_rate')!

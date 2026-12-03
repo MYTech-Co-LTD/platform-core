@@ -136,6 +136,8 @@ const METRIC_NAME_RE = /^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$/
  * @property {Record<string, MetricParamDef>} params
  * @property {string | null} sourceSystem
  * @property {boolean} totalable 可加标记（spec §8.4，deriveTotalable 从 expression 推导）
+ * @property {{numerator: string, denominator: string} | null} [ratio] 比率结构（060，声明 `ratio` 的物化值；
+ *                  null = 非比率指标 / 库内旧行）。声明改了而库内没刷 ⇒ 合计仍按旧分子分母重算，必须被 --check 检出
  * @property {string} [scopeNote] 口径射程与排除项（消费面 spec §12.6，声明 `scope_note` 的物化值；
  *                  '' = 未声明——允许空串是为了接住**库内旧行**：sync 未刷过该列的存量 L1 行）
  * @property {number | null} slaDays 新鲜度 SLA 承诺天数（spec §10.7.1，声明 freshness_sla_days 的物化值；
@@ -841,6 +843,8 @@ export function declarationsFromYaml(parsed) {
       throw new Error(`指标 \`${name}\` 的 ratio 与 expression 互斥：率类声明用 ratio（分母自动包 nullif），可加指标用 expression，不许两处各写一份`)
     }
     let expression = expressionField
+    /** @type {{numerator: string, denominator: string} | null} */
+    let ratio = null
     if (hasRatio) {
       const r = /** @type {Record<string, unknown>} */ (m.ratio)
       const numerator = String(r.numerator ?? '')
@@ -852,6 +856,9 @@ export function declarationsFromYaml(parsed) {
         throw new Error(`指标 \`${name}\` 的 ratio 含分号：声明里只写聚合表达式，不许拼语句`)
       }
       expression = `${numerator} / nullif(${denominator}, 0)`
+      // 060：原样保存声明的分子/分母，供 authorize 把合计下推成 Σnum/Σden（select_sql 已拼死，
+      // 拿不回来）。不做任何再编译——声明怎么写，库里就是什么，--check 逐字比对。
+      ratio = { numerator, denominator }
     }
     if (expression === '') throw new Error(`指标 \`${name}\` 缺 expression（率类请改用 ratio: {numerator, denominator}）`)
     if (!Array.isArray(m.grain) || m.grain.length === 0) {
@@ -910,6 +917,8 @@ export function declarationsFromYaml(parsed) {
       requiredScope: requiredScopeOf(m.required_scope, name),
       subjectColumn: L1_SUBJECT_COLUMN,
       selectSql,
+      // 比率结构（060）：非 ratio 声明 ⇒ null（存量可加指标路径保持不变）。
+      ratio,
       groupBy: grain.join(', '),
       // 问数参数面：grain ∩ 白名单（spec 2026-10-15 §2.2）。L2 仍不开放参数面——
       // L2 是治理性持久切片，问数是会话内过滤，重量错配（spec §5 的边界声明，改前先回 spec）。
@@ -1010,6 +1019,7 @@ const comparableOf = (/** @type {ComparableMetric} */ row) => JSON.stringify(can
   row.title, row.description, row.requiredScope, row.subjectColumn, row.selectSql, row.groupBy, row.params,
   row.sourceSystem,
   row.totalable,
+  row.ratio ?? null,
   row.scopeNote,
   row.slaDays,
   row.freshnessRelations,

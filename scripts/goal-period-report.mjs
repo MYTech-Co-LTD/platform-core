@@ -8,6 +8,7 @@
 // 用法（容器内，有 DATABASE_URL）：
 //   pnpm exec tsx scripts/goal-period-report.mjs            # 默认 dry-run：只打印计划，不写库
 //   pnpm exec tsx scripts/goal-period-report.mjs --apply    # 真写（create-only + 发布）
+//   pnpm exec tsx scripts/goal-period-report.mjs --apply --republish   # 已发布实例也按当前模板再发一版
 //
 // 退出码：0 = 成功（含已存在跳过）；1 = 有报表发布失败；2 = 缺依赖/参数/异常。
 //
@@ -106,13 +107,16 @@ async function findReportByTitle(pool, org, title) {
  * @param {any} pool
  * @param {{org: string, key: string, label: string, dimensions?: string[], actuals: Record<string, string>}} scheme
  * @param {string} period
- * @param {{apply: boolean, sources: ReadonlySet<string>|null}} opts
+ * @param {{apply: boolean, sources: ReadonlySet<string>|null, republish?: boolean}} opts
+ *   `republish`：已发布的实例也按当前模板重写 spec 并再发布一版（模板/语义升级用；缺省不动已发布）。
  * @returns {Promise<{title: string, status: string, id?: string, detail?: string}>}
  */
-export async function ensurePeriodReport(pool, scheme, period, { apply, sources }) {
+export async function ensurePeriodReport(pool, scheme, period, { apply, sources, republish = false }) {
   const title = reportTitle(scheme, period)
   const existing = await findReportByTitle(pool, scheme.org, title)
-  if (existing?.published_version_id != null) return { title, status: 'skipped-exists-published', id: existing.id }
+  if (existing?.published_version_id != null && !republish) {
+    return { title, status: 'skipped-exists-published', id: existing.id }
+  }
 
   const template = templateById(templateIdForScheme(scheme))
   if (template === undefined) return { title, status: 'publish-failed:TEMPLATE_NOT_FOUND' }
@@ -136,7 +140,8 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources 
     id = await upsertReport(pool, scheme.org, input, 'create-only')
     if (id === null) return { title, status: 'skipped-exists-published' }
   } else {
-    // 已有但未发布：用当前模板重写 spec（否则旧草稿里过期的面板形状会一直发布失败），再发布。
+    // 已有但未发布 / 显式 republish：用当前模板重写 spec（否则旧草稿里过期的面板形状会一直
+    // 发布失败 / 已发布实例永远停在旧模板），再发布。
     await upsertReport(pool, scheme.org, input, 'upsert')
   }
   const row = await getReport(pool, scheme.org, id)
@@ -150,6 +155,7 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources 
 
 async function main() {
   const apply = process.argv.includes('--apply')
+  const republish = process.argv.includes('--republish')
   const url = process.env.DATABASE_URL
   if (!url) {
     console.error('goal-period-report: 缺 DATABASE_URL')
@@ -179,7 +185,7 @@ async function main() {
       }
       for (const p of rows) {
         const r = await ensurePeriodReport(pool, scheme, p.period, {
-          apply, sources: sourcesByOrg.get(scheme.org) ?? null,
+          apply, republish, sources: sourcesByOrg.get(scheme.org) ?? null,
         })
         console.log(JSON.stringify(r))
         if (String(r.status).startsWith('publish-failed')) rc = 1
@@ -191,7 +197,7 @@ async function main() {
   } finally {
     await pool.end().catch(() => {})
   }
-  console.log(`GOAL_PERIOD_REPORT_DONE mode=${apply ? 'apply' : 'dry-run'} rc=${rc}`)
+  console.log(`GOAL_PERIOD_REPORT_DONE mode=${apply ? 'apply' : 'dry-run'} republish=${republish} rc=${rc}`)
   return rc
 }
 
