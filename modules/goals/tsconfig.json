@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "vitest": ["./node_modules/vitest/dist/index.d.ts"]
+    }
+  }
+}
