@@ -118,7 +118,7 @@ export default function GoalsConsolePage() {
             ) : (
               <Link to={`/console/forms/fill/${encodeURIComponent(formDef)}`}>填报</Link>
             )}
-            {r.reportId === null ? (
+            {r.reportId == null ? (
               <Tooltip title="报表由每天 01:50 的任务生成">
                 <Button type="link" size="small" disabled>报表未生成</Button>
               </Tooltip>
