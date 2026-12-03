@@ -238,6 +238,16 @@ export const consoleRegistry: ConsoleRegistryEntry[] = [
     load: () => import("../../../modules/forms/console/bindings.tsx"),
   },
   {
+    path: "/console/goals",
+    title: "目标",
+    group: "main",
+    moduleId: "goals",
+    icon: "DashboardOutlined",
+    description: "看目标方案与各期状态；新建期后去填报表单。目标报表在数据分析 → 报表。",
+    scope: "goals:view",
+    load: () => import("../../../modules/goals/console/index.tsx"),
+  },
+  {
     path: "/console/jobs",
     title: "定时任务",
     group: "main",

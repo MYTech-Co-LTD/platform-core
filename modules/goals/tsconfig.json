@@ -3,7 +3,15 @@
   "compilerOptions": {
     "noEmit": true,
     "paths": {
-      "vitest": ["./node_modules/vitest/dist/index.d.ts"]
-    }
+      "vitest": [
+        "./node_modules/vitest/dist/index.d.ts"
+      ]
+    },
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "jsx": "react-jsx"
   }
 }

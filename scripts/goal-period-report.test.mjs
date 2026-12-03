@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { compileTemplate, templateById } from '../modules/data/domain/report-templates.ts'
 import { ReportSpecSchema } from '../modules/data/domain/report-spec.ts'
 import {
+  ensurePeriodReport,
+  linkPeriodReport,
   metricIdsForScheme,
   periodSpec,
   reportTitle,
@@ -57,5 +59,44 @@ describe('目标期报表指标推导（F1.2）', () => {
       const parsed = ReportSpecSchema.safeParse(spec)
       expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
     }
+  })
+})
+
+describe('report_id 回写', () => {
+  it('linkPeriodReport 按 (org, scheme_key, period) 更新 report_id', async () => {
+    /** @type {Array<{sql: string, params: unknown[]}>} */
+    const calls = []
+    const pool = {
+      query: async (/** @type {string} */ sql, /** @type {unknown[]} */ params) => {
+        calls.push({ sql, params })
+        return { rowCount: 1, rows: [] }
+      },
+    }
+    await linkPeriodReport(pool, 'acme', 'monthly_store_sale', '2026-12', 'rep-1')
+    expect(calls).toHaveLength(1)
+    expect(calls[0].sql).toContain('update goals.goal_period set report_id')
+    expect(calls[0].params).toEqual(['acme', 'monthly_store_sale', '2026-12', 'rep-1'])
+  })
+
+  it('已发布跳过路径也回填（旧期第一次跑就补上）', async () => {
+    /** @type {Array<{sql: string, params: unknown[]}>} */
+    const calls = []
+    const pool = {
+      query: async (/** @type {string} */ sql, /** @type {unknown[]} */ params) => {
+        if (sql.includes('select id, published_version_id')) {
+          return { rows: [{ id: 'rep-1', published_version_id: 'v1' }] }
+        }
+        calls.push({ sql, params })
+        return { rowCount: 1, rows: [] }
+      },
+    }
+    const r = await ensurePeriodReport(
+      pool,
+      { org: 'acme', key: 'monthly_store_sale', label: '门店月度销售目标', actuals: { sale: 'lemeng:retail:sales' } },
+      '2026-12',
+      { apply: true, sources: new Set() },
+    )
+    expect(r.status).toBe('skipped-exists-published')
+    expect(calls.some((c) => c.sql.includes('set report_id') && c.params[3] === 'rep-1')).toBe(true)
   })
 })

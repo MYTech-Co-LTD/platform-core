@@ -20,3 +20,7 @@ api:
     - { method: POST, path: /periods,                              scope: goals:manage }
     - { method: POST, path: /periods/:schemeKey/:period/close,     scope: goals:manage }
 migrations: { dir: ./migrations }
+
+frontend:
+  console:
+    - { path: /console/goals, title: 目标, description: 看目标方案与各期状态；新建期后去填报表单。目标报表在数据分析 → 报表。, icon: DashboardOutlined, scope: goals:view, entry: ./console/index.tsx }

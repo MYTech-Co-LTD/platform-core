@@ -103,6 +103,23 @@ async function findReportByTitle(pool, org, title) {
 }
 
 /**
+ * 把报表实例 id 写回目标期（控制面字段；报表本体仍在 data）。
+ * 幂等：同一期重复跑写同一个 id。
+ * @param {any} pool
+ * @param {string} org
+ * @param {string} schemeKey
+ * @param {string} period
+ * @param {string} reportId
+ */
+export async function linkPeriodReport(pool, org, schemeKey, period, reportId) {
+  await pool.query(
+    `update goals.goal_period set report_id = $4
+      where org = $1 and scheme_key = $2 and period = $3`,
+    [org, schemeKey, period, reportId],
+  )
+}
+
+/**
  * 幂等生成一张期报表。
  * @param {any} pool
  * @param {{org: string, key: string, label: string, dimensions?: string[], actuals: Record<string, string>}} scheme
@@ -115,6 +132,7 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources,
   const title = reportTitle(scheme, period)
   const existing = await findReportByTitle(pool, scheme.org, title)
   if (existing?.published_version_id != null && !republish) {
+    if (apply) await linkPeriodReport(pool, scheme.org, scheme.key, period, existing.id)
     return { title, status: 'skipped-exists-published', id: existing.id }
   }
 
@@ -150,6 +168,7 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources,
     pool, scheme.org, id, row.version, PUBLISHER,
     `目标期报表自动生成（${period}）`, sources ?? new Set(),
   )
+  if (out.ok) await linkPeriodReport(pool, scheme.org, scheme.key, period, id)
   return { title, status: out.ok ? 'published' : `publish-failed:${out.reason}`, id, ...(out.ok ? {} : { detail: 'detail' in out ? out.detail : undefined }) }
 }
 
