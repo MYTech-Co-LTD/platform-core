@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.424.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.423.0...v0.424.0) - 2026-12-03
+- 【新增】goals: 目标表单 v2 + 多账套目标关系与 ALL 报表模板 ([#3056](https://github.com/MYTech-Co-LTD/platform-core/pull/3056), [90059d8](https://github.com/MYTech-Co-LTD/platform-core/commit/90059d85c6a54724c3de5e79a2351fa0eddec62f))
+- 【修复】goals: 销售实际值改净额（对齐 data-analysis total_sale） ([#3054](https://github.com/MYTech-Co-LTD/platform-core/pull/3054), [73588d7](https://github.com/MYTech-Co-LTD/platform-core/commit/73588d76ac49f521b516d6425f2f4ce5f7f67a15))
+
+
 ## [0.423.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.422.1...v0.423.0) - 2026-12-03
 - 【修复】goals: 目标报表比率面板改用 table，避免 KPI/line 不可加拒发（#3051） ([#3052](https://github.com/MYTech-Co-LTD/platform-core/pull/3052), [656a0fc](https://github.com/MYTech-Co-LTD/platform-core/commit/656a0fcefa1ec30ab17043ca6712ad9721921b34))
 - 【新增】aftersales: 工单导出新增发货数量与单价 ([#3050](https://github.com/MYTech-Co-LTD/platform-core/pull/3050), [876bba9](https://github.com/MYTech-Co-LTD/platform-core/commit/876bba9845a7af3da5b49288c789cdc5bff0bae9))
