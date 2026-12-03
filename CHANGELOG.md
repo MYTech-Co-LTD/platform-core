@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.425.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.425.0...v0.425.1) - 2026-12-03
+- 【修复】data: 目标时间进度 ratio 分子转 numeric ([#3062](https://github.com/MYTech-Co-LTD/platform-core/pull/3062), [ec98282](https://github.com/MYTech-Co-LTD/platform-core/commit/ec982828134528af41765960a5a7faad85fc84a3))
+
+
 ## [0.425.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.424.0...v0.425.0) - 2026-12-03
 - 【新增】data: 比率指标聚合语义与目标报表 KPI/折线（Σ分子/Σ分母） ([#3060](https://github.com/MYTech-Co-LTD/platform-core/pull/3060), [215367a](https://github.com/MYTech-Co-LTD/platform-core/commit/215367ab3bdd3b41faad5291681808875aa779a2))
 
