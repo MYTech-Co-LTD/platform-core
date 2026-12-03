@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.421.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.421.1...v0.421.2) - 2026-12-03
+- 【修复】data: CR5 月度构件改表物化 + 月度对账移出日窗口族 (#3038) ([#3039](https://github.com/MYTech-Co-LTD/platform-core/pull/3039), [9c6058a](https://github.com/MYTech-Co-LTD/platform-core/commit/9c6058a8eeb808669057f823fbf10fad42e7bf79))
+
+
 ## [0.421.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.421.0...v0.421.1) - 2026-12-03
 - 【修复】aftersales: 工单处理弹窗售后意见计数器与输入框重叠 ([#3037](https://github.com/MYTech-Co-LTD/platform-core/pull/3037), [74a2b25](https://github.com/MYTech-Co-LTD/platform-core/commit/74a2b25d530110da9cee8a087928448b8092a4a8))
 
