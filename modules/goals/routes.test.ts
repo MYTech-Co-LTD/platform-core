@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { Hono } from 'hono'
+import type { Identity } from '@platform/sdk'
 import { createGoalsRouter } from './routes'
 
 function appWith(pool: unknown, scopes = ['goals:view', 'goals:manage']) {
-  const app = new Hono()
+  const app = new Hono<{ Variables: { identity: Identity } }>()
   app.use('*', async (c, next) => {
     c.set('identity', {
-      orgId: 'acme', userId: 'u1', scopes,
+      orgId: 'acme', userId: 'u1', displayName: 'U', scopes,
       hasScope: (code: string) => scopes.includes(code),
-    } as never)
+    })
     await next()
   })
   app.route('/api/modules/goals', createGoalsRouter({ pool: pool as never }))

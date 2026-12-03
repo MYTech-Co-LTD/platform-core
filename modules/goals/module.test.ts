@@ -42,6 +42,11 @@ describe('goals 模块声明（D13 / F0.0）', () => {
     }
   })
 
+  it('console 菜单：/console/goals，入口 goals:view', () => {
+    const entry = mod.manifest.frontend?.console?.[0]
+    expect(entry).toMatchObject({ path: '/console/goals', title: '目标', scope: 'goals:view' })
+  })
+
   it('migrations 目录在位（001_goal_kernel.sql 已落）', () => {
     expect(existsSync(join(dirname(fileURLToPath(import.meta.url)), 'migrations', '001_goal_kernel.sql'))).toBe(true)
   })
