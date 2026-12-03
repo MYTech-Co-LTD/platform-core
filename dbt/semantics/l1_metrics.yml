@@ -1734,7 +1734,7 @@ metrics:
       与达成率同粒度（月度 × 门店）并用，看「进度 vs 达成」是否落后（报表 bullet target=1 着色）。
       关系由 goals.yml 生成（件② #2708）；分母为 0 不可能（任何月份 ≥28 天），零分母包装系 sync 统一行为。
     ratio:
-      numerator: 'sum(mart_goal_achievement__monthly_store_sale.days_elapsed)'
+      numerator: 'sum(mart_goal_achievement__monthly_store_sale.days_elapsed)::numeric'
       denominator: 'sum(mart_goal_achievement__monthly_store_sale.total_days)'
     grain: [system_book, bizday, period, branch_num]
     owner: data-platform
@@ -1768,7 +1768,7 @@ metrics:
       的声明纪律，两者数值恒等——数据面不会出现两条不同的进度）。口径 = 已过日历日 / 当月总天数
       （北京时钟日界）。关系由 goals.yml 生成（件② #2708）。
     ratio:
-      numerator: 'sum(mart_goal_achievement__monthly_store_sale.days_elapsed)'
+      numerator: 'sum(mart_goal_achievement__monthly_store_sale.days_elapsed)::numeric'
       denominator: 'sum(mart_goal_achievement__monthly_store_sale.total_days)'
     grain: [system_book, bizday, period, branch_num]
     owner: data-platform
@@ -1801,7 +1801,7 @@ metrics:
       月度周期的时间进度 = 已过日历日 / 当月总天数（北京时钟日界；未来月份 0，月末 1）。
       与达成率同粒度（账套 × 月度 × 门店）并用。关系由 goals.yml 生成。
     ratio:
-      numerator: 'sum(mart_goal_achievement__monthly_store_sale_all.days_elapsed)'
+      numerator: 'sum(mart_goal_achievement__monthly_store_sale_all.days_elapsed)::numeric'
       denominator: 'sum(mart_goal_achievement__monthly_store_sale_all.total_days)'
     grain: [system_book, bizday, period, branch_num]
     owner: data-platform
@@ -1833,7 +1833,7 @@ metrics:
       月度周期的时间进度（与销售侧同一条时间进度；按 metric 各声明一条）。口径 =
       已过日历日 / 当月总天数（北京时钟日界）。关系由 goals.yml 生成。
     ratio:
-      numerator: 'sum(mart_goal_achievement__monthly_store_sale_all.days_elapsed)'
+      numerator: 'sum(mart_goal_achievement__monthly_store_sale_all.days_elapsed)::numeric'
       denominator: 'sum(mart_goal_achievement__monthly_store_sale_all.total_days)'
     grain: [system_book, bizday, period, branch_num]
     owner: data-platform
