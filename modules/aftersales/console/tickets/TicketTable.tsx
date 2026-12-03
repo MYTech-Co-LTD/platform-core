@@ -52,13 +52,14 @@ export function TicketTable(props: {
       key: 'action',
       width: 80,
       fixed: 'left',
+      // 2026-12-03：处理入口常驻——已处理/已驳回也能再次打开编辑（状态由弹窗内结果决定）。
       render: (_v, r) => (
         <Button
           size="small"
           type={r.status === 'pending' ? 'primary' : 'link'}
-          onClick={() => (r.status === 'pending' ? props.onProcess(r.id) : props.onDetail(r.id))}
+          onClick={() => props.onProcess(r.id)}
         >
-          {r.status === 'pending' ? '处理' : '查看'}
+          处理
         </Button>
       ),
     },

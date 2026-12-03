@@ -60,6 +60,8 @@ export function ProcessDialog(props: {
   const [quoteError, setQuoteError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** 本次打开是否已用详情回填过（二次编辑时不能把已有处理结果清空）。 */
+  const [initializedFor, setInitializedFor] = useState<number | null>(null)
 
   useEffect(() => {
     if (!props.open) return
@@ -72,6 +74,7 @@ export function ProcessDialog(props: {
     setQuote(null)
     setQuoteError(null)
     setError(null)
+    setInitializedFor(null)
   }, [props.open, props.ticketId])
 
   useEffect(() => {
@@ -93,6 +96,22 @@ export function ProcessDialog(props: {
       })
     return () => { alive = false }
   }, [props.open, props.ticketId])
+
+  // 二次编辑（2026-12-03）：详情到了以后，用**已有处理结果**回填表单；
+  // 只在本次打开、且尚未回填过时执行一次（避免覆盖用户正在改的内容）。
+  useEffect(() => {
+    if (!props.open || !detail || detail.id !== props.ticketId) return
+    if (initializedFor === detail.id) return
+    // api-types 的 AmountType 只写了 ratio|fixed，但工单落库还有 reject ⇒ 这里按实际三态判。
+    const at = detail.amount_type as 'ratio' | 'fixed' | 'reject' | null
+    setAmountType(at === 'fixed' ? 'fixed' : at === 'reject' ? 'reject' : 'ratio')
+    setRatio(detail.refund_ratio ?? null)
+    setYuan(at === 'fixed' ? (detail.amount_minor ?? 0) / 100 : null)
+    setOpinion(detail.opinion ?? '')
+    setQuality((detail.submissionQuality as SubmissionQuality | '') || null)
+    setWatermark(detail.watermark_at ? dayjs(detail.watermark_at) : dayjs())
+    setInitializedFor(detail.id)
+  }, [props.open, detail, props.ticketId, initializedFor])
 
   // 打开处理弹窗即后台预缓存**图片**附件（并发 4，单张失败跳过）。
   // 预览弹窗打开时直接命中这个缓存；关闭/重开处理弹窗也不再重复下载。
@@ -172,7 +191,9 @@ export function ProcessDialog(props: {
 
   return (
     <Modal
-      title={detail ? `处理工单 ${detail.code}` : `处理工单 #${props.ticketId}`}
+      title={detail
+        ? `${detail.status === 'pending' ? '处理工单' : '编辑处理'} ${detail.code}`
+        : `处理工单 #${props.ticketId}`}
       open={props.open}
       width={720}
       onCancel={props.onClose}

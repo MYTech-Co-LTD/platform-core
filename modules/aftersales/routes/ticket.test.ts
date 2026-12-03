@@ -488,22 +488,24 @@ describePg('工单域', () => {
     })
   })
 
-  it('重复处理同一张工单 ⇒ 409（状态机条件更新的影响行数为 0）', async () => {
+  it('重复处理同一张工单 ⇒ 允许二次编辑（2026-12-03 起）', async () => {
     const created = await submit(appGuest, validBody('req-double'))
     const { id } = (await created.json()) as { id: number }
     const first = await appManage.request(`/tickets/${id}/process`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(processBody({ amountType: 'reject' })),
+      body: JSON.stringify(processBody({ amountType: 'reject', opinion: '第一次' })),
     })
     expect(first.status).toBe(200)
     const second = await appManage.request(`/tickets/${id}/process`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(processBody({ amountType: 'reject' })),
+      body: JSON.stringify(processBody({ amountType: 'reject', opinion: '第二次' })),
     })
-    expect(second.status).toBe(409)
-    expect((await second.json()) as { error: string }).toMatchObject({ error: 'ALREADY_PROCESSED' })
+    // 已处理不再是终态：第二次按「编辑」处理，落最新意见。
+    expect(second.status).toBe(200)
+    const row = await pool.query('select status, opinion from aftersales.ticket where org = $1 and id = $2', [ORG, id])
+    expect(row.rows[0]).toMatchObject({ status: 'cancelled', opinion: '第二次' })
   })
 
   it('处理不存在的工单 ⇒ 404', async () => {

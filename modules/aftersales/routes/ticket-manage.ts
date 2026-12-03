@@ -5,7 +5,6 @@ import type { ZosStorage } from '../storage'
 import {
   AmountValidationError,
   computeDamageAmountMinor,
-  isProcessable,
   resolveProcess,
   toMinor,
   toRatioOrNull,
@@ -347,7 +346,7 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
     )
     const row = res.rows[0]
     if (!row) return c.json({ error: 'NOT_FOUND' }, 404)
-    if (!isProcessable(row.status)) return c.json({ error: 'ALREADY_PROCESSED', status: row.status }, 409)
+    // 2026-12-03：已处理/已驳回也允许再次编辑 ⇒ 预览不再按状态拦（金额算法与首次处理一致）。
 
     const damageQuantity = Number(row.damage_quantity)
     const basicUnitPriceMinor = toMinor(row.settlement_price_minor ?? row.basic_unit_price_minor)
@@ -395,11 +394,14 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
       // 先读工单的快照字段算金额；再条件更新当守卫。
       // 这里【不加 for update】：真正的并发守卫是下面 update 的 where status='pending'——
       // 两个并发处理请求都会读到 pending、都算出一份金额，但只有一个 update 能落，另一份影响行数 0 ⇒ 409。
-      const cur = await client.query<TicketRow & { code: string; submitter_openid: string; product_name: string; store_code: string | null }>(
+      const cur = await client.query<TicketRow & {
+        code: string; submitter_openid: string; product_name: string
+        store_code: string | null; processed_at: Date | null
+      }>(
         // code / submitter_openid 是**处理结果通知**（#2805）的收件人与单号来源；
-        // 只多读两列，不参与任何金额判定。
+        // processed_at 是**二次编辑的乐观锁**（见下方 update 的 where）。
         `select id, status, damage_quantity, basic_quantity, basic_unit_price_minor, settlement_price_minor,
-                code, submitter_openid, product_name, store_code
+                code, submitter_openid, product_name, store_code, processed_at
            from aftersales.ticket where org = $1 and id = $2`,
         [org, id],
       )
@@ -408,10 +410,8 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
         await client.query('rollback')
         return c.json({ error: 'NOT_FOUND' }, 404)
       }
-      if (!isProcessable(row.status)) {
-        await client.query('rollback')
-        return c.json({ error: 'ALREADY_PROCESSED', status: row.status }, 409)
-      }
+      // 2026-12-03：不再限制 pending——已处理/已驳回允许二次编辑；
+      // 并发保护改为「processed_at 未变」（下方 update 的 where）。
 
       let outcome
       try {
@@ -435,14 +435,18 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
         throw err
       }
 
-      const upd = await client.query(
+      const upd = await client.query<{ processed_at: Date }>(
         // 2026-11-26：售后意见写 opinion（不动 remark——那是店员填的报损原因）；
         // 水印日期必填，与处理事实一起落库。
+        // 2026-12-03：二次编辑 —— 乐观锁用「读到的 processed_at 未变」；
+        // 并发编辑时后手影响行数 0 ⇒ 409，由前端刷新后重试（pending 行的 null 也适用）。
         `update aftersales.ticket
             set status = $3, amount_type = $4, amount_minor = $5, refund_ratio = $6,
                 operator = $7, opinion = $8, watermark_at = $9::date,
                 submission_quality = $10, processed_at = now()
-          where org = $1 and id = $2 and status = 'pending'`,
+          where org = $1 and id = $2
+            and date_trunc('milliseconds', processed_at) is not distinct from $11::timestamptz
+          returning processed_at`,
         [
           org,
           id,
@@ -454,12 +458,14 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
           body.opinion,
           body.watermarkAt,
           body.submissionQuality,
+          row.processed_at,
         ],
       )
       if (upd.rowCount === 0) {
         await client.query('rollback')
         return c.json({ error: 'ALREADY_PROCESSED' }, 409)
       }
+      const processedAt = upd.rows[0]!.processed_at
 
       // 审计与业务写同事务（评审 P0-2：写钱必须有痕）；commit 前落行，rollback 时一并消失
       await writeAudit(client, {
@@ -490,7 +496,8 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
           if (recipients.length === 0) recipients.push(row.submitter_openid) // 兜底：至少给提交人
           await ctx.notify.emit(c.get('identity'), {
             eventKey: 'aftersales.ticket.processed',
-            eventId: `aftersales.ticket:${row.code}:processed`,
+            // 2026-12-03：每次编辑都要通知 ⇒ eventId 带本次 processed_at（同一次编辑的重试仍去重）。
+            eventId: `aftersales.ticket:${row.code}:processed:${processedAt.getTime()}`,
             scope: row.code,
             payload: {
               user: recipients,
