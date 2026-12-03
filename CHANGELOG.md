@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.422.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.421.2...v0.422.0) - 2026-12-03
+- 【新增】aftersales: 工单处理支持二次编辑 ([#3041](https://github.com/MYTech-Co-LTD/platform-core/pull/3041), [eb1ee7f](https://github.com/MYTech-Co-LTD/platform-core/commit/eb1ee7fe437eb7231d9c06a9b2a2527cbf939119))
+
+
 ## [0.421.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.421.1...v0.421.2) - 2026-12-03
 - 【修复】data: CR5 月度构件改表物化 + 月度对账移出日窗口族 (#3038) ([#3039](https://github.com/MYTech-Co-LTD/platform-core/pull/3039), [9c6058a](https://github.com/MYTech-Co-LTD/platform-core/commit/9c6058a8eeb808669057f823fbf10fad42e7bf79))
 
