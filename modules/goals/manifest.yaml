@@ -1,0 +1,22 @@
+# goals 模块（目标层薄控制面；正典 docs/superpowers/specs/2026-11-23-goal-plan-vs-actual-platform-design.md D13）
+# 三同纪律：id = DB schema 名 = API 前缀。
+# 只存方案/期与发布就绪，不存目标值、不渲染报表、不投递通知；canonical 关系与编译器在数据面 dbt。
+id: goals
+name: 目标
+version: 0.1.0
+platform: '>=0.1'
+permissions:
+  - { code: goals:view,   name: 目标查看 }
+  - { code: goals:manage, name: 目标管理 }
+# ⚠️ api.internal 声明集合必须与 createRouter 注册集合逐条一致（装载期双向核对）。
+api:
+  internal:
+    - { method: GET,  path: /schemes,                              scope: goals:view }
+    - { method: POST, path: /schemes,                              scope: goals:manage }
+    - { method: GET,  path: /schemes/:key,                         scope: goals:view }
+    - { method: PUT,  path: /schemes/:key,                         scope: goals:manage }
+    - { method: POST, path: /schemes/:key/publish,                 scope: goals:manage }
+    - { method: GET,  path: /periods,                              scope: goals:view }
+    - { method: POST, path: /periods,                              scope: goals:manage }
+    - { method: POST, path: /periods/:schemeKey/:period/close,     scope: goals:manage }
+migrations: { dir: ./migrations }

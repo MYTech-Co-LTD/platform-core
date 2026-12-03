@@ -22,6 +22,7 @@ import { registerScopes } from './routes/scopes'
 import { registerMonitors } from './routes/monitors'
 import { registerStoreProfiles } from './routes/store-profiles'
 import { warnIfScopeModeUnrecognized } from './domain/scope'
+import { createDataPorts } from './ports'
 
 // 装配形状照 modules/demo/index.ts 与 modules/aftersales/index.ts（本仓模块的唯一范式）。
 // 门禁由宿主按 manifest 声明施加——模块侧【不写】requireScope。
@@ -78,7 +79,7 @@ export default defineModule({
     warnIfScopeModeUnrecognized(process.env)
     return r
   },
-  // 模块端口（约束 14）：**本模块已不再声明任何端口**——原 `resolvePatKey` 随 PAT 密钥表
-  // 上移宿主（issue #894）一并退役：宿主现在直接查自己的 `platform.api_key`，
-  // 不再需要「绕 B1 去模块 schema 取凭据」这条间接层。
+  // 模块端口（约束 14）：原 `resolvePatKey` 已随 PAT 密钥表上移宿主（issue #894）退役；
+  // F0 起新增 `getMetricRef`（目标件发布校验的只读事实，goals 不直读 data schema，B1）。
+  createPorts: ({ pool }) => createDataPorts({ pool }),
 })

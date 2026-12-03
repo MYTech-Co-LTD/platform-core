@@ -218,6 +218,11 @@ describe('buildAchievementSql（PG 原生段）', () => {
   it('target=0 ⇒ 达成率 NULL（case when > 0，不留 0/0 错误）', () => {
     expect(sql).toContain('case when g.target_sale > 0 then')
   })
+  it('多周期：period 是列、模型不写死月份（新周期只加数据，不改模型）', () => {
+    expect(sql).toContain('g.period')
+    // 头注里有历史实测日期；判据只看代码位（与「无 join」同一条口径）。
+    expect(maskSqlComments(sql)).not.toMatch(/2026-\d{2}/)
+  })
   it('账套钉死：actuals 与覆盖度三处都按 goal.system_book 过滤，并把 system_book 作为列输出', () => {
     // 每条 actual CTE 一处 + coverage 一处（本夹具 1 个 metric ⇒ 2 处）
     expect(sql.match(/where f\.system_book = '3120'/g) ?? []).toHaveLength(Object.keys(goal.actuals).length + 1)

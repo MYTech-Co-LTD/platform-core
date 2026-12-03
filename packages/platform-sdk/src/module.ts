@@ -171,6 +171,33 @@ export interface OaEnginePort {
   get(org: string): Promise<{ baseUrl: string; pat: string; engineVersion: string | null } | null>
 }
 
+/**
+ * 目标件的跨模块引用校验面（goals 模块专用；D13/F0）。
+ *
+ * 目标方案要引用 forms 的表单契约与 data 的指标，但 goals 模块不能直读这两个模块的表（B1）。
+ * 宿主把「引用是否可用」解析成纯数据注入；模块只做判定，不接触对方 schema。
+ *
+ * 语义（与 `apps/server/src/goal-refs.ts` 的实现逐条同改）：
+ *  ① 表单：只回答**已发布 head**；无 head/未发布/不存在 ⇒ null（不猜 draft）；
+ *  ② 指标：按本 org 优先（含覆盖行），否则平台行；不存在 ⇒ null；
+ *  ③ `requiredScope` 非空时由调用方用 identity.scopes 判定（端口不持身份）。
+ *
+ * **未注入 = 旧宿主/单测**（与 `org` / `oaEngine` 同款）：调用点必须显式判空并降级
+ * （发布返回 `GOAL_REFS_UNAVAILABLE`），不得把「查不了」当成「引用不存在」。
+ */
+export interface GoalReferencePort {
+  formContract(org: string, assetId: string): Promise<{
+    publishedVersion: number
+    fields: string[]
+    analyticsEnabled: boolean
+  } | null>
+  metric(org: string, metricId: string): Promise<{
+    id: string
+    grain: string[]
+    requiredScope: string | null
+  } | null>
+}
+
 /** 部门选择器的一行。 */
 export interface OrgNodeOption {
   extId: string
@@ -426,6 +453,11 @@ export interface ModuleContext {
    * 「没人用 OA」以外的第三种解释，也不得用 env 兜底覆盖 port 明确返回的 null。
    */
   oaEngine?: OaEnginePort
+  /**
+   * 目标件跨模块引用校验面（goals 模块；D13/F0）。未注入 = 旧宿主/单测 ⇒ 发布必须降级
+   * （`GOAL_REFS_UNAVAILABLE`），不得当成引用不存在。
+   */
+  goalRefs?: GoalReferencePort
   /** 用户活跃态查询（Casdoor 状态）；仅管理/清理面使用。未注入 = 无法判定（unknown）。 */
   userStatus?: UserStatusResolver
 }
@@ -567,6 +599,25 @@ export interface ModulePorts {
    * （**不是**静默成功）。详见 `ExternalApprovalUpsertInput`。
    */
   upsertExternalApproval?(input: ExternalApprovalUpsertInput): Promise<ExternalApprovalUpsertResult>
+  /**
+   * 已发布表单契约（forms 模块供给；目标件发布校验用）。
+   * 只回答**已发布 head**；无 head/未发布 ⇒ null。宿主把 forms/data 两个端口拼成 `ctx.goalRefs`，
+   * 模块不直读对方 schema（B1）。
+   */
+  getFormContract?(input: { org: string; assetId: string }): Promise<{
+    publishedVersion: number
+    fields: string[]
+    analyticsEnabled: boolean
+  } | null>
+  /**
+   * 指标引用事实（data 模块供给；目标件发布校验用）。按本 org 优先（含覆盖），
+   * 否则平台行；不存在 ⇒ null。`grain` 取指标的 `group_by` 拆分。
+   */
+  getMetricRef?(input: { org: string; metricId: string }): Promise<{
+    id: string
+    grain: string[]
+    requiredScope: string | null
+  } | null>
 }
 
 /**

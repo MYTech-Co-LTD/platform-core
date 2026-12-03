@@ -701,6 +701,8 @@ describe('registry · 子进程参数（W6-P4b）', () => {
       // spec §5 #12：脚本默认 dry-run（安全缺省），系统排班必须 --apply 才真删；
       // 缺了它 = 每天跑一轮只打报告、孤儿行与对象永不清理（= 现状的静默失败）。
       ['aftersales.attachment_gc', '脚本默认 dry-run，排班必须 --apply'],
+      // F1.2：期报表生成默认 dry-run（安全缺省），排班必须 --apply 才真写 data.reports。
+      ['goal.period_report', '脚本默认 dry-run，排班必须 --apply'],
     ])
     for (const d of JOB_REGISTRY) {
       if (allow.has(d.key)) continue

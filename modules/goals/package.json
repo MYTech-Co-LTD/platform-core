@@ -1,0 +1,20 @@
+{
+  "name": "goals",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "test": "vitest run --passWithNoTests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@platform/sdk": "workspace:*",
+    "hono": "^4.13.0",
+    "pg": "^8.16.0",
+    "yaml": "^2.9.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.18.0",
+    "vitest": "^3.2.7"
+  }
+}

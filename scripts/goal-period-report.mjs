@@ -1,0 +1,184 @@
+#!/usr/bin/env node
+// goal-period-report.mjs — 目标期报表实例生成（F1.2，D13）。
+//
+// 语义：目标方案（goals.goal_scheme，已发布）× 目标期（goals.goal_period）→
+// 用同一张 `goal_achievement` 模板生成该期的一张报表实例（period=YYYY-MM）。
+// **不按周期复制模板/指标**；新期只是新实例。
+//
+// 用法（容器内，有 DATABASE_URL）：
+//   pnpm exec tsx scripts/goal-period-report.mjs            # 默认 dry-run：只打印计划，不写库
+//   pnpm exec tsx scripts/goal-period-report.mjs --apply    # 真写（create-only + 发布）
+//
+// 退出码：0 = 成功（含已存在跳过）；1 = 有报表发布失败；2 = 缺依赖/参数/异常。
+//
+// 设计边界：
+//   · 报表写路径走平台自己的 `upsertReport` / `publishVersion`（不直插 data.reports）；
+//   · 指标 id 按方案的 actuals 源段 + 约定 `<源>:goal:<scheme>_<metricKey>_{rate,pace}` 推导；
+//     推导不出/指标不存在 ⇒ 发布 lint 会拒，脚本报 publish-failed（不静默）；
+//   · 同一 (org, 标题) create-only：已发布跳过，已有未发布则就地发布（幂等）。
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import { compileTemplate, templateById } from '../modules/data/domain/report-templates.ts'
+import { getReport, upsertReport } from '../modules/data/domain/report-store.ts'
+import { publishVersion } from '../modules/data/domain/report-version.ts'
+import { loadAdoptedSources } from './tenant-sources.ts'
+
+export const TEMPLATE_ID = 'goal_achievement'
+export const PUBLISHER = 'goal-period-report'
+
+/**
+ * 方案 → 指标 id 约定。
+ * @param {{ key: string, actuals: Record<string, string> }} scheme
+ */
+export function metricIdsForScheme(scheme) {
+  const keys = Object.keys(scheme.actuals ?? {})
+  if (keys.length === 0) throw new Error(`${scheme.key}: actuals 为空`)
+  const first = scheme.actuals[keys[0]]
+  const source = String(first).split(':')[0]
+  if (!source) throw new Error(`${scheme.key}: actuals 指标 id 取不到源段`)
+  /** @param {string} metricKey */
+  const rate = (metricKey) => `${source}:goal:${scheme.key}_${metricKey}_rate`
+  /** @param {string} metricKey */
+  const pace = (metricKey) => `${source}:goal:${scheme.key}_${metricKey}_pace`
+  return { keys, source, rate, pace }
+}
+
+/**
+ * 模板槽位 → 指标 id。sale 优先；没有 sale 时用第一个 metricKey。
+ * @param {{ key: string, actuals: Record<string, string> }} scheme
+ * @returns {Record<string, string>}
+ */
+export function templateValuesForScheme(scheme) {
+  const { keys, rate, pace } = metricIdsForScheme(scheme)
+  const primary = keys.includes('sale') ? 'sale' : keys[0]
+  /** @type {Record<string, string>} */
+  const values = {
+    achievement: rate(primary),
+    progress: pace(primary),
+    sale_rate: rate(primary),
+    pace: pace(primary),
+    rhythm: rate(primary),
+  }
+  if (keys.includes('outbound')) values.outbound_rate = rate('outbound')
+  return values
+}
+
+/** @param {{ label: string }} scheme @param {string} period */
+export function reportTitle(scheme, period) {
+  return `目标达成 · ${scheme.label} · ${period}`
+}
+
+/**
+ * 期（YYYY-MM）→ ReportSpec 的 period 参数。
+ * @param {string} period
+ * @returns {{ mode: 'month', month: string }}
+ */
+export function periodSpec(period) {
+  return { mode: 'month', month: period }
+}
+
+/**
+ * 按标题找既有登记行。
+ * @param {any} pool @param {string} org @param {string} title
+ * @returns {Promise<{id: string, published_version_id: string|null}|null>}
+ */
+async function findReportByTitle(pool, org, title) {
+  const { rows } = await pool.query(
+    'select id, published_version_id from data.reports where org = $1 and title = $2 limit 1',
+    [org, title],
+  )
+  return rows[0] ?? null
+}
+
+/**
+ * 幂等生成一张期报表。
+ * @param {any} pool
+ * @param {{org: string, key: string, label: string, actuals: Record<string, string>}} scheme
+ * @param {string} period
+ * @param {{apply: boolean, sources: ReadonlySet<string>|null}} opts
+ * @returns {Promise<{title: string, status: string, id?: string, detail?: string}>}
+ */
+export async function ensurePeriodReport(pool, scheme, period, { apply, sources }) {
+  const title = reportTitle(scheme, period)
+  const existing = await findReportByTitle(pool, scheme.org, title)
+  if (existing?.published_version_id != null) return { title, status: 'skipped-exists-published', id: existing.id }
+
+  const template = templateById(TEMPLATE_ID)
+  if (template === undefined) return { title, status: 'publish-failed:TEMPLATE_NOT_FOUND' }
+  const compiled = compileTemplate(template, templateValuesForScheme(scheme))
+  if (!compiled.ok) return { title, status: `publish-failed:${compiled.reason}`, detail: JSON.stringify(compiled.keys ?? []) }
+  const spec = { ...compiled.spec, period: periodSpec(period) }
+
+  if (!apply) return { title, status: existing ? 'dry-run-publish-existing' : 'dry-run-create', id: existing?.id }
+
+  let id = existing?.id ?? null
+  if (id === null) {
+    id = await upsertReport(pool, scheme.org, {
+      title,
+      metabaseId: 0,
+      embedParams: {},
+      requiredScope: null,
+      renderer: 'platform',
+      spec,
+    }, 'create-only')
+    if (id === null) return { title, status: 'skipped-exists-published' }
+  }
+  const row = await getReport(pool, scheme.org, id)
+  if (row === null) return { title, status: 'publish-failed:NOT_FOUND', id }
+  const out = await publishVersion(
+    pool, scheme.org, id, row.version, PUBLISHER,
+    `目标期报表自动生成（${period}）`, sources ?? new Set(),
+  )
+  return { title, status: out.ok ? 'published' : `publish-failed:${out.reason}`, id, ...(out.ok ? {} : { detail: 'detail' in out ? out.detail : undefined }) }
+}
+
+async function main() {
+  const apply = process.argv.includes('--apply')
+  const url = process.env.DATABASE_URL
+  if (!url) {
+    console.error('goal-period-report: 缺 DATABASE_URL')
+    return 2
+  }
+  const { Pool } = createRequire(import.meta.url)('pg')
+  const pool = new Pool({ connectionString: url })
+  let rc = 0
+  try {
+    const schemes = (await pool.query(
+      `select distinct on (org, key) org, key, version, label, actuals
+         from goals.goal_scheme
+        where status = 'published'
+        order by org, key, version desc`,
+    )).rows
+    const periods = (await pool.query(
+      `select org, scheme_key, period from goals.goal_period
+        where state in ('open','closed') order by org, scheme_key, period`,
+    )).rows
+    const sourcesByOrg = new Map()
+    for (const scheme of schemes) {
+      const rows = /** @type {Array<{org: string, scheme_key: string, period: string}>} */ (periods)
+        .filter((p) => p.org === scheme.org && p.scheme_key === scheme.key)
+      if (rows.length === 0) continue
+      if (apply && !sourcesByOrg.has(scheme.org)) {
+        sourcesByOrg.set(scheme.org, await loadAdoptedSources(pool, scheme.org))
+      }
+      for (const p of rows) {
+        const r = await ensurePeriodReport(pool, scheme, p.period, {
+          apply, sources: sourcesByOrg.get(scheme.org) ?? null,
+        })
+        console.log(JSON.stringify(r))
+        if (String(r.status).startsWith('publish-failed')) rc = 1
+      }
+    }
+  } catch (e) {
+    console.error(`goal-period-report: ${e instanceof Error ? e.message : String(e)}`)
+    rc = 2
+  } finally {
+    await pool.end().catch(() => {})
+  }
+  console.log(`GOAL_PERIOD_REPORT_DONE mode=${apply ? 'apply' : 'dry-run'} rc=${rc}`)
+  return rc
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  process.exit(await main())
+}

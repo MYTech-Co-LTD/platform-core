@@ -14,6 +14,7 @@ import { FormsError } from './domain/errors'
 import { makeOaEngineResolver } from './domain/engine-client'
 import { llmFromEnv, openAiCompatModel } from './domain/llm'
 import { createFormsRouter } from './routes'
+import { createFormsPorts } from './ports'
 import * as store from './storage'
 
 // ⚠️ manifest 路径用 node:path 取（不 new URL(rel, import.meta.url)）：happy-dom 环境下
@@ -46,6 +47,8 @@ export default defineModule({
   // 宿主企微回调（OA P2 / issue #2385）只经这个端口写镜像：绑定解析 + 幂等 upsert 都在模块侧，
   // 宿主不碰 forms schema（B1）。未装配 forms 的部署没有这个端口 ⇒ 宿主回调 503（fail-closed）。
   createPorts: ({ pool }) => ({
+    // F0：目标件发布校验的只读契约（goals 不直读 forms schema，B1）。
+    ...createFormsPorts({ pool }),
     async upsertExternalApproval(input) {
       const binding = await store.findPublishedWecomBinding(pool, input.org, input.processCode)
       if (binding === null) return { ok: false, reason: 'unknown_template' }

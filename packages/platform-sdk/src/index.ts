@@ -14,7 +14,7 @@ export type {
   ExternalApprovalUpsertInput, ExternalApprovalUpsertResult,
   Identity, IdentityLinkView, IdentityLinks, LinkProvider,
   JobRunActor, JobRunView, JobsPort, SystemJobScheduleView,
-  ModuleContext, ModuleDefinition, ModulePorts, NotifyEmitInput, NotifyPort, OaEnginePort, OrganizationPort,
+  GoalReferencePort, ModuleContext, ModuleDefinition, ModulePorts, NotifyEmitInput, NotifyPort, OaEnginePort, OrganizationPort,
   OrgNodeOption,
   ResolvedPatKey, SchedulerActorLike, SchedulerPortFactory, SchedulerPortLike,
   UserStatus, UserStatusResolver,

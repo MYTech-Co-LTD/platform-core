@@ -47,6 +47,7 @@ import { buildCatalog, createCatalogReader, upsertCatalog } from './event-catalo
 import { buildNotifyPort } from './notify-port'
 import { createChannelAddressResolver } from './channel-address'
 import { createOaEnginePort } from './oa-engine'
+import { composeGoalReferencePort } from './goal-refs'
 import { createOrganizationPort } from './org-directory'
 import { resolveTenantStorage } from './tenant-storage'
 import type { TenantRow } from './tenant'
@@ -544,9 +545,14 @@ export async function loadModules(
   // OA 引擎查询面（OA P1）：`platform.oa_engine` 是唯一登记点，模块读不到（B1）⇒ 宿主解析后注入。
   // 与 org 同款：装载期构造一次、原样注入；判据（无行/disabled/secret 缺失 ⇒ null）在实现里。
   const oaEngine = createOaEnginePort({ pool: deps.pool })
+  // 目标件跨模块引用（D13/F0）：两个模块各自供给只读端口，宿主只做适配；goals 不直读对方 schema。
+  const goalRefs = composeGoalReferencePort({
+    forms: portsByModule.get('forms'),
+    data: portsByModule.get('data'),
+  })
   const baseCtx: ModuleContext = {
     pool: deps.pool, identityLinks, events, addresses, userStatus, csrfVerify, org,
-    oaEngine,
+    oaEngine, goalRefs,
   }
   for (const p of pending) {
     if (typeof p.def.createPorts === 'function') {

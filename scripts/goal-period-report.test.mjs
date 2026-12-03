@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { compileTemplate, templateById } from '../modules/data/domain/report-templates.ts'
+import { ReportSpecSchema } from '../modules/data/domain/report-spec.ts'
+import {
+  metricIdsForScheme,
+  periodSpec,
+  reportTitle,
+  templateValuesForScheme,
+} from './goal-period-report.mjs'
+
+const scheme = {
+  org: 'shanhaiyiguo-org',
+  key: 'monthly_store_sale',
+  label: '门店月度销售目标',
+  actuals: { sale: 'lemeng:retail:sales', outbound: 'lemeng:branch:transfer_money' },
+}
+
+describe('目标期报表指标推导（F1.2）', () => {
+  it('源段取 actuals 首条指标前缀；rate/pace 按 scheme key 约定拼', () => {
+    const m = metricIdsForScheme(scheme)
+    expect(m.source).toBe('lemeng')
+    expect(m.rate('sale')).toBe('lemeng:goal:monthly_store_sale_sale_rate')
+    expect(m.pace('outbound')).toBe('lemeng:goal:monthly_store_sale_outbound_pace')
+  })
+
+  it('模板槽位：sale 优先；有 outbound 才填 outbound_rate（没有就省略可选列）', () => {
+    expect(templateValuesForScheme(scheme)).toMatchObject({
+      achievement: 'lemeng:goal:monthly_store_sale_sale_rate',
+      progress: 'lemeng:goal:monthly_store_sale_sale_pace',
+      sale_rate: 'lemeng:goal:monthly_store_sale_sale_rate',
+      outbound_rate: 'lemeng:goal:monthly_store_sale_outbound_rate',
+      pace: 'lemeng:goal:monthly_store_sale_sale_pace',
+      rhythm: 'lemeng:goal:monthly_store_sale_sale_rate',
+    })
+    const onlySale = templateValuesForScheme({ ...scheme, actuals: { sale: 'lemeng:retail:sales' } })
+    expect(onlySale).not.toHaveProperty('outbound_rate')
+  })
+
+  it('期 → ReportSpec.period；标题按期区分', () => {
+    expect(periodSpec('2026-12')).toEqual({ mode: 'month', month: '2026-12' })
+    expect(reportTitle(scheme, '2026-12')).toBe('目标达成 · 门店月度销售目标 · 2026-12')
+  })
+
+  it('模板 + 槽位 + period 组装出的 spec 过 ReportSpec schema', () => {
+    const template = templateById('goal_achievement')
+    if (template === undefined) throw new Error('goal_achievement template missing')
+    const c = compileTemplate(template, templateValuesForScheme(scheme))
+    expect(c.ok).toBe(true)
+    if (c.ok) {
+      const spec = { ...c.spec, period: periodSpec('2026-12') }
+      const parsed = ReportSpecSchema.safeParse(spec)
+      expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
+    }
+  })
+})
