@@ -18,5 +18,5 @@
 ## F0 进度
 
 - [x] F0.0 脚手架：manifest / index / 001 schema / 模块声明测试
-- [ ] F0.1 `goal_scheme`、`goal_period`、`goals.v_goal_scheme` + 域校验
+- [x] F0.1 `goal_scheme`、`goal_period`、`goals.v_goal_scheme` + 域校验 + 宿主 `GoalReferencePort`
 - [ ] F0.2 canonical 关系（period 为列）+ 生成器读稳定视图

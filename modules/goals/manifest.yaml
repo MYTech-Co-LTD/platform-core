@@ -10,5 +10,13 @@ permissions:
   - { code: goals:manage, name: 目标管理 }
 # ⚠️ api.internal 声明集合必须与 createRouter 注册集合逐条一致（装载期双向核对）。
 api:
-  internal: []
+  internal:
+    - { method: GET,  path: /schemes,                              scope: goals:view }
+    - { method: POST, path: /schemes,                              scope: goals:manage }
+    - { method: GET,  path: /schemes/:key,                         scope: goals:view }
+    - { method: PUT,  path: /schemes/:key,                         scope: goals:manage }
+    - { method: POST, path: /schemes/:key/publish,                 scope: goals:manage }
+    - { method: GET,  path: /periods,                              scope: goals:view }
+    - { method: POST, path: /periods,                              scope: goals:manage }
+    - { method: POST, path: /periods/:schemeKey/:period/close,     scope: goals:manage }
 migrations: { dir: ./migrations }
