@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.425.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.424.0...v0.425.0) - 2026-12-03
+- 【新增】data: 比率指标聚合语义与目标报表 KPI/折线（Σ分子/Σ分母） ([#3060](https://github.com/MYTech-Co-LTD/platform-core/pull/3060), [215367a](https://github.com/MYTech-Co-LTD/platform-core/commit/215367ab3bdd3b41faad5291681808875aa779a2))
+
+
 ## [0.424.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.423.0...v0.424.0) - 2026-12-03
 - 【新增】goals: 目标表单 v2 + 多账套目标关系与 ALL 报表模板 ([#3056](https://github.com/MYTech-Co-LTD/platform-core/pull/3056), [90059d8](https://github.com/MYTech-Co-LTD/platform-core/commit/90059d85c6a54724c3de5e79a2351fa0eddec62f))
 - 【修复】goals: 销售实际值改净额（对齐 data-analysis total_sale） ([#3054](https://github.com/MYTech-Co-LTD/platform-core/pull/3054), [73588d7](https://github.com/MYTech-Co-LTD/platform-core/commit/73588d76ac49f521b516d6425f2f4ce5f7f67a15))
