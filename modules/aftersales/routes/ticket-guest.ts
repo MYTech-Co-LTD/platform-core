@@ -232,7 +232,13 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
     const org = identity.orgId
 
     const parsed = SubmitBody.safeParse(await c.req.json().catch(() => null))
-    if (!parsed.success) return c.json({ error: 'INVALID_BODY' }, 400)
+    if (!parsed.success) {
+      // 2026-12-03：400 不落审计——把校验失败的字段路径打到日志，排障时能直接看出缺哪个键。
+      console.warn('[aftersales] guest ticket INVALID_BODY', {
+        issues: parsed.error.issues.map((i) => i.path.join('.')),
+      })
+      return c.json({ error: 'INVALID_BODY' }, 400)
+    }
     const body = parsed.data
 
     // **归属执法**（2026-11-25 人裁，取代 ADR 2026-11-24 §3.1 的「不执法」）：
@@ -268,16 +274,22 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
         [org, body.storeCode],
       )
       if (!st.rows[0]) {
+        console.warn('[aftersales] guest ticket STORE_NOT_FOUND', { storeCode: body.storeCode })
         await client.query('rollback')
         return c.json({ error: 'STORE_NOT_FOUND' }, 400)
       }
       const store = st.rows[0]
 
+      // 商品只校验「档案里存在」——**不排除停售**（2026-12-03）：
+      // 售后针对的是**历史结算行**（挂原单取价），商品后来停售/淘汰不影响这笔历史交易。
+      // 之前 `sale_cease = false` 会让停售商品的退款单恒 400 PRODUCT_NOT_FOUND
+      // （生产 17% 商品为停售状态，退货/清仓场景必踩）。
       const it = await client.query<{ item_code: string; name: string }>(
-        'select item_code, name from data.dim_item where org = $1 and item_code = $2 and coalesce(sale_cease, false) = false',
+        'select item_code, name from data.dim_item where org = $1 and item_code = $2',
         [org, body.itemCode],
       )
       if (!it.rows[0]) {
+        console.warn('[aftersales] guest ticket PRODUCT_NOT_FOUND', { itemCode: body.itemCode })
         await client.query('rollback')
         return c.json({ error: 'PRODUCT_NOT_FOUND' }, 400)
       }
@@ -301,11 +313,17 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
         [org, body.orderNo, body.itemCode, body.lineKey],
       )
       if (!line.rows[0]) {
+        console.warn('[aftersales] guest ticket PRICE_NOT_FOUND', {
+          storeCode: body.storeCode, orderNo: body.orderNo, itemCode: body.itemCode, lineKey: body.lineKey,
+        })
         await client.query('rollback')
         return c.json({ error: 'PRICE_NOT_FOUND' }, 400)
       }
       const settlement = line.rows[0]
       if (settlement.store_code !== body.storeCode) {
+        console.warn('[aftersales] guest ticket ORDER_STORE_MISMATCH', {
+          storeCode: body.storeCode, orderStore: settlement.store_code, orderNo: body.orderNo,
+        })
         await client.query('rollback')
         return c.json({ error: 'ORDER_STORE_MISMATCH' }, 400)
       }

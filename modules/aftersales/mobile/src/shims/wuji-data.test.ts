@@ -212,6 +212,14 @@ describe('after_sales_work_order.create', () => {
     expect(typeof body.clientRequestId).toBe('string')
   })
 
+  it('服务端 400 PRICE_NOT_FOUND ⇒ 翻成可自救提示（订单行已更新）', async () => {
+    sessionStorage.clear()
+    send.mockRejectedValue(new ApiError(400, 'PRICE_NOT_FOUND'))
+    await expect(after_sales_work_order.create({
+      store_code: 'S01', item_code: 'I001', order_no: 'MO3120992607050085', line_key: '0', damage_quantity: 1,
+    })).rejects.toThrow('订单行已更新')
+  })
+
   it('server 回 duplicated:true ⇒ 视为「已落库」（调用方据此也轮换幂等键）', async () => {
     sessionStorage.clear()
     send.mockResolvedValue({ id: 9, duplicated: true })
