@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.426.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.425.1...v0.426.0) - 2026-12-03
+- 【新增】goals: 目标 console（方案/期列表 + 新建期 + report_id 绑定） ([#3066](https://github.com/MYTech-Co-LTD/platform-core/pull/3066), [e578102](https://github.com/MYTech-Co-LTD/platform-core/commit/e57810239b1d057d6ddbf6256c3abeda07b23514))
+
+
 ## [0.425.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.425.0...v0.425.1) - 2026-12-03
 - 【修复】data: 目标时间进度 ratio 分子转 numeric ([#3062](https://github.com/MYTech-Co-LTD/platform-core/pull/3062), [ec98282](https://github.com/MYTech-Co-LTD/platform-core/commit/ec982828134528af41765960a5a7faad85fc84a3))
 
