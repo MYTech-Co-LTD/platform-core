@@ -1,6 +1,6 @@
 {{ config(materialized='table') }}
 -- 生成物：scripts/gen-goal-achievement.mjs — 手改会被 --check 回写（改口径只改 dbt/semantics/goals.yml）
--- 目标：shanhai:monthly_store_sale（门店月度销售目标） 段①：stg_goal_values__monthly_store_sale  actuals：sale→fct_retail_sale.sale_amount / outbound→fct_branch_indicator.transfer_money
+-- 目标：shanhai:monthly_store_sale（门店月度销售目标） 段①：stg_goal_values__monthly_store_sale  actuals：sale→fct_retail_sale.net_amount / outbound→fct_branch_indicator.transfer_money
 -- 件② 段② **PG 原生**：段① 表 ⨝ actuals marts ⨝ 日期 spine（纯 PG join；DuckDB 语句引用不了 PG
 --   关系，探针 2026-11-23 实测 ⇒ 两段式是硬约束，不是风格）。
 -- 口径：
@@ -43,7 +43,7 @@ actual_sale as (
     select
         to_char(date_trunc('month', f.bizday), 'YYYY-MM') as period,
         f.branch_num::text as branch_num,
-        sum(f.sale_amount)::numeric(20,4) as actual_sale
+        sum(f.net_amount)::numeric(20,4) as actual_sale
     from {{ ref('fct_retail_sale') }} f
     where f.system_book = '3120'
       and f.bizday >= (select min(first_day) from goal)

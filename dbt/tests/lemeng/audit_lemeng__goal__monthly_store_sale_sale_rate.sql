@@ -10,7 +10,7 @@
 --   `<目标 schema>_dbt_test_failures.audit_lemeng__goal__monthly_store_sale_sale_rate`。
 --
 -- 独立复算 = **不读达成模型的 join/达成率列**，而是：
---   分子（实际）= 直接打 `fct_retail_sale` 按 (period, 门店) 重加 sale_amount；
+--   分子（实际）= 直接打 `fct_retail_sale` 按 (period, 门店) 重加 net_amount（与 data-analysis total_sale 同口径）；
 --   分母（目标）= 直接打 forms 提交湖 parquet、payload 逐字重提取 + 重 cast（错误的 cast 只有这条能抓），
 --                 同 (period, 门店) 取 submitted_at 最新的那次提交。
 --   两侧都只算**已封版月份**的合计，比较 Σactual 与 Σtarget（比比较比率更硬：分母错也抓得到）。
@@ -65,7 +65,7 @@ recheck_actual as (
     select
         strftime(date_trunc('month', f.bizday), '%Y-%m') as period,
         f.branch_num::text as branch_num,
-        sum(f.sale_amount)::numeric(20,4) as actual_sale
+        sum(f.net_amount)::numeric(20,4) as actual_sale
     from {{ ref('fct_retail_sale') }} f
     where f.system_book = '3120'
       and f.bizday >= (select min((period || '-01')::date) from goal_latest)
