@@ -111,17 +111,22 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources 
 
   if (!apply) return { title, status: existing ? 'dry-run-publish-existing' : 'dry-run-create', id: existing?.id }
 
+  /** @type {import('../modules/data/domain/report-store.ts').UpsertReportInput} */
+  const input = {
+    title,
+    metabaseId: 0,
+    embedParams: {},
+    requiredScope: null,
+    renderer: 'platform',
+    spec,
+  }
   let id = existing?.id ?? null
   if (id === null) {
-    id = await upsertReport(pool, scheme.org, {
-      title,
-      metabaseId: 0,
-      embedParams: {},
-      requiredScope: null,
-      renderer: 'platform',
-      spec,
-    }, 'create-only')
+    id = await upsertReport(pool, scheme.org, input, 'create-only')
     if (id === null) return { title, status: 'skipped-exists-published' }
+  } else {
+    // 已有但未发布：用当前模板重写 spec（否则旧草稿里过期的面板形状会一直发布失败），再发布。
+    await upsertReport(pool, scheme.org, input, 'upsert')
   }
   const row = await getReport(pool, scheme.org, id)
   if (row === null) return { title, status: 'publish-failed:NOT_FOUND', id }

@@ -110,12 +110,16 @@ export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
     // 按 report-spec 既有语义给，不在模板里造第二套阈值）。
     id: 'goal_achievement',
     title: '目标达成',
-    description: '达成率与时间进度双卡 + 按门店达标表（≥100% 着色）+ 周期节奏 + 经营分析；适合月度经营会。',
+    description: '达成率与时间进度（单行表）+ 按门店达标表（≥100% 着色）+ 周期节奏 + 经营分析；适合月度经营会。',
     // 刻意**不声明默认 period**：目标关系的日期列 `bizday` = 周期首日，按天/近 7 天兜底会过滤成空表；
     // 期间由使用者在建报表时显式选（月区间覆盖周期首日即可）。lint 会提示 MISSING_PERIOD（warn 级）。
+    //
+    // ⚠️ 达成率/进度是**比率**（totalable=false）：kpi / line / bullet 在写入侧会因「不可加」
+    // 被 publish lint 拒（KPI_NOT_TOTALABLE / CHART_REQUIRES_ADDITIVE）。表格式对不可加指标
+    // 合法（table 展示的是聚合行，不做前端求和），所以总量用单行表、节奏用按日表。
     slots: [
-      { key: 'achievement', label: '销售达成率', chart: 'kpi', required: true, format: 'percent', compare: 'none', span: 8 },
-      { key: 'progress', label: '时间进度', chart: 'kpi', required: false, format: 'percent', compare: 'none', span: 8 },
+      { key: 'achievement', label: '销售达成率', chart: 'table', dims: [], required: true, span: 12 },
+      { key: 'progress', label: '时间进度', chart: 'table', dims: [], required: false, span: 12 },
       {
         key: 'by_store', label: '门店达成', chart: 'table', dims: ['branch_num'], span: 24,
         measures: [
@@ -124,7 +128,7 @@ export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
           { key: 'pace', label: '时间进度', format: 'percent' },
         ],
       },
-      { key: 'rhythm', label: '达成节奏', chart: 'line', required: false, dims: ['bizday'], span: 24 },
+      { key: 'rhythm', label: '达成节奏', chart: 'table', dims: ['bizday'], required: false, span: 24 },
       { key: 'analysis', label: '目标分析', chart: 'ai_text', title: '目标分析', focus: 'overview', span: 24 },
     ],
   },

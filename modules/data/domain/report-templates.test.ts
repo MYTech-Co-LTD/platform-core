@@ -59,8 +59,9 @@ describe('compileTemplate', () => {
 describe('目标达成模板（件② #2708 / C2）', () => {
   const goal = templateById('goal_achievement')!
 
-  it('槽位形状：双 KPI + 按门店达标表（target=1 着色）+ 节奏 + 分析', () => {
-    expect(goal.slots.map((s) => s.chart)).toEqual(['kpi', 'kpi', 'table', 'line', 'ai_text'])
+  it('槽位形状：达成/进度单行表 + 按门店达标表（target=1 着色）+ 节奏 + 分析', () => {
+    // 比率不可加 ⇒ kpi/line 会被 publish lint 拒；表格式对不可加指标合法。
+    expect(goal.slots.map((s) => s.chart)).toEqual(['table', 'table', 'table', 'table', 'ai_text'])
     const table = goal.slots.find((s) => s.key === 'by_store')!
     expect(table.dims).toEqual(['branch_num'])
     const sale = table.measures!.find((m) => m.key === 'sale_rate')!
@@ -80,8 +81,9 @@ describe('目标达成模板（件② #2708 / C2）', () => {
     if (!out.ok) return
     // 无默认期间只会得到 MISSING_PERIOD（warn）；不许有 error 级问题
     expect(lintReportSpec(out.spec).filter((i) => i.level === 'error')).toEqual([])
-    const table = out.spec.panels.find((p) => p.chart === 'table')!
-    expect(table.measures![0]).toMatchObject({ target: 1, colorSemantics: 'target' })
+    const table = out.spec.panels.find((p) => p.chart === 'table' && 'measures' in p && p.measures !== undefined)!
+    const measures = (table as { measures: Array<{ target?: number; colorSemantics?: string }> }).measures
+    expect(measures[0]).toMatchObject({ target: 1, colorSemantics: 'target' })
   })
 
   it('缺必填达成率槽 ⇒ 失败（不产出没有达成率的「目标」报表）', () => {
