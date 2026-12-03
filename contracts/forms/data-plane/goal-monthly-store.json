@@ -1,7 +1,7 @@
 {
   "form_def_id": "goal-monthly-store",
   "org": "shanhaiyiguo-org",
-  "version": 1,
+  "version": 2,
   "relationSlug": "goal_monthly_store",
   "columns": [
     {
@@ -19,6 +19,12 @@
     {
       "field": "store_name",
       "column": "f_store_name",
+      "kind": "string",
+      "sql_type": "varchar"
+    },
+    {
+      "field": "system_book",
+      "column": "f_system_book",
       "kind": "string",
       "sql_type": "varchar"
     },

@@ -60,6 +60,25 @@ export interface ReportTemplate {
  * 内置模板（仓内数据）。刻意少而稳：先覆盖「经营日报 / 门店对比 / 品类分析」三类，
  * 新增模板必须有真实使用案例（本仓规矩：无案例不立标准）。
  */
+
+/** 目标达成模板的公共槽位；byStoreDims 决定门店表的维度（单账套/多账套复用同一套面板）。 */
+function goalAchievementSlots(byStoreDims: string[]): TemplateSlot[] {
+  return [
+    { key: 'achievement', label: '销售达成率', chart: 'table', dims: [], required: true, span: 12 },
+    { key: 'progress', label: '时间进度', chart: 'table', dims: [], required: false, span: 12 },
+    {
+      key: 'by_store', label: '门店达成', chart: 'table', dims: byStoreDims, span: 24,
+      measures: [
+        { key: 'sale_rate', label: '销售达成率', format: 'percent', required: true, target: 1, colorSemantics: 'target' },
+        { key: 'outbound_rate', label: '配送达成率', format: 'percent', target: 1, colorSemantics: 'target' },
+        { key: 'pace', label: '时间进度', format: 'percent' },
+      ],
+    },
+    { key: 'rhythm', label: '达成节奏', chart: 'table', dims: ['bizday'], required: false, span: 24 },
+    { key: 'analysis', label: '目标分析', chart: 'ai_text', title: '目标分析', focus: 'overview', span: 24 },
+  ]
+}
+
 export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
   {
     id: 'daily_ops',
@@ -117,20 +136,15 @@ export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
     // ⚠️ 达成率/进度是**比率**（totalable=false）：kpi / line / bullet 在写入侧会因「不可加」
     // 被 publish lint 拒（KPI_NOT_TOTALABLE / CHART_REQUIRES_ADDITIVE）。表格式对不可加指标
     // 合法（table 展示的是聚合行，不做前端求和），所以总量用单行表、节奏用按日表。
-    slots: [
-      { key: 'achievement', label: '销售达成率', chart: 'table', dims: [], required: true, span: 12 },
-      { key: 'progress', label: '时间进度', chart: 'table', dims: [], required: false, span: 12 },
-      {
-        key: 'by_store', label: '门店达成', chart: 'table', dims: ['branch_num'], span: 24,
-        measures: [
-          { key: 'sale_rate', label: '销售达成率', format: 'percent', required: true, target: 1, colorSemantics: 'target' },
-          { key: 'outbound_rate', label: '配送达成率', format: 'percent', target: 1, colorSemantics: 'target' },
-          { key: 'pace', label: '时间进度', format: 'percent' },
-        ],
-      },
-      { key: 'rhythm', label: '达成节奏', chart: 'table', dims: ['bizday'], required: false, span: 24 },
-      { key: 'analysis', label: '目标分析', chart: 'ai_text', title: '目标分析', focus: 'overview', span: 24 },
-    ],
+    slots: goalAchievementSlots(['branch_num']),
+  },
+  {
+    // 多账套变体：同一套槽位，只把门店表维度扩成 [system_book, branch_num]；
+    // 两账套重叠店号靠 system_book 区分，总量面板仍跨账套自动汇总。
+    id: 'goal_achievement_all',
+    title: '目标达成（全账套）',
+    description: '达成率与时间进度 + 按账套/门店达标表（≥100% 着色）+ 周期节奏 + 经营分析；对齐 data-analysis ALL 总目标看板。',
+    slots: goalAchievementSlots(['system_book', 'branch_num']),
   },
   {
     id: 'category_analysis',
