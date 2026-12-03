@@ -19,4 +19,5 @@
 
 - [x] F0.0 脚手架：manifest / index / 001 schema / 模块声明测试
 - [x] F0.1 `goal_scheme`、`goal_period`、`goals.v_goal_scheme` + 域校验 + 宿主 `GoalReferencePort`
-- [ ] F0.2 canonical 关系（period 为列）+ 生成器读稳定视图
+- [x] F0.2 多周期守卫：现有 per-scheme 模型已以 `period` 为列、不写死月份；新周期只加数据。
+  canonical「多方案一份关系」重构**不做**——新方案按 D13 是一次性平台扩展，不是零代码目标。
