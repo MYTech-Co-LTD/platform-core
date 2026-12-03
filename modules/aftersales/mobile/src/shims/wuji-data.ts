@@ -414,16 +414,33 @@ export const after_sales_work_order = {
     const attachmentIds = attachments
       .map((a) => Number((a as { attachmentId?: unknown } | null)?.attachmentId))
       .filter((n) => Number.isSafeInteger(n) && n > 0)
-    return apiSend('/guest/tickets', 'POST', {
-      clientRequestId: currentClientRequestId(),
-      storeCode: String(payload.store_code ?? ''),
-      itemCode: String(payload.item_code ?? ''),
-      orderNo: String(payload.order_no ?? ''),
-      lineKey: String(payload.line_key ?? ''),
-      damageQuantity: Number(payload.damage_quantity),
-      remark: String(payload.damage_reason ?? ''),
-      ...(payload.arrival_time ? { arrivalAt: String(payload.arrival_time) } : {}),
-      ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
-    })
+    try {
+      return await apiSend('/guest/tickets', 'POST', {
+        clientRequestId: currentClientRequestId(),
+        storeCode: String(payload.store_code ?? ''),
+        itemCode: String(payload.item_code ?? ''),
+        orderNo: String(payload.order_no ?? ''),
+        lineKey: String(payload.line_key ?? ''),
+        damageQuantity: Number(payload.damage_quantity),
+        remark: String(payload.damage_reason ?? ''),
+        ...(payload.arrival_time ? { arrivalAt: String(payload.arrival_time) } : {}),
+        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
+      })
+    } catch (e) {
+      // 2026-12-03：服务端 400 码翻成人话——原来只显示泛化「提交工单失败」，用户无法自救。
+      //   最常见的是 PRICE_NOT_FOUND：页面停留期间发布面重跑 ⇒ 旧 line_key 失效，需重选订单。
+      if (e instanceof ApiError) {
+        const msg = ({
+          STORE_NOT_FOUND: '门店不存在或已停用，请重新选择门店',
+          PRODUCT_NOT_FOUND: '商品档案不存在，请重新选择商品',
+          PRICE_NOT_FOUND: '订单行已更新，请返回重新选择订单',
+          ORDER_STORE_MISMATCH: '订单与所选门店不一致，请重新选择',
+          INVALID_BODY: '提交内容不合法，请刷新页面后重试',
+          STORE_NOT_AUTHORIZED: '你没有该门店的权限',
+        } as Record<string, string>)[e.code]
+        if (msg) throw new Error(msg)
+      }
+      throw e
+    }
   },
 }

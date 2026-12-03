@@ -508,6 +508,22 @@ describePg('工单域', () => {
     expect(row.rows[0]).toMatchObject({ status: 'cancelled', opinion: '第二次' })
   })
 
+  it('商品已停售仍可提交（售后针对历史结算行，2026-12-03）', async () => {
+    await pool.query(
+      `insert into data.dim_item(org, item_code, name, sale_cease, source_book, snapshot)
+       values ($1, 'I-STOP', '停售商品', true, '3120', current_date)`, [ORG])
+    await pool.query(
+      `insert into data.dim_settlement_order_line(
+         org, source, store_code, store_name, order_no, order_bizday, order_time,
+         item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)
+       values ($1,'transfer','S01','测试门店','MO3120992612030099',current_date - 1,null,
+               'I-STOP','停售商品','','箱','0',5,500,100)`, [ORG])
+    const res = await submit(appGuest, {
+      ...validBody('req-ceased'), itemCode: 'I-STOP', orderNo: 'MO3120992612030099',
+    })
+    expect(res.status).toBe(201)
+  })
+
   it('处理不存在的工单 ⇒ 404', async () => {
     const res = await appManage.request('/tickets/999999999/process', {
       method: 'POST',
