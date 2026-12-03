@@ -298,6 +298,10 @@ describe('deriveTotalable —— 可加判定（spec §8.4：表达式形状的�
       'lemeng:goal:monthly_store_sale_sale_pace',
       'lemeng:goal:monthly_store_sale_outbound_rate',
       'lemeng:goal:monthly_store_sale_outbound_pace',
+      'lemeng:goal:monthly_store_sale_all_sale_rate',
+      'lemeng:goal:monthly_store_sale_all_sale_pace',
+      'lemeng:goal:monthly_store_sale_all_outbound_rate',
+      'lemeng:goal:monthly_store_sale_all_outbound_pace',
     ])
     for (const row of rows) {
       expect(row.totalable, `${row.id} 的 totalable 与 expression 形状不符`).toBe(!NOT_TOTALABLE.has(row.id))
@@ -795,6 +799,10 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:goal:monthly_store_sale_sale_pace',
       'lemeng:goal:monthly_store_sale_outbound_rate',
       'lemeng:goal:monthly_store_sale_outbound_pace',
+      'lemeng:goal:monthly_store_sale_all_sale_rate',
+      'lemeng:goal:monthly_store_sale_all_sale_pace',
+      'lemeng:goal:monthly_store_sale_all_outbound_rate',
+      'lemeng:goal:monthly_store_sale_all_outbound_pace',
     ])
     expect(rows.filter((r) => (r.freshnessRelations ?? []).length > 0).length)
       .toBe(rows.length - KNOWN_NO_SOURCES.size)
