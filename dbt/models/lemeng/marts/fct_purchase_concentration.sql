@@ -1,12 +1,25 @@
 {{
     config(
-        materialized='incremental',
-        unique_key=['system_book', 'bizday', 'item_department'],
-        incremental_strategy='delete+insert',
-        on_schema_change='sync_all_columns'
+        materialized='table'
     )
 }}
 -- fct_purchase_concentration.sql — **供应商集中度**预聚合构件（#744 W3，2026-10-17）。
+--
+-- 【为什么是 table，不是 incremental】（2026-12-03，issue #3038）
+--   本构件取 `dim_item` **最新快照**的商品部门 ⇒ 口径是 **type-1（当前分类重述历史）**，
+--   与战区线「历史随新区域重述」同一原则。这个口径自带一条义务：**维一变，历史必须全量重述**。
+--   旧实现（incremental + 60 天 lookback）只重建近两个月，义务无法履行，实测两类缺陷：
+--     ① 消失的键删不掉：`delete+insert` 只删「新批次里出现过的键」，部门重映射后旧
+--        `(未映射)` 桶永久残留（2026-11：3120 3,342.20 / 64188 3,668.59 的纯孤儿行）；
+--     ② 历史静默错分：2026-08 64188 水果部少 56,241.60、`(未映射)` 多 58,021.60；
+--        2026-05 水果部少 20,000.00、零食部少 1,062.00。
+--   本表只有 **211 行**、源 `fct_purchase` 18.4 万行 ⇒ 每晚 tables 档全量重算的增量成本
+--   约等于一次源表全扫（增量模式本来每轮也要全扫 2.8M 行的维表），却换来「永远自洽」。
+--   代价（显式接受）：当月 CR5 由每小时刷新改为**每日 02:30 重建一次**；月度比率、消费面
+--   无小时级 SLA/探针依赖，故可接受。登记变更见 `docs/superpowers/specs/2026-11-04-incremental-marts-design.md`
+--   的「保持全量」类与 `scripts/lemeng/data-lanes.json`（已移出 1h 车道）。
+--   ⚠️ 对账侧：`audit_lemeng__purchase__cr5` 已移入**月度族** `data.dbt_audit_month`（整月窗口、
+--   已封版月），不能再放入日窗口族——月度桶与 today−10 窗口结构性不可比（#1750 / #3038）。
 --
 -- 【它为什么必须预聚合】CR5 = 前 5 净采购额 / 全部净采购额，含**排序取前 5**——是子查询语义，
 --   塞不进 L1 的 `select <聚合> as value, <维度…> from <单一关系>` 形状。故在本构件里先算好
@@ -67,12 +80,6 @@ supplier_period as (
           -- `operator does not exist: text = bigint`（2026-10-17 真机首跑就撞上）。
           -- 真机实测 40,371 个商品号全部可无损转 bigint，故往 bigint 靠。
           and i.item_num::bigint = p.item_num
-    {% if is_incremental() %}
-    -- 月度粒度：目标 bizday 是月首，max(bizday)-60d 会落在**月中**（如 11-01-60d=09-02），
-    -- 直接过滤会把 9 月截掉 9-01 一天 ⇒ 9 月总额少算（2026-11-07 定向验证实测 -1,151,819.30）。
-    -- 必须先把下界对齐到月首：date_trunc('month', cutoff)。
-    where p.bizday >= date_trunc('month', {{ incremental_cutoff(60) }})::date
-    {% endif %}
     group by 1, 2, 3, 4
 ),
 totals as (

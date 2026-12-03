@@ -52,12 +52,11 @@ function fail(msg) {
 // ── A. 模型里的 cutoff ────────────────────────────────────────────────────────
 // 允许按模型声明不同的 lookback（例如月度粒度模型需要 60 天），但**必须逐个登记理由**；
 // 未登记的偏离一刀判红，避免「某个模型悄悄换窗」这种静默漂移。
-const ALLOWED_DIVERGENCE = new Map([
-  [
-    'dbt/models/lemeng/marts/fct_purchase_concentration.sql',
-    { days: 60, why: '月度粒度：cutoff 需对齐月首（date_trunc），10 天会截断当月' },
-  ],
-])
+//
+// 2026-12-03（#3038）：原唯一例外 `fct_purchase_concentration`（60 天/月度）已改为
+// `materialized='table'`——月度聚合 + type-1 维（当前部门重述历史）下，增量窗无法履行
+// 重述义务（孤儿键 + 历史错分），全量重建是唯一自洽形态。concentration 不再有 cutoff。
+const ALLOWED_DIVERGENCE = new Map()
 
 const perFile = new Map() // 相对路径 -> N（同文件内不一致也判红）
 for (const file of collectSql(join(ROOT, 'dbt/models'))) {

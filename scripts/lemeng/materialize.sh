@@ -191,6 +191,23 @@ ym1, ym2 = first_prev.strftime('%Y-%m'), first_this.strftime('%Y-%m')
 print((today - timedelta(days=10)).isoformat(), fuse(ym1, ym2) + '-*')
 PY
 }
+# 月度对账的窗口参数（**最后一个已封版月**）：打印 `"<start> <YYYY-MM-*>"`，供
+# `MATERIALIZE_AUDIT_MONTH=1` 的月度族使用。为什么不是 today−10：被审 mart 的 grain 是月
+# （`fct_purchase_concentration.bizday` = 月初），日窗口与整月桶结构性不可比（#3038）。
+# 封版规则与 dbt 宏 `audit_month_start/end` **同源**：month(today−2) 的上一月——
+# 该月最后一天 < today−2 才封版；12-01/02 仍审上月（月末两天还在 T-1/T-2 重采窗）。
+# ⚠️ 不要写成 `today - timedelta(days=N)` 的 print 形态：`check-lookback-consistency.mjs`
+# 用该正则抓「审计窗口天数」，月度窗不是天数窗，混进去会让门禁读错数。
+audit_month_pair() {
+  python3 - <<'PY'
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+today = datetime.now(ZoneInfo('Asia/Shanghai')).date()
+cut = (today - timedelta(days=2)).replace(day=1)
+start = (cut - timedelta(days=1)).replace(day=1)
+print(start.isoformat(), start.strftime('%Y-%m') + '-*')
+PY
+}
 # 判「dbt 真的建了东西」（#1537）：日志必须既有 `PASS=<n>` 汇总行、又不含 `Nothing to do`。
 # 只有退出码不够——选择器匹配不到任何节点时 dbt 打印 `Nothing to do.` 并退出 0，照着打
 # MATERIALIZE_OK 就是假绿（模型根本没建，水位还会假前进）。$1=日志文件；0=真跑过。
@@ -736,12 +753,25 @@ if [ "$SCOPE" = audit ]; then
   # 之后的分区，更老的是建表时快照，湖被重述后不跟。2026-11-09 实测（56 条全史跑完，
   # 114 分钟）：45 PASS / 11 FAIL，**11 条 FAIL 全部是增量 mart 支撑的**（net_sales 216、
   # sales 216、order_count 216、inventory 21.5 万……），table 模型支撑的 14 条全绿。
+  if [ "${MATERIALIZE_AUDIT_WINDOW:-}" = 1 ] && [ "${MATERIALIZE_AUDIT_MONTH:-}" = 1 ]; then
+    echo "materialize: MATERIALIZE_AUDIT_WINDOW 与 MATERIALIZE_AUDIT_MONTH 不能同时开（日窗口/月窗口二选一）" >&2
+    exit 1
+  fi
   if [ "${MATERIALIZE_AUDIT_WINDOW:-}" = 1 ]; then
     _win=$(audit_window_pair)
     AUDIT_WINDOW_START=${_win%% *}
     AUDIT_WINDOW_PATTERNS=${_win#* }
     export AUDIT_WINDOW_START AUDIT_WINDOW_PATTERNS
     echo "── audit(window): start=${AUDIT_WINDOW_START} glob=${AUDIT_WINDOW_PATTERNS} ──"
+  fi
+  # 月度族（MATERIALIZE_AUDIT_MONTH=1）：grain=月的被审 mart 专用（#3038）。窗口 = 最后一个
+  # 已封版月；路径裁剪只开该月 parquet。窗口天数与日窗口族无关，故不动 lookback 门禁。
+  if [ "${MATERIALIZE_AUDIT_MONTH:-}" = 1 ]; then
+    _win=$(audit_month_pair)
+    AUDIT_WINDOW_START=${_win%% *}
+    AUDIT_WINDOW_PATTERNS=${_win#* }
+    export AUDIT_WINDOW_START AUDIT_WINDOW_PATTERNS
+    echo "── audit(month): start=${AUDIT_WINDOW_START} glob=${AUDIT_WINDOW_PATTERNS} ──"
   fi
   echo "── audit: select=${_sel}（全史对账；分段 job）──"
   _log="$_WORK/dbt.audit.log"

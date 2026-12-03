@@ -110,7 +110,7 @@ lookback 窗口把「最近 N 天」整体重算，同时天然覆盖：
 | `fct_branch_day_activity` | 增量 | 按模型注释 | 7 天 |
 | `fct_transfer_line_quality` | 增量 | 按模型注释 | **30 天**（质量判据看趋势）|
 | `fct_transfer_zero_cost_item` | 增量 | 按模型注释 | 30 天 |
-| `fct_purchase_concentration` | 增量 | `(system_book, bizday, item_department)` | **60 天**（**月度**粒度，窗口须覆盖当月+上月）|
+| `fct_purchase_concentration` | **保持全量**（2026-12-03 起，#3038） | `(system_book, bizday, item_department)` | —（原 60 天增量：**月度**聚合 + 部门取 `dim_item` 最新快照 = type-1 维；增量窗无法履行「维变即历史重述」义务 ⇒ 孤儿键 + 历史错分。表仅 211 行，全量重算才保证维度重述一致）|
 | `fct_retail_comparable_growth` | **保持全量** | — | 涉同期窗口（可比增长），全量重算才保证跨年可比 |
 | `dim_lemeng_branch` / `dim_lemeng_client` | **保持全量** | — | 快照型维度，体量小（<50MB）|
 | `recon_fact` / `recon_break` / `recon_run` | **保持全量**（首批不改）| — | 对账结论表，窗口语义单独议，不在本 spec 范围 |
