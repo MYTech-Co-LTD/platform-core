@@ -181,6 +181,40 @@ describe('ProcessDialog', () => {
     expect(screen.getByText(/2026-12-02 \d{2}:04/)).toBeInTheDocument()
   })
 
+  it('二次编辑：用已有处理结果回填，标题为「编辑处理」', async () => {
+    m.mockImplementation(async (url: string, init?: RequestInit) => {
+      // 顺序要紧：`/tickets/7/process` 也包含 `/tickets/7`，process/quote 必须先判。
+      if (url.includes('/process')) {
+        sends.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> })
+        return json({ ok: true, id: 7, status: 'completed', amountType: 'ratio', amountMinor: 225 })
+      }
+      if (url.includes('/quote')) {
+        return json({ status: 'completed', amountType: 'ratio', amountMinor: 225, refundRatio: 0.1, damageAmountMinor: 900 })
+      }
+      if (url.includes('/rules')) return json(rules)
+      if (url.includes('/tickets/7')) {
+        return json({
+          ...detail,
+          status: 'completed', amount_type: 'ratio', refund_ratio: 0.1, amount_minor: 225,
+          opinion: '原意见', watermark_at: '2026-12-01', submissionQuality: 'late',
+          processed_at: '2026-12-01T10:00:00Z',
+        })
+      }
+      return json({ error: 'NOT_FOUND' }, 404)
+    })
+    open()
+    await screen.findByText('编辑处理 AS-00000007')
+    await waitFor(() => expect(screen.getByLabelText('售后意见')).toHaveValue('原意见'))
+    expect(screen.getByText('3 / 500')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /提\s*交/ })).not.toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: /提\s*交/ }))
+    await waitFor(() => expect(sends.length).toBe(1))
+    expect(sends[0]!.body).toMatchObject({
+      amountType: 'ratio', refundRatio: 0.1, opinion: '原意见',
+      submissionQuality: 'late', watermarkAt: '2026-12-01',
+    })
+  })
+
   it('关闭再打开处理弹窗：图片走缓存，不重复下载', async () => {
     m.mockImplementation(async (url: string) => {
       if (url.includes('/tickets/7')) {

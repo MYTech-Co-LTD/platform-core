@@ -468,13 +468,14 @@ describePg('工单页对齐无极（#2884）', () => {
     })
   })
 
-  it('quote：非 pending ⇒ 409；reject 预览 0 分', async () => {
+  it('quote：已处理也可预览（二次编辑）；reject 预览 0 分', async () => {
     const done = await createTicket({ status: 'completed', amount_type: 'reject', amount_minor: 0 })
     const res = await appManage.request(`/tickets/${done}/quote`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ amountType: 'reject' }),
     })
-    expect(res.status).toBe(409)
+    // 2026-12-03：二次编辑要求已处理工单也能实时预览金额 ⇒ 不再是 409。
+    expect(res.status).toBe(200)
 
     const pending = await createTicket({})
     const q = await appManage.request(`/tickets/${pending}/quote`, {
@@ -501,6 +502,45 @@ describePg('工单页对齐无极（#2884）', () => {
       })
       expect(res.status, JSON.stringify(body)).toBe(400)
     }
+  })
+
+  it('二次编辑：已处理工单可再次处理（可改判驳回），审计保留两条', async () => {
+    const id = await createTicket({})
+    const post = (body: unknown) => appManage.request(`/tickets/${id}/process`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })
+    expect((await post({
+      amountType: 'ratio', refundRatio: 0.1, opinion: '首次通过',
+      watermarkAt: '2026-12-01', submissionQuality: 'normal',
+    })).status).toBe(200)
+
+    // 2026-12-03：已处理不再终态 —— 第二次处理允许改判（这里 ratio → reject）。
+    expect((await post({
+      amountType: 'reject', opinion: '改判驳回',
+      watermarkAt: '2026-12-02', submissionQuality: 'false_claim',
+    })).status).toBe(200)
+
+    const row = await pool.query(
+      `select status, amount_type, amount_minor, opinion, submission_quality
+         from aftersales.ticket where org = $1 and id = $2`, [ORG, id])
+    expect(row.rows[0]).toMatchObject({
+      status: 'cancelled', amount_type: 'reject', amount_minor: '0',
+      opinion: '改判驳回', submission_quality: 'false_claim',
+    })
+
+    const audits = await pool.query(
+      `select detail from aftersales.audit
+        where org = $1 and action = 'ticket.process' and target = $2 order by id`, [ORG, String(id)])
+    expect(audits.rows).toHaveLength(2)
+    expect(audits.rows[0]!.detail).toMatchObject({ fromStatus: 'pending', toStatus: 'completed' })
+    expect(audits.rows[1]!.detail).toMatchObject({ fromStatus: 'completed', toStatus: 'cancelled' })
+
+    // 已处理的工单也能做金额预览（编辑弹窗要实时预览）
+    const q = await appManage.request(`/tickets/${id}/quote`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ amountType: 'fixed', amountMinor: 100 }),
+    })
+    expect(q.status).toBe(200)
   })
 
   // ── 导出 / 附件清单 ────────────────────────────────────────────────────────
