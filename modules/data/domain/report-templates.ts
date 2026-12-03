@@ -39,6 +39,11 @@ export interface TemplateSlot {
   compare?: 'none' | 'auto' | 'prev_period' | 'prev_month'
   compareYoY?: boolean
   dims?: string[]
+  /**
+   * 服务端切片（仅 line/bar）：比率指标的按轴聚合必须下推到服务端（Σ分子/Σ分母）。
+   * 给 `dimensions` 即表示「这个轴要在服务端分组」；发布门对 ratio 图表要求它在场。
+   */
+  slice?: { dimensions?: string[]; orderBy?: Array<{ column: string; dir: 'asc' | 'desc' }>; limit?: number; total?: boolean }
   focus?: 'overview' | 'root_cause' | 'daily_review' | 'general'
   span: number
   /**
@@ -64,8 +69,8 @@ export interface ReportTemplate {
 /** 目标达成模板的公共槽位；byStoreDims 决定门店表的维度（单账套/多账套复用同一套面板）。 */
 function goalAchievementSlots(byStoreDims: string[]): TemplateSlot[] {
   return [
-    { key: 'achievement', label: '销售达成率', chart: 'table', dims: [], required: true, span: 12 },
-    { key: 'progress', label: '时间进度', chart: 'table', dims: [], required: false, span: 12 },
+    { key: 'achievement', label: '销售达成率', chart: 'kpi', format: 'percent', required: true, compare: 'none', span: 12 },
+    { key: 'progress', label: '时间进度', chart: 'kpi', format: 'percent', required: false, compare: 'none', span: 12 },
     {
       key: 'by_store', label: '门店达成', chart: 'table', dims: byStoreDims, span: 24,
       measures: [
@@ -74,7 +79,11 @@ function goalAchievementSlots(byStoreDims: string[]): TemplateSlot[] {
         { key: 'pace', label: '时间进度', format: 'percent' },
       ],
     },
-    { key: 'rhythm', label: '达成节奏', chart: 'table', dims: ['bizday'], required: false, span: 24 },
+    {
+      key: 'rhythm', label: '达成节奏', chart: 'line', format: 'percent', dims: ['bizday'],
+      // 比率折线必须服务端逐点重算（前端对 rate 求和 = 错数）；slice 把 bizday 分组下推。
+      slice: { dimensions: ['bizday'] }, required: false, span: 24,
+    },
     { key: 'analysis', label: '目标分析', chart: 'ai_text', title: '目标分析', focus: 'overview', span: 24 },
   ]
 }
@@ -133,9 +142,9 @@ export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
     // 刻意**不声明默认 period**：目标关系的日期列 `bizday` = 周期首日，按天/近 7 天兜底会过滤成空表；
     // 期间由使用者在建报表时显式选（月区间覆盖周期首日即可）。lint 会提示 MISSING_PERIOD（warn 级）。
     //
-    // ⚠️ 达成率/进度是**比率**（totalable=false）：kpi / line / bullet 在写入侧会因「不可加」
-    // 被 publish lint 拒（KPI_NOT_TOTALABLE / CHART_REQUIRES_ADDITIVE）。表格式对不可加指标
-    // 合法（table 展示的是聚合行，不做前端求和），所以总量用单行表、节奏用按日表。
+    // 达成率/进度是**比率**（`ratio` 声明，迁移 060）：KPI 的合计 = Σ分子/Σ分母、折线逐点
+    // 同理（authorize 的 ratio 路径），因此可以放 kpi/line —— 呈现与 data-analysis 一致。
+    // 若无 `ratio` 声明（普通不可加指标），写入侧仍会拒（KPI_NOT_TOTALABLE / CHART_REQUIRES_ADDITIVE）。
     slots: goalAchievementSlots(['branch_num']),
   },
   {
@@ -229,6 +238,7 @@ export function compileTemplate(
     } else {
       panels.push({
         ...base, chart: slot.chart, dims: slot.dims ?? [],
+        ...(slot.slice === undefined ? {} : { slice: slot.slice }),
         ...(slot.compare === undefined ? {} : { compare: slot.compare }),
         ...(slot.compareYoY === undefined ? {} : { compareYoY: slot.compareYoY }),
       })

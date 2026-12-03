@@ -167,6 +167,27 @@ describePg('metric-store（需要 DATABASE_URL）', () => {
     expect((await loadOrgCatalog(pool, ORG)).find((m) => m.id === l2Id)?.sourceSystem).toBeNull()
   })
 
+  it('★ ratio（060）：L1 原样落库并随声明刷新；L2 恒 null（def 误带也不写）', async () => {
+    const id = `${L1_ID_PREFIX}ratio`
+    const ratio = { numerator: 'sum(t.actual)', denominator: 'sum(t.target)' }
+    await upsertL1Metric(pool, l1({ id, ratio }))
+    expect((await loadPlatformCatalog(pool)).find((m) => m.id === id)?.ratio).toEqual(ratio)
+
+    // 声明改了分子/分母 ⇒ 重新物化必须跟上（否则合计路径按旧表达式重算）
+    const next = { numerator: 'sum(t.net)', denominator: 'sum(t.target)' }
+    await upsertL1Metric(pool, l1({ id, ratio: next }))
+    expect((await loadPlatformCatalog(pool)).find((m) => m.id === id)?.ratio).toEqual(next)
+
+    // 撤掉 ratio ⇒ 回到非比率指标（NULL 不是旧值残留）
+    await upsertL1Metric(pool, l1({ id }))
+    expect((await loadPlatformCatalog(pool)).find((m) => m.id === id)?.ratio).toBeNull()
+
+    await put(ORG, def({ id: 'l2_ratio_guard', ratio }))
+    const r = await pool.query('select ratio from data.metrics where org = $1 and id = $2',
+      [ORG, 'l2_ratio_guard'])
+    expect(r.rows[0].ratio, 'L2 行不受 def 上的 ratio 影响（恒 null）').toBeNull()
+  })
+
   it('★ totalable（spec §8.4）：L1 带值写入并随声明刷新；L2 恒 false（def 误带也不写）', async () => {
     // 可加标记是 L1 声明（expression 形状）的推导产物：物化路径带值、冲突分支与
     // source_system 同一条「声明是真值」纪律一起刷；L2 写路径没有这个概念，恒 false。
@@ -280,6 +301,8 @@ describePg('metric-store（需要 DATABASE_URL）', () => {
       .toEqual({ ...mine, source: 'l2', sourceSystem: null, updatedBy: 'fixture', version: 1, totalable: false,
         // 新鲜度链路（spec §10.7）：L2 行没有这个概念，恒 null（不是 []——「没声明」与「声明为空」可辨）
         slaDays: null, freshnessRelations: null,
+        // 比率结构（060）：L2 行没有声明面 ⇒ 恒 null（不是键缺席）
+        ratio: null,
         // 值级掩码（spec 2026-10-17 §5.2）：同理不是 L2 写入面的概念，恒 null
         masks: null,
         // 口径射程（消费面 spec §12.6）：同理不是 L2 写入面的概念，恒 ''（不是 null——

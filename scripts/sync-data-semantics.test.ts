@@ -81,6 +81,23 @@ describe('declarationsFromYaml：语义事实源 → L1 行', () => {
     })
   })
 
+  it('★ 声明的 `ratio` → 行上的 `ratio`（原样搬运；非比率指标为 null）', () => {
+    const rows = declarationsFromYaml(yaml([
+      {
+        name: 'x:y:rate', source: 'lemeng', definition: 'd', label: '率',
+        ratio: { numerator: 'sum(t.actual)', denominator: 'sum(t.target)' },
+        grain: ['g'], owner: 'o', tier: 'certified', freshness_sla_days: 1,
+      },
+      {
+        name: 'x:y:add', source: 'lemeng', definition: 'd', expression: 'sum(t.c)',
+        grain: ['g'], owner: 'o', tier: 'certified', freshness_sla_days: 1,
+      },
+    ]))
+    expect(rows[0].ratio).toEqual({ numerator: 'sum(t.actual)', denominator: 'sum(t.target)' })
+    // 存量普通指标：null（不是 undefined —— 写库/比对两侧同形）
+    expect(rows[1].ratio).toBeNull()
+  })
+
   it('★ 声明的 `source`（源系统）→ `sourceSystem`（源维度进声明面；L1 行恒有源）', () => {
     // ⚠️ 与既有的 `sources`（对象存储路径，选填、人读）不是一回事：这里映射的是**源系统**。
     const rows = declarationsFromYaml(yaml([
@@ -322,7 +339,7 @@ describe('diffDeclarations：双向差集的四态分类', () => {
   const row = (id: string, title: string, sourceSystem: string | null = 'lemeng') => ({
     id, title, description: '', requiredScope: null,
     subjectColumn: 'org', selectSql: 'select sum(t.c) as value from t', groupBy: 'g', params: {}, sourceSystem,
-    totalable: false, slaDays: 1, freshnessRelations: [] as string[], masks: null,
+    totalable: false, ratio: null, slaDays: 1, freshnessRelations: [] as string[], masks: null,
     drillExpr: null, drillDims: null, drillDetail: null,
   })
   /** 未声明的键不写（声明的 tests/真实行不带 unit 就是没声明——undefined 与 null 在 Comparable 里靠 canonical 归一） */
@@ -335,6 +352,12 @@ describe('diffDeclarations：双向差集的四态分类', () => {
     expect(diff.updated).toEqual(['b'])
     expect(diff.unchanged).toEqual(['a'])
     expect(diff.removed).toEqual(['d'])
+  })
+
+  it('ratio 变了 ⇒ 更新（否则合计路径永远按旧分子/分母重算）', () => {
+    const withRatio = { ...row('a', 'A'), ratio: { numerator: 'sum(t.x)', denominator: 'sum(t.y)' } }
+    expect(diffDeclarations([withRatio], [row('a', 'A')]).updated).toEqual(['a'])
+    expect(diffDeclarations([withRatio], [{ ...withRatio }]).updated).toEqual([])
   })
 
   it('幂等的判据面：同一份声明对同一份现状 ⇒ 四态全空（第二次重跑不该产生任何写）', () => {
@@ -956,7 +979,7 @@ describe('declarationsFromYaml：mask（值级脱敏声明面，spec 2026-10-17 
     const row = (masks: Array<{ column: string | null; kind: 'round' | 'nullify'; step?: number; grantedBy: string }> | null) => ({
       id: 'a', title: 'A', description: '', requiredScope: null, subjectColumn: 'org',
       selectSql: 'select sum(t.c) as value from t', groupBy: 'g', params: {}, sourceSystem: 'lemeng',
-      totalable: false, slaDays: 1, freshnessRelations: [] as string[], masks,
+      totalable: false, ratio: null, slaDays: 1, freshnessRelations: [] as string[], masks,
       drillExpr: null, drillDims: null, drillDetail: null,
     })
     const declared = [row([{ column: 't.c', kind: 'round', step: 1000, grantedBy: 'data:precise' }])]
@@ -978,7 +1001,7 @@ describe('applyDefaultMaskTier —— 默认档合成（spec §4.1.1 裁决；is
   ) => ({
     id: 'x:y:z', title: 'Z', description: '', requiredScope: null, subjectColumn: 'org',
     selectSql: 'select sum(fct_x.net_amount) as value, g from fct_x',
-    groupBy: 'g', params: {}, sourceSystem: 'lemeng', totalable: false, slaDays: 1,
+    groupBy: 'g', params: {}, sourceSystem: 'lemeng', totalable: false, ratio: null, slaDays: 1,
     freshnessRelations: [] as string[], masks, reads,
   })
   const sensitive = (col: string) => new Map([[col, 'pii']])
@@ -1165,7 +1188,7 @@ describe('declarationsFromYaml：下钻编译（measures + compose，spec 2026-1
     const row = (drillExpr: string | null, drillDetail: { relation: string; filter: string } | null) => ({
       id: 'a', title: 'A', description: '', requiredScope: null, subjectColumn: 'org',
       selectSql: 'select sum(t.c) as value from t', groupBy: 'g', params: {}, sourceSystem: 'lemeng',
-      totalable: false, slaDays: 1, freshnessRelations: [] as string[], masks: null,
+      totalable: false, ratio: null, slaDays: 1, freshnessRelations: [] as string[], masks: null,
       drillExpr, drillDims: drillExpr === null ? null : (['system_book', 'bizday'] as string[]), drillDetail,
     })
     const declared = [row('(sum(x))', { relation: 'vw_x', filter: 'true' })]
@@ -1220,7 +1243,7 @@ describe('declarationsFromYaml：下钻编译（measures + compose，spec 2026-1
     expect(drillOf({
       id: 'a', title: 'A', description: '', requiredScope: null, subjectColumn: 'org',
       selectSql: 'select sum(t.c) as value from t', groupBy: 'g', params: {}, sourceSystem: 'lemeng',
-      totalable: false, slaDays: 1, freshnessRelations: [], masks: null,
+      totalable: false, ratio: null, slaDays: 1, freshnessRelations: [], masks: null,
       drillExpr: '(sum(x))', drillDims: ['system_book'], drillDetail: detailWithCols,
     })?.columns).toEqual(cols)
 
@@ -1284,7 +1307,7 @@ describe('measuresOf / composeOf —— 下钻编译的纯函数面（spec 2026-
     const row = (drillExpr: string | null, drillDims: string[] | null, drillDetail: { relation: string; filter: string } | null) => ({
       id: 'a', title: 'A', description: '', requiredScope: null, subjectColumn: 'org',
       selectSql: 'select sum(t.c) as value from t', groupBy: 'g', params: {}, sourceSystem: 'lemeng',
-      totalable: false, slaDays: 1, freshnessRelations: [] as string[], masks: null,
+      totalable: false, ratio: null, slaDays: 1, freshnessRelations: [] as string[], masks: null,
       drillExpr, drillDims, drillDetail,
     })
     expect(drillOf(row(null, null, null))).toBeUndefined()
@@ -1497,7 +1520,7 @@ describe('unit 声明侧：可选字段 + 可比对面（spec 2026-11-01 §10.4.
   it('unit 在 diffDeclarations 的比对面上：声明加了单位 ⇒ 库旧行判「更新」（不是「未变」）', () => {
     const row = { id: 'a', title: 'A', description: '', requiredScope: null,
       subjectColumn: 'org', selectSql: 'select sum(t.c) as value from t', groupBy: 'g', params: {},
-      sourceSystem: 'lemeng', totalable: false, slaDays: 1, freshnessRelations: [] as string[],
+      sourceSystem: 'lemeng', totalable: false, ratio: null, slaDays: 1, freshnessRelations: [] as string[],
       masks: null, drillExpr: null, drillDims: null, drillDetail: null } as Record<string, unknown>
     // 声明侧带 unit、库侧没刷（unit 缺席）⇒ 更新
     const declaredWithUnit: Record<string, unknown> = { ...row, unit: '元' }
@@ -1530,7 +1553,7 @@ describe('entity / synonyms 物化面（W0，031）', () => {
   it('★ 两字段进 comparableOf：声明变了而库内没跟上 ⇒ 判「更新」（缺这条 --check 假绿）', () => {
     const row = { id: 'a', title: 'A', description: '', requiredScope: null,
       subjectColumn: 'org', selectSql: 'select sum(t.c) as value from t', groupBy: 'g', params: {},
-      sourceSystem: 'lemeng', totalable: false, slaDays: 1, freshnessRelations: [] as string[],
+      sourceSystem: 'lemeng', totalable: false, ratio: null, slaDays: 1, freshnessRelations: [] as string[],
       masks: null, drillExpr: null, drillDims: null, drillDetail: null,
       entity: 'branch' as string | null, synonyms: ['营业额'] as string[] }
     // entity 改了 ⇒ 更新

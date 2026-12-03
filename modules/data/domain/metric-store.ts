@@ -4,7 +4,7 @@
 // 正典 docs/module-protocol.md「租户数据隔离」，机器判据 scripts/check-tenant-isolation.mjs。
 // 三处读写**全部**带 `where org = $1`——漏一处就是跨租户串数据。
 import type { Pool, PoolClient } from 'pg'
-import type { DrillBinding, DrillColumn, MaskSpec, MetricDef, MetricParamDef } from './authz'
+import type { DrillBinding, DrillColumn, MaskSpec, MetricDef, MetricParamDef, MetricRatio } from './authz'
 import type { MetricRowSnapshot } from './metric-audit-store'
 import type { CompiledTenantDeclaration } from './declaration-compiler'
 import type { MetricCertification } from './metric-governance'
@@ -178,6 +178,12 @@ export interface MetricRow extends MetricDef {
    * 类型保持可选以便历史夹具不补字段。
    */
   reveal?: MetricReveal
+  /**
+   * 比率结构（迁移 060）：`toMetricRow` **运行期恒产出**（缺列/坏形状 ⇒ null），
+   * 但类型可选——与 `scopeNote?` 同一条理由：按 `MetricDef` 形状写的夹具不必补字段。
+   * 消费侧统一按 `ratio ?? null` 收口。真值只来自 L1 物化路径；L2 行恒 null。
+   */
+  ratio?: MetricRatio | null
 }
 
 /** 指标泄露策略（`data.metrics.reveal`，P5 Task 3）。 */
@@ -298,6 +304,7 @@ function toMetricRow(row: Record<string, unknown>): MetricRow {
     // 下钻绑定（下钻 spec §2.3）：三列归一收口在 drillBindingOf——读侧不信任存储形状，
     // 任一列缺/坏 ⇒ undefined（= 未声明），绝不半绑。
     drill: drillBindingOf(row),
+    ratio: ratioOf(row),
     // 测度档与归档（W2，034）：档恒有值（坏值/缺列 ⇒ 树形）；归档时刻归一成 ISO 字符串或 null
     // （坏值宁可当「未归档」也不让整个词表加载因一行脏时间戳抛错——读路径不抛是既有纪律）。
     basis: row.basis === 'column_agg' ? 'column_agg' : row.basis === 'declared' ? 'declared' : 'l1_tree',
@@ -312,6 +319,21 @@ function toMetricRow(row: Record<string, unknown>): MetricRow {
     // （宁按面板级降级，也不让 undefined 冒充「整表拒」）。
     reveal: row.reveal === 'report' ? 'report' : 'panel',
   }
+}
+
+/**
+ * `ratio` 列 → 结构；坏形状 ⇒ null（= 非比率指标）。
+ *
+ * 读侧不信任存储形状：只有 numerator / denominator 都是非空字符串才认，缺一即整体作废——
+ * 半套比率比没有更危险（合计路径会按残缺表达式重算，错得不响）。
+ */
+function ratioOf(row: Record<string, unknown>): MetricRatio | null {
+  const r = row.ratio
+  if (r === null || r === undefined || typeof r !== 'object') return null
+  const o = r as { numerator?: unknown; denominator?: unknown }
+  if (typeof o.numerator !== 'string' || o.numerator === '') return null
+  if (typeof o.denominator !== 'string' || o.denominator === '') return null
+  return { numerator: o.numerator, denominator: o.denominator }
 }
 
 /** 归档时刻归一：Date / 可解析字符串 ⇒ ISO；NULL / 坏值 ⇒ null（= 未归档）。 */
@@ -353,7 +375,7 @@ function drillBindingOf(row: Record<string, unknown>): DrillBinding | undefined 
 
 /** 投影列清单（三处查询共用一处写法——少写/写错一列是「字段静默变 undefined」的经典来源）。 */
 const ROW_COLUMNS =
-  'id, title, description, required_scope, subject_column, select_sql, group_by, params, source, source_system, updated_by, version, totalable, scope_note, sla_days, freshness_relations, mask_spec, drill_expr, drill_dims, drill_detail, certified, created_by, biz_description, unit, caliber_note, entity, synonyms, basis, archived_at, override_of, owner_dept, variant_note, visible_depts, reveal'
+  'id, title, description, required_scope, subject_column, select_sql, group_by, params, source, source_system, updated_by, version, totalable, scope_note, sla_days, freshness_relations, mask_spec, drill_expr, drill_dims, drill_detail, certified, created_by, biz_description, unit, caliber_note, entity, synonyms, basis, archived_at, override_of, owner_dept, variant_note, visible_depts, reveal, ratio'
 
 /**
  * 本 org 的 L2 行（**不含** L1 平台行）。`order by id`：顺序确定。
@@ -590,8 +612,8 @@ function drillDetailJson(drill: DrillBinding): string {
 export async function upsertL1Metric(pool: Pool, def: L1MetricDef): Promise<void> {
   await pool.query(
     `insert into data.metrics
-       (org, id, title, description, required_scope, subject_column, select_sql, group_by, params, source, source_system, totalable, scope_note, sla_days, freshness_relations, mask_spec, drill_expr, drill_dims, drill_detail, unit, entity, synonyms, basis)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'l1', $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17::jsonb, $18::jsonb, $19, $20, $21::jsonb, 'l1_tree')
+       (org, id, title, description, required_scope, subject_column, select_sql, group_by, params, source, source_system, totalable, scope_note, sla_days, freshness_relations, mask_spec, drill_expr, drill_dims, drill_detail, unit, entity, synonyms, basis, ratio)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'l1', $10, $11, $12, $13, $14::jsonb, $15::jsonb, $16, $17::jsonb, $18::jsonb, $19, $20, $21::jsonb, 'l1_tree', $22::jsonb)
      on conflict (org, id) do update set
        title          = excluded.title,
        description    = excluded.description,
@@ -620,6 +642,9 @@ export async function upsertL1Metric(pool: Pool, def: L1MetricDef): Promise<void
        -- 冲突分支也刷：这两列被人误写（直改库）后，下一次物化必须把它们拉回不变式，
        -- 否则「L1 行 basis 恒 l1_tree」只是一句注释。
        basis               = 'l1_tree',
+       -- 比率结构（060）：与 totalable 同进退——声明改了重新物化必须跟上，
+       -- 否则合计路径仍按旧分子/分母重算（--check 也认它）。
+       ratio               = excluded.ratio,
        archived_at         = null,
        updated_at     = now()`,
     [
@@ -638,6 +663,8 @@ export async function upsertL1Metric(pool: Pool, def: L1MetricDef): Promise<void
       // synonyms 写 '[]' 而不是 NULL——库里恒数组，读侧归一之外再少一条「NULL 猜空」的分支。
       def.entity ?? null,
       JSON.stringify(def.synonyms ?? []),
+      // 比率结构（060）：未声明 ⇒ NULL（= 非比率指标）。
+      def.ratio == null ? null : JSON.stringify(def.ratio),
     ],
   )
 }

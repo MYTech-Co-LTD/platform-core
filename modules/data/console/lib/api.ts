@@ -203,6 +203,7 @@ const MESSAGES: Record<string, string> = {
   METRIC_SOURCE_NOT_ADOPTED: '用到的指标所属源系统本租户还没接入',
   CHART_REQUIRES_ADDITIVE: '这个图型会沿维度求和，不能放不可加的指标（比率/去重计数）',
   KPI_NOT_TOTALABLE: 'KPI 大数字本身就是合计值，不能放不可加的指标（比率/去重计数）',
+  CHART_REQUIRES_SERVER_GROUPING: '比率折线/柱状必须先声明服务端分组维度（slice.dimensions），否则会按轴错误求和',
   CONFLICTING_PANEL_SCOPES: '报表里的面板跨越了不同页门，拆到不同报表里再发布',
   NO_SPEC: '这份报表还没有规格内容，先编辑草稿再发布',
   // 发布门（P5 Task 2）：受众比面板指标的可见范围宽。**必须给三种出路**——这条不是

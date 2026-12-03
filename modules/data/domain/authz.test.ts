@@ -752,3 +752,51 @@ describe('authorize —— 数据范围 scopePlan（spec 2026-11-10）', () => {
     expect(a).toEqual(b)
   })
 })
+
+describe('authorize —— 比率指标聚合（060：Σ分子/Σ分母，不是 Σvalue）', () => {
+  // 真实 L1 形状（sync `buildSelectSql`）：select_sql 已把 num/den 拼死，ratio 另存原文。
+  // grain 三列（system_book/bizday/branch_num）对应目标 ALL 指标。
+  const ratioMetric: MetricDef = {
+    id: 'lemeng:goal:monthly_store_sale_all_sale_rate',
+    title: '销售达成率',
+    description: '',
+    requiredScope: 'data:query',
+    subjectColumn: 'org',
+    selectSql: 'select sum(mart_goal.actual_sale) / nullif(sum(mart_goal.target_sale), 0) as value, system_book, bizday, branch_num from mart_goal',
+    groupBy: 'system_book, bizday, branch_num',
+    params: { bizday: { column: 'bizday', type: 'date_range' } },
+    totalable: false,
+    ratio: { numerator: 'sum(mart_goal.actual_sale)', denominator: 'sum(mart_goal.target_sale)' },
+  }
+
+  it('T1 total:true ⇒ 合计 = Σ分子/Σ分母（同一 WHERE/GROUP 面），不再出现 sum(value)', () => {
+    const r = authorizeVisible([ratioMetric], req(), ratioMetric.id, { total: true })
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.plan.total).toBe(true)
+    expect(r.plan.sql).toContain('sum(mart_goal.actual_sale) / nullif(sum(mart_goal.target_sale), 0) as value')
+    expect(r.plan.sql).toMatch(/^SELECT value AS total FROM \( .*\) t$/)
+    expect(r.plan.sql).not.toContain('sum(value)')
+    // 主体钉死仍在（比率路径不引入第二主体来源）
+    expect(r.plan.sql).toContain("WHERE org = 'org_a_lemeng'")
+    // 空分母 ⇒ NULL（与声明侧 nullif 同一口径）
+    expect(r.plan.sql).toContain('nullif(sum(mart_goal.target_sale), 0)')
+  })
+
+  it('T2 切片到 bizday（line 形态）⇒ 逐点 Σ分子/Σ分母，按 bizday 分组', () => {
+    const s = authorize([ratioMetric], req(), ratioMetric.id, {}, [ratioMetric], { dimensions: ['bizday'] })
+    expect(s.ok).toBe(true)
+    if (!s.ok) return
+    expect(s.plan.sql).toContain('sum(mart_goal.actual_sale) / nullif(sum(mart_goal.target_sale), 0) as value, bizday')
+    expect(s.plan.sql).toContain('GROUP BY bizday')
+    expect(s.plan.sql).not.toContain('sum(value)')
+    // 区间过滤落在同一 WHERE（切片 filters 与参数同段）
+    expect(s.plan.sql).not.toContain('LIMIT 0')
+  })
+
+  it('T3 非比率 + 不可加：子集切片仍拒（只放开显式 ratio，不做通用放开）', () => {
+    const nonRatio = { ...ratioMetric, ratio: null }
+    const r = authorize([nonRatio], req(), nonRatio.id, {}, [nonRatio], { dimensions: ['bizday'] })
+    expect(r).toMatchObject({ ok: false, reason: 'bad_param', detail: 'slicing_not_additive' })
+  })
+})
