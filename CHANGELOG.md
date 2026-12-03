@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.421.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.421.0...v0.421.1) - 2026-12-03
+- 【修复】aftersales: 工单处理弹窗售后意见计数器与输入框重叠 ([#3037](https://github.com/MYTech-Co-LTD/platform-core/pull/3037), [74a2b25](https://github.com/MYTech-Co-LTD/platform-core/commit/74a2b25d530110da9cee8a087928448b8092a4a8))
+
+
 ## [0.421.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.420.0...v0.421.0) - 2026-12-02
 - 【新增】aftersales: 工单处理时间筛选精确到分 ([#3035](https://github.com/MYTech-Co-LTD/platform-core/pull/3035), [9bb2c54](https://github.com/MYTech-Co-LTD/platform-core/commit/9bb2c54707e975de6c862132596a322ba380a523))
 
