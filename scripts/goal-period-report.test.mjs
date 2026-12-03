@@ -5,6 +5,7 @@ import {
   metricIdsForScheme,
   periodSpec,
   reportTitle,
+  templateIdForScheme,
   templateValuesForScheme,
 } from './goal-period-report.mjs'
 
@@ -34,6 +35,11 @@ describe('目标期报表指标推导（F1.2）', () => {
     })
     const onlySale = templateValuesForScheme({ ...scheme, actuals: { sale: 'lemeng:retail:sales' } })
     expect(onlySale).not.toHaveProperty('outbound_rate')
+  })
+
+  it('多账套方案选 ALL 模板，单账套沿用原模板', () => {
+    expect(templateIdForScheme({ dimensions: ['branch_num'] })).toBe('goal_achievement')
+    expect(templateIdForScheme({ dimensions: ['system_book', 'branch_num'] })).toBe('goal_achievement_all')
   })
 
   it('期 → ReportSpec.period；标题按期区分', () => {

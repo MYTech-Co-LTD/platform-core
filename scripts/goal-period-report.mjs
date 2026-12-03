@@ -24,6 +24,17 @@ import { publishVersion } from '../modules/data/domain/report-version.ts'
 import { loadAdoptedSources } from './tenant-sources.ts'
 
 export const TEMPLATE_ID = 'goal_achievement'
+export const ALL_TEMPLATE_ID = 'goal_achievement_all'
+
+/**
+ * 多账套方案用 ALL 模板（门店表带 system_book），单账套沿用原模板。
+ * @param {{ dimensions?: string[] }} scheme
+ */
+export function templateIdForScheme(scheme) {
+  return Array.isArray(scheme.dimensions) && scheme.dimensions.includes('system_book')
+    ? ALL_TEMPLATE_ID
+    : TEMPLATE_ID
+}
 export const PUBLISHER = 'goal-period-report'
 
 /**
@@ -93,7 +104,7 @@ async function findReportByTitle(pool, org, title) {
 /**
  * 幂等生成一张期报表。
  * @param {any} pool
- * @param {{org: string, key: string, label: string, actuals: Record<string, string>}} scheme
+ * @param {{org: string, key: string, label: string, dimensions?: string[], actuals: Record<string, string>}} scheme
  * @param {string} period
  * @param {{apply: boolean, sources: ReadonlySet<string>|null}} opts
  * @returns {Promise<{title: string, status: string, id?: string, detail?: string}>}
@@ -103,7 +114,7 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources 
   const existing = await findReportByTitle(pool, scheme.org, title)
   if (existing?.published_version_id != null) return { title, status: 'skipped-exists-published', id: existing.id }
 
-  const template = templateById(TEMPLATE_ID)
+  const template = templateById(templateIdForScheme(scheme))
   if (template === undefined) return { title, status: 'publish-failed:TEMPLATE_NOT_FOUND' }
   const compiled = compileTemplate(template, templateValuesForScheme(scheme))
   if (!compiled.ok) return { title, status: `publish-failed:${compiled.reason}`, detail: JSON.stringify(compiled.keys ?? []) }
@@ -149,7 +160,7 @@ async function main() {
   let rc = 0
   try {
     const schemes = (await pool.query(
-      `select distinct on (org, key) org, key, version, label, actuals
+      `select distinct on (org, key) org, key, version, label, dimensions, actuals
          from goals.goal_scheme
         where status = 'published'
         order by org, key, version desc`,

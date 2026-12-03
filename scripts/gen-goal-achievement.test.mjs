@@ -225,7 +225,7 @@ describe('buildAchievementSql（PG 原生段）', () => {
   })
   it('账套钉死：actuals 与覆盖度三处都按 goal.system_book 过滤，并把 system_book 作为列输出', () => {
     // 每条 actual CTE 一处 + coverage 一处（本夹具 1 个 metric ⇒ 2 处）
-    expect(sql.match(/where f\.system_book = '3120'/g) ?? []).toHaveLength(Object.keys(goal.actuals).length + 1)
+    expect(sql.match(/and f\.system_book = '3120'/g) ?? []).toHaveLength(Object.keys(goal.actuals).length + 1)
     expect(sql).toContain("'3120'::varchar as system_book")
     expect(sql).toContain('g.system_book')
   })

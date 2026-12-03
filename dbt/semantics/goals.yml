@@ -95,3 +95,23 @@ goals:
     actuals:
       sale: lemeng:retail:net_sales
       outbound: lemeng:branch:transfer_money
+
+  - goal: shanhai:monthly_store_sale_all
+    label: 门店月度销售目标（全账套）
+    metric_source: lemeng
+    system_book: ALL
+    org: shanhaiyiguo-org
+    period: month
+    dimensions: [system_book, branch_num]
+    target_source:
+      form_def: goal-monthly-store
+      period_field: period
+      dimension_fields:
+        system_book: system_book
+        branch_num: branch_num
+      value_fields:
+        sale: target_sale
+        outbound: target_outbound
+    actuals:
+      sale: lemeng:retail:net_sales
+      outbound: lemeng:branch:transfer_money

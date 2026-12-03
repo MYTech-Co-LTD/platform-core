@@ -18,3 +18,4 @@ from read_parquet(
   's3://{{ var("zos_bucket") }}/{{ var("forms_submission_prefix") }}/bizday=*/batch_id=*/all.parquet'
 ) r
 where r['form_def_id'] = 'goal-monthly-store'
+  and json_extract_string(r['payload'], '$.system_book') is null

@@ -45,7 +45,8 @@ actual_sale as (
         f.branch_num::text as branch_num,
         sum(f.net_amount)::numeric(20,4) as actual_sale
     from {{ ref('fct_retail_sale') }} f
-    where f.system_book = '3120'
+    where 1 = 1
+      and f.system_book = '3120'
       and f.bizday >= (select min(first_day) from goal)
       and f.bizday <= (select max(last_day) from goal)
     group by 1, 2
@@ -56,7 +57,8 @@ actual_outbound as (
         f.branch_num::text as branch_num,
         sum(f.transfer_money)::numeric(20,4) as actual_outbound
     from {{ ref('fct_branch_indicator') }} f
-    where f.system_book = '3120'
+    where 1 = 1
+      and f.system_book = '3120'
       and f.bizday >= (select min(first_day) from goal)
       and f.bizday <= (select max(last_day) from goal)
     group by 1, 2
@@ -68,7 +70,8 @@ coverage as (
         f.branch_num::text as branch_num,
         count(distinct f.bizday) as covered_days
     from {{ ref('fct_retail_sale') }} f
-    where f.system_book = '3120'
+    where 1 = 1
+      and f.system_book = '3120'
       and f.bizday >= (select min(first_day) from goal)
       and f.bizday <= (select max(last_day) from goal)
     group by 1, 2

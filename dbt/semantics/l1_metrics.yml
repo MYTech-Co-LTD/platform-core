@@ -1775,3 +1775,68 @@ metrics:
     tier: experimental
     source: lemeng
     freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_sale_all_sale_rate'
+    label: 门店月度销售达成率（全账套）
+    unit: '%'
+    definition: >-
+      月度 × 门店（账套 × 门店复合键）的销售目标达成率 = 实际净销售额 / 销售目标（不可加；
+      上滚 = Σactual / Σtarget）。实际值 = L1 `lemeng:retail:net_sales`；目标值 =
+      dataPlane 表单 goal-monthly-store v2 的 target_sale（同一 period × system_book × 门店
+      多次提交取 submitted_at 最新）。target = 0 或缺失 ⇒ 达成率 NULL。
+      关系 mart_goal_achievement__monthly_store_sale_all 由 goals.yml 生成。
+    ratio:
+      numerator: 'sum(mart_goal_achievement__monthly_store_sale_all.actual_sale)'
+      denominator: 'sum(mart_goal_achievement__monthly_store_sale_all.target_sale)'
+    grain: [system_book, bizday, period, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_sale_all_sale_pace'
+    label: 门店月度销售目标时间进度（全账套）
+    unit: '%'
+    definition: >-
+      月度周期的时间进度 = 已过日历日 / 当月总天数（北京时钟日界；未来月份 0，月末 1）。
+      与达成率同粒度（账套 × 月度 × 门店）并用。关系由 goals.yml 生成。
+    ratio:
+      numerator: 'sum(mart_goal_achievement__monthly_store_sale_all.days_elapsed)'
+      denominator: 'sum(mart_goal_achievement__monthly_store_sale_all.total_days)'
+    grain: [system_book, bizday, period, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_sale_all_outbound_rate'
+    label: 门店月度配送达成率（全账套）
+    unit: '%'
+    definition: >-
+      月度 × 门店（账套 × 门店复合键）的配送目标达成率 = 实际门店配送金额 / 配送目标
+      （不可加；上滚 = Σactual / Σtarget）。实际值 = L1 `lemeng:branch:transfer_money`
+      （64188 的配送量来自 3120 批发按收货方映射，已含在该指标内）；目标值 = 表单
+      goal-monthly-store v2 的 target_outbound。target = 0 或缺失 ⇒ 达成率 NULL。
+    ratio:
+      numerator: 'sum(mart_goal_achievement__monthly_store_sale_all.actual_outbound)'
+      denominator: 'sum(mart_goal_achievement__monthly_store_sale_all.target_outbound)'
+    grain: [system_book, bizday, period, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_sale_all_outbound_pace'
+    label: 门店月度配送目标时间进度（全账套）
+    unit: '%'
+    definition: >-
+      月度周期的时间进度（与销售侧同一条时间进度；按 metric 各声明一条）。口径 =
+      已过日历日 / 当月总天数（北京时钟日界）。关系由 goals.yml 生成。
+    ratio:
+      numerator: 'sum(mart_goal_achievement__monthly_store_sale_all.days_elapsed)'
+      denominator: 'sum(mart_goal_achievement__monthly_store_sale_all.total_days)'
+    grain: [system_book, bizday, period, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2

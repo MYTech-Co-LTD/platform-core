@@ -51,8 +51,10 @@ export const MART_STEM = 'mart_goal_achievement__'
 export const GOAL_NAME_RE = /^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$/
 /** v1 只支持月周期（见 goals.yml 字段约定）。 */
 export const V1_PERIOD = 'month'
-/** v1 只支持门店维度（D5：目标必须落店粒度才能分母收缩）。 */
+/** 单账套目标：只支持门店维度（D5：目标必须落店粒度才能分母收缩）。 */
 export const V1_DIMENSIONS = ['branch_num']
+/** 多账套目标：system_book 进 grain（两账套门店号有重叠，必须复合区分）。 */
+export const ALL_DIMENSIONS = ['system_book', 'branch_num']
 
 /**
  * actuals 引用形态：v1 只收 `sum(<关系>.<列>)`（可加单关系；率类/复合留第二刀）。
@@ -86,8 +88,8 @@ export function normalizeGoal(raw) {
   if (period !== V1_PERIOD) throw new Error(`goals.yml: ${name} 的 period 只支持 '${V1_PERIOD}'（v1），收到 ${JSON.stringify(period)}`)
 
   const systemBook = String(g['system_book'] ?? '').trim()
-  if (!/^[0-9][0-9a-z_]*$/.test(systemBook)) {
-    throw new Error(`goals.yml: ${name} 缺/错 system_book（目标归属账套，如 '3120'；两本账套门店号有重叠，必须钉住）`)
+  if (systemBook !== 'ALL' && !/^[0-9][0-9a-z_]*$/.test(systemBook)) {
+    throw new Error(`goals.yml: ${name} 缺/错 system_book（目标归属账套，如 '3120'；多账套用 'ALL'）`)
   }
   const metricSource = String(g['metric_source'] ?? 'lemeng').trim()
   if (!/^[a-z][a-z0-9_]*$/.test(metricSource)) {
@@ -95,8 +97,16 @@ export function normalizeGoal(raw) {
   }
 
   const dimensions = Array.isArray(g['dimensions']) ? g['dimensions'].map((d) => String(d)) : []
-  if (dimensions.length !== V1_DIMENSIONS.length || dimensions.some((d, i) => d !== V1_DIMENSIONS[i])) {
-    throw new Error(`goals.yml: ${name} 的 dimensions 只支持 ${JSON.stringify(V1_DIMENSIONS)}（v1），收到 ${JSON.stringify(dimensions)}`)
+  const dimsKey = dimensions.join(',')
+  const allowedDims = [V1_DIMENSIONS.join(','), ALL_DIMENSIONS.join(',')]
+  if (!allowedDims.includes(dimsKey)) {
+    throw new Error(`goals.yml: ${name} 的 dimensions 只支持 ${JSON.stringify(V1_DIMENSIONS)} 或 ${JSON.stringify(ALL_DIMENSIONS)}，收到 ${JSON.stringify(dimensions)}`)
+  }
+  if (systemBook === 'ALL' && dimsKey !== ALL_DIMENSIONS.join(',')) {
+    throw new Error(`goals.yml: ${name} 的 system_book='ALL' 时 dimensions 必须是 ${JSON.stringify(ALL_DIMENSIONS)}`)
+  }
+  if (systemBook !== 'ALL' && dimensions.includes('system_book')) {
+    throw new Error(`goals.yml: ${name} 单账套目标不要把 system_book 放进 dimensions（用标量 system_book）`)
   }
 
   const scope = g['scope']
@@ -312,6 +322,11 @@ export function buildStageOneSql(goal, contract) {
     '  \'s3://{{ var("zos_bucket") }}/{{ var("forms_submission_prefix") }}/bizday=*/batch_id=*/all.parquet\'',
     ') r',
     `where r['form_def_id'] = '${goal.formDef}'`,
+    // v1 提交没有 system_book；v2 才有。单账套目标只取 v1（避免 v2 重提后翻倍），
+    // 多账套目标只取 v2（system_book 非空）。同一表单版本升级期间两条 goal 各自有明确取数面。
+    goal.dimensions.includes('system_book')
+      ? "  and json_extract_string(r['payload'], '$.system_book') is not null"
+      : "  and json_extract_string(r['payload'], '$.system_book') is null",
     '',
   ].join('\n')
 }
@@ -343,6 +358,7 @@ export function buildAchievementSql(goal, l1) {
   const mart = martRelation(goal)
   const stageOne = stageOneRelation(goal)
   const dims = goal.dimensions
+  const hasBook = dims.includes('system_book')
 
   // actuals CTE：逐指标一条（同关系可重复声明为多条——dbt 的 ref 去重不影响查询计划）
   const actualCtes = actuals.map((a) => [
@@ -352,7 +368,8 @@ export function buildAchievementSql(goal, l1) {
     ...dims.map((d) => `        f.${d}::text as ${d},`),
     `        sum(f.${a.column})::numeric(20,4) as actual_${a.metric}`,
     `    from {{ ref('${a.relation}') }} f`,
-    `    where f.system_book = '${goal.systemBook}'`,
+    '    where 1 = 1',
+    ...(goal.systemBook === 'ALL' ? [] : [`      and f.system_book = '${goal.systemBook}'`]),
     '      and f.bizday >= (select min(first_day) from goal)',
     '      and f.bizday <= (select max(last_day) from goal)',
     '    group by 1' + dims.map((_, i) => `, ${i + 2}`).join(''),
@@ -388,7 +405,9 @@ export function buildAchievementSql(goal, l1) {
     '--   · data_status = 当月 bizday 覆盖：complete（覆盖全部已过日）/ partial（>0）/ missing（0）。',
     '-- 数值列一律显式 `::numeric(p,s)`：PG 的无精度 numeric 在 pg_duckdb 里是 UnsupportedPostgresType，',
     '--   DuckDB 路由的语句连 sum() 都绑不上（#2750 真机 Binder Error）——数据面工件要能被 DuckDB 直接消费。',
-    `-- 账套：actuals 只读 system_book='${goal.systemBook}'（目标定义钉死；两本账套门店号有重叠，见 goals.yml）。`,
+    goal.systemBook === 'ALL'
+      ? '-- 账套：多账套（system_book 进 grain；两本账套门店号有重叠，见 goals.yml）。'
+      : `-- 账套：actuals 只读 system_book='${goal.systemBook}'（目标定义钉死；两本账套门店号有重叠，见 goals.yml）。`,
     'with goal_latest as (',
     '    select distinct on (period' + dims.map((d) => `, ${d}`).join('') + ')',
     '        period,',
@@ -405,7 +424,7 @@ export function buildAchievementSql(goal, l1) {
     'goal as (',
     '    select',
     "        (g.period || '-01')::date as bizday,",
-    `        '${goal.systemBook}'::varchar as system_book,`,
+    ...(hasBook ? [] : [`        '${goal.systemBook}'::varchar as system_book,`]),
     '        g.period,',
     ...dims.map((d) => `        g.${d},`),
     ...actuals.map((a) => `        g.target_${a.metric},`),
@@ -422,7 +441,8 @@ export function buildAchievementSql(goal, l1) {
     ...dims.map((d) => `        f.${d}::text as ${d},`),
     '        count(distinct f.bizday) as covered_days',
     "    from {{ ref('fct_retail_sale') }} f",
-    `    where f.system_book = '${goal.systemBook}'`,
+    '    where 1 = 1',
+    ...(goal.systemBook === 'ALL' ? [] : [`      and f.system_book = '${goal.systemBook}'`]),
     '      and f.bizday >= (select min(first_day) from goal)',
     '      and f.bizday <= (select max(last_day) from goal)',
     `    group by ${groupBy}`,
@@ -430,7 +450,7 @@ export function buildAchievementSql(goal, l1) {
     'spine as (',
     '    select',
     '        g.bizday,',
-    '        g.system_book,',
+    ...(hasBook ? [] : ['        g.system_book,']),
     '        g.period,',
     ...dims.map((d) => `        g.${d},`),
     ...actuals.map((a) => `        g.target_${a.metric},`),
@@ -442,7 +462,7 @@ export function buildAchievementSql(goal, l1) {
     'select',
     '    {{ subject_org() }} as org,',
     '    g.bizday,',
-    '    g.system_book,',
+    ...(hasBook ? [] : ['    g.system_book,']),
     '    g.period,',
     ...dims.map((d) => `    g.${d},`),
     '    g.collected_bizday,',
