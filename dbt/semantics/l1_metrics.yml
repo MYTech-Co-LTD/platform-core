@@ -1713,7 +1713,7 @@ metrics:
     unit: '%'
     definition: >-
       月度 × 门店的销售目标达成率 = 实际销售额 / 销售目标（不可加；上滚 = Σactual / Σtarget）。
-      实际值 = L1 `lemeng:retail:sales`（sum(fct_retail_sale.sale_amount)，不冲退货口径）；
+      实际值 = L1 `lemeng:retail:net_sales`（sum(fct_retail_sale.net_amount)，与 data-analysis 的 report_daily_sales.total_sale 同口径：净额，冲退货）；
       目标值 = dataPlane 表单 goal-monthly-store 的 target_sale 字段（同 (period, 门店) 多次提交取
       submitted_at 最新）。target = 0 或缺失 ⇒ 达成率 NULL（新店无目标，D5；不当作 0 或 100%）。
       关系 mart_goal_achievement__monthly_store_sale 由 goals.yml 生成（件② #2708）。

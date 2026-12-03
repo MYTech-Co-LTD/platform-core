@@ -60,7 +60,7 @@
 #
 # ## 第一刀的 actuals 为什么是这两条（grep l1_metrics.yml 实测，不是想象的 `lemeng:store:*`）
 #
-#   · `sale_amount`   → `lemeng:retail:sales`（`sum(fct_retail_sale.sale_amount)`，grain 含
+#   · `sale_amount`   → `lemeng:retail:net_sales`（`sum(fct_retail_sale.net_amount)`，grain 含
 #     branch_num ✅ 店级可加）。
 #   · `outbound_amount` → `lemeng:branch:transfer_money`（`sum(fct_branch_indicator.transfer_money)`，
 #     「门店配送金额」= 出库金额的门店级可加腿，grain 含 branch_num ✅）。
@@ -93,5 +93,5 @@ goals:
         sale: target_sale
         outbound: target_outbound
     actuals:
-      sale: lemeng:retail:sales
+      sale: lemeng:retail:net_sales
       outbound: lemeng:branch:transfer_money
