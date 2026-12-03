@@ -17,6 +17,15 @@ describePg('迁移（需要 DATABASE_URL）', () => {
     expect(await applyMigrations(pool)).toEqual([])
   })
 
+  it('goal_period.report_id 列存在（003）', async () => {
+    await applyMigrations(pool)
+    const r = await pool.query<{ column_name: string }>(
+      `select column_name from information_schema.columns
+        where table_schema = 'goals' and table_name = 'goal_period' and column_name = 'report_id'`,
+    )
+    expect(r.rows.map((x) => x.column_name)).toEqual(['report_id'])
+  })
+
   it('schema / 两表 / 稳定视图建成', async () => {
     await applyMigrations(pool)
     const t = await pool.query<{ table_name: string }>(

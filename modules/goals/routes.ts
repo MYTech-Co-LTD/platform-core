@@ -39,6 +39,7 @@ interface PeriodDbRow {
   scheme_key: string
   period: string
   round_id: string | null
+  report_id: string | null
   state: 'open' | 'closed'
   closed_at: Date | null
   created_at: Date
@@ -68,6 +69,7 @@ const periodJson = (row: PeriodDbRow) => ({
   schemeKey: row.scheme_key,
   period: row.period,
   roundId: row.round_id,
+  reportId: row.report_id,
   state: row.state,
   closedAt: row.closed_at?.toISOString() ?? null,
   createdAt: row.created_at.toISOString(),
@@ -206,7 +208,7 @@ export function createGoalsRouter({ pool, goalRefs }: GoalsRouterDeps) {
     const org = c.get('identity').orgId
     const scheme = c.req.query('scheme') ?? ''
     const { rows } = await pool.query<PeriodDbRow>(
-      `select org, scheme_key, period, round_id, state, closed_at, created_at
+      `select org, scheme_key, period, round_id, report_id, state, closed_at, created_at
          from goals.goal_period
         where org = $1 and ($2 = '' or scheme_key = $2)
         order by period desc, scheme_key`,
@@ -237,7 +239,7 @@ export function createGoalsRouter({ pool, goalRefs }: GoalsRouterDeps) {
       const { rows } = await pool.query<PeriodDbRow>(
         `insert into goals.goal_period (org, scheme_key, period, round_id)
          values ($1, $2, $3, $4)
-         returning org, scheme_key, period, round_id, state, closed_at, created_at`,
+         returning org, scheme_key, period, round_id, report_id, state, closed_at, created_at`,
         [org, schemeKey, period, roundId],
       )
       return c.json({ period: periodJson(rows[0]!) }, 201)
@@ -253,7 +255,7 @@ export function createGoalsRouter({ pool, goalRefs }: GoalsRouterDeps) {
       `update goals.goal_period
           set state = 'closed', closed_at = coalesce(closed_at, now())
         where org = $1 and scheme_key = $2 and period = $3
-        returning org, scheme_key, period, round_id, state, closed_at, created_at`,
+        returning org, scheme_key, period, round_id, report_id, state, closed_at, created_at`,
       [org, c.req.param('schemeKey'), c.req.param('period')],
     )
     if (rows[0] === undefined) return fail(c, 404, 'PERIOD_NOT_FOUND')
