@@ -11,6 +11,12 @@
 
 ## [Unreleased]
 
+## [0.423.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.422.1...v0.423.0) - 2026-12-03
+- 【修复】goals: 目标报表比率面板改用 table，避免 KPI/line 不可加拒发（#3051） ([#3052](https://github.com/MYTech-Co-LTD/platform-core/pull/3052), [656a0fc](https://github.com/MYTech-Co-LTD/platform-core/commit/656a0fcefa1ec30ab17043ca6712ad9721921b34))
+- 【新增】aftersales: 工单导出新增发货数量与单价 ([#3050](https://github.com/MYTech-Co-LTD/platform-core/pull/3050), [876bba9](https://github.com/MYTech-Co-LTD/platform-core/commit/876bba9845a7af3da5b49288c789cdc5bff0bae9))
+- 【新增】goals: F0 modules/goals 脚手架与方案/期对象 ([#3044](https://github.com/MYTech-Co-LTD/platform-core/pull/3044), [0a5d8bc](https://github.com/MYTech-Co-LTD/platform-core/commit/0a5d8bc2de874c4ec3f8035b5322ae165021a3ae))
+
+
 ## [0.422.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.422.0...v0.422.1) - 2026-12-03
 - 【修复】aftersales: 停售商品可提交售后；400 增加日志与可读提示 ([#3046](https://github.com/MYTech-Co-LTD/platform-core/pull/3046), [49dc07d](https://github.com/MYTech-Co-LTD/platform-core/commit/49dc07db268f56cf3f00a3499f6357ca354a0b93))
 
