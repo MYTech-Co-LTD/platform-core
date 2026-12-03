@@ -37,6 +37,10 @@ interface ExportRow {
   product_name: string
   related_order: string
   damage_quantity: string
+  /** 建单冻结的结算行数量（2026-12-03 导出新增） */
+  basic_quantity: string
+  /** 结算价冻结值（缺失回落档案价），整数分（2026-12-03 导出新增） */
+  unit_price_minor: string
   amount_minor: string | null
   amount_type: string | null
   refund_ratio: string | null
@@ -92,7 +96,9 @@ function rangeWhere(org: string, r: Extract<RangeParse, { ok: true }>): { sql: s
 
 const TICKET_COLUMNS_SQL = `
   select id, code, status, store_name, product_name, related_order,
-         damage_quantity, amount_minor, amount_type, refund_ratio, operator, opinion,
+         damage_quantity, basic_quantity,
+         coalesce(settlement_price_minor, basic_unit_price_minor)::bigint as unit_price_minor,
+         amount_minor, amount_type, refund_ratio, operator, opinion,
          watermark_at::text as watermark_at, created_at, processed_at, arrival_at,
          store_affiliation, brand_code, brand_name,
          store_level_code, store_level_name,
@@ -127,6 +133,8 @@ function rowToXlsx(r: ExportRow): XlsxRow {
     relatedOrder: r.related_order,
     arrivalAt: cstDateTime(r.arrival_at),
     damageQuantity: Number(r.damage_quantity),
+    shippedQuantity: Number(r.basic_quantity),
+    unitPrice: toYuan(r.unit_price_minor),
     damageAmount: toYuan(r.damage_amount_minor),
     refundAmount: toYuan(r.amount_minor),
     amountType: r.amount_type ? (AMOUNT_TYPE_LABEL[r.amount_type] ?? r.amount_type) : '',

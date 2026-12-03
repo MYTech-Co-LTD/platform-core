@@ -20,6 +20,9 @@ export const EXPORT_FIELDS: readonly ExportField[] = [
   { key: 'relatedOrder', header: '关联订单', width: 18 },
   { key: 'arrivalAt', header: '到货时间', width: 18 },
   { key: 'damageQuantity', header: '报损数量', width: 10, numFmt: '#,##0.00' },
+  // 2026-12-03：发货数量（建单冻结的结算行数量）与单价（结算价冻结值，缺失回落档案价）。
+  { key: 'shippedQuantity', header: '发货数量', width: 10, numFmt: '#,##0.00' },
+  { key: 'unitPrice', header: '单价', width: 12, numFmt: '#,##0.00' },
   { key: 'damageAmount', header: '报损金额', width: 12, numFmt: '#,##0.00' },
   { key: 'refundAmount', header: '赔付金额', width: 12, numFmt: '#,##0.00' },
   { key: 'amountType', header: '售后类型', width: 10 },

@@ -561,6 +561,23 @@ describePg('工单页对齐无极（#2884）', () => {
     expect((await appManage.request('/tickets/export?range=nope')).status).toBe(400)
   })
 
+  it('导出新增发货数量与单价两列', async () => {
+    await createTicket({ code: 'AS-90000399', basic_quantity: '8.000000', settlement_price_minor: 320 })
+    const res = await appManage.request('/tickets/export?range=selected&ids=&columns=code,shippedQuantity,unitPrice')
+    // ids 空 ⇒ 400；用筛选范围导出（code 唯一）再断言列值与表头。
+    expect(res.status).toBe(400)
+    const ok = await appManage.request('/tickets/export?range=filtered&code=AS-90000399&columns=code,shippedQuantity,unitPrice')
+    expect(ok.status).toBe(200)
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(Buffer.from(await ok.arrayBuffer()))
+    const ws = wb.getWorksheet('售后工单')!
+    expect([1, 2, 3].map((c) => ws.getRow(1).getCell(c).value)).toEqual(['工单编号', '发货数量', '单价'])
+    const row = ws.getRow(2)
+    expect(row.getCell(1).value).toBe('AS-90000399')
+    expect(row.getCell(2).value).toBe(8)
+    expect(row.getCell(3).value).toBe(3.2)
+  })
+
   it('GET /tickets/export-manifest：只列有附件的工单，URL 是预签名', async () => {
     const withAtt = await createTicket({ code: 'AS-90000201' })
     const without = await createTicket({ code: 'AS-90000202' })
