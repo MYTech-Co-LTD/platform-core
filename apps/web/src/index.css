@@ -20,6 +20,12 @@ body {
   border-radius: 999px !important;
 }
 .ant-tag { border-radius: 999px; }
+/* 多行输入不进胶囊：999 的圆角会把右下角的「0/500」计数器与缩放手柄顶到框外（2026-12-03 实测）。
+   单行输入/选择器保持胶囊；TextArea 用卡片圆角 12。 */
+textarea.ant-input,
+.ant-input-textarea textarea {
+  border-radius: 12px !important;
+}
 /* 搜索框里的圆角要跟着外层走，否则内层直角露出来 */
 .ant-input-group .ant-input:first-child { border-start-start-radius: 999px !important; border-end-start-radius: 999px !important; }
 .ant-input-group .ant-input:last-child { border-start-end-radius: 999px !important; border-end-end-radius: 999px !important; }

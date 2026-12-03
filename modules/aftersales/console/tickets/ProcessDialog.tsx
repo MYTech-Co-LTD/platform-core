@@ -296,13 +296,19 @@ export function ProcessDialog(props: {
           </Space>
 
           <div>
-            <Typography.Text>售后意见</Typography.Text>
+            {/* 2026-12-03：计数从 TextArea 内部挪到标签行。antd 的 showCount 绝对定位在
+                右下角，会压在边框与缩放手柄上（实测）；标签右对齐更干净。 */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <Typography.Text>售后意见</Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                {opinion.length} / 500
+              </Typography.Text>
+            </div>
             <Input.TextArea
               aria-label="售后意见"
               value={opinion}
               onChange={(e) => setOpinion(e.target.value)}
               maxLength={500}
-              showCount
               rows={3}
               placeholder="必填，最多 500 字"
             />
