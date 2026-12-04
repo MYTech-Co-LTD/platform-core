@@ -210,7 +210,7 @@ async function runTool(
 ): Promise<{ status: 'ok'; columns: string[]; rows: unknown[][] }
         | { status: 'denied'; metricId: string; reason: string; detail?: string }
         | { status: 'error'; reason: string; detail: string }
-        | { status: 'metrics'; metrics: { id: string; title: string; description: string; params: MetricParamFace }[] }
+        | { status: 'metrics'; metrics: { id: string; title: string; description: string; params: MetricParamFace; certified?: 'certified' | 'draft'; synonyms?: string[] }[] }
         | { status: 'toolbox'; payload: Record<string, unknown> }> {
   // registry 子集（Wave 2）：走 callTool 单点——未知/未认证/mutating 闸/审计（含拒绝）全继承。
   // payload 的 status 字段保持 impl 原形（ok/denied/not_found/unknown），模型按文案自解释。
@@ -226,6 +226,10 @@ async function runTool(
       status: 'metrics',
       metrics: catalog.map((m) => ({
         id: m.id, title: m.title, description: m.description, params: paramFaceOf(m.params),
+        // #3086：透出可信度与同义词——否则模型只能看到 title，草稿可以靠通用同义词
+        // 抢走认证口径（「门店订单数」曾因此路由到无 state/type 过滤的 L2 草稿）。
+        ...(m.certified !== undefined ? { certified: m.certified } : {}),
+        ...(Array.isArray(m.synonyms) && m.synonyms.length > 0 ? { synonyms: m.synonyms } : {}),
       })),
     }
   }
