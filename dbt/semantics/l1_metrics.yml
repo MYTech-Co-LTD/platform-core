@@ -422,6 +422,10 @@ metrics:
   - name: 'lemeng:retail:order_count'
     entity: branch
     label: 订单数
+    # 问数入口的同义说法（2026-12-04，#3074 后续）：此前通用词「门店订单数/订单量」被一条
+    # L2 草稿（门店日活表的 `count(distinct order_no)`，无 state/type 过滤、含作废/退货单）
+    # 占着，导致同一问题可能路由到 323,427 而不是认证口径的 315,449。草稿已归档，同义词归位。
+    synonyms: [门店订单数, 订单量]
     unit: 单
     definition: >-
       有效零售订单数：state=FINISHED 且 order_transaction_type=SALE_ORDER 的去重订单笔数
