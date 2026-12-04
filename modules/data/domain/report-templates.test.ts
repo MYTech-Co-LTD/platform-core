@@ -121,6 +121,6 @@ describe('目标看板 P1 模板', () => {
     expect(kpi.chart).toBe('kpi')
     expect(kpi.metricId).toBe('lemeng:goal:monthly_store_breakdown_total_sale_rate')
     const table = out.spec.panels.find((p) => p.chart === 'table' && 'measures' in p && p.measures !== undefined) as { measures: Array<{ metricId: string }> }
-    expect(table.measures[0]!.metricId).toBe('lemeng:goal:monthly_store_breakdown_store_sale_target')
+    expect(table.measures[0]!.metricId).toBe('lemeng:goal_target:monthly_store_breakdown_store_sale')
   })
 })

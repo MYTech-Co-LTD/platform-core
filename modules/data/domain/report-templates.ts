@@ -93,6 +93,8 @@ function goalAchievementSlots(byStoreDims: string[]): TemplateSlot[] {
 const GOAL_DASH = {
   total: (m: string) => `lemeng:goal:monthly_store_breakdown_total_${m}`,
   store: (m: string) => `lemeng:goal:monthly_store_breakdown_store_${m}`,
+  // 目标值是独立命名空间 `goal_target`（不是 goal 的 <metric>_target）
+  storeTarget: (m: string) => `lemeng:goal_target:monthly_store_breakdown_store_${m}`,
 }
 
 /**
@@ -147,17 +149,17 @@ export const GOAL_DASHBOARD_VALUES: Readonly<Record<string, string>> = {
   outbound_profit_rate: GOAL_DASH.total('outbound_profit_rate'),
   delivery_sale_ratio: GOAL_DASH.total('delivery_sale_ratio'),
   outbound_margin: GOAL_DASH.total('outbound_margin'),
-  brand_sale_target: GOAL_DASH.store('sale_target'),
+  brand_sale_target: GOAL_DASH.storeTarget('sale'),
   brand_sale_actual: GOAL_DASH.store('sale_actual'),
   brand_sale_rate: GOAL_DASH.store('sale_rate'),
   brand_delivery_actual: GOAL_DASH.store('delivery_actual'),
   brand_delivery_sale_ratio: GOAL_DASH.store('delivery_sale_ratio'),
   brand_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
   brand_outbound_margin: GOAL_DASH.store('outbound_margin'),
-  z_sale_target: GOAL_DASH.store('sale_target'),
+  z_sale_target: GOAL_DASH.storeTarget('sale'),
   z_sale_actual: GOAL_DASH.store('sale_actual'),
   z_sale_rate: GOAL_DASH.store('sale_rate'),
-  z_delivery_target: GOAL_DASH.store('delivery_target'),
+  z_delivery_target: GOAL_DASH.storeTarget('delivery'),
   z_delivery_actual: GOAL_DASH.store('delivery_actual'),
   z_delivery_rate: GOAL_DASH.store('delivery_rate'),
   z_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
