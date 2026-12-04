@@ -97,25 +97,26 @@ outbound_store as (
 
 actual_store as (
     select
-        t.period,
-        t.system_book,
-        t.region_l1,
-        t.region_name,
-        t.branch_num,
+        coalesce(s.period, d.period, o.period) as period,
+        coalesce(s.system_book, d.system_book, o.system_book) as system_book,
+        coalesce(s.region_l1, d.region_l1, o.region_l1, '__ALL__') as region_l1,
+        coalesce(s.region_name, d.region_name, o.region_name, '__ALL__') as region_name,
+        coalesce(s.branch_num, d.branch_num, o.branch_num) as branch_num,
         s.sale_actual,
         d.delivery_actual,
         o.outbound_amt_actual,
         o.outbound_profit_actual
-    from target_store t
-    left join sale_store s
-      on s.period = t.period and s.system_book = t.system_book
-     and s.region_l1 = t.region_l1 and s.region_name = t.region_name and s.branch_num = t.branch_num
-    left join delivery_store d
-      on d.period = t.period and d.system_book = t.system_book
-     and d.region_l1 = t.region_l1 and d.region_name = t.region_name and d.branch_num = t.branch_num
-    left join outbound_store o
-      on o.period = t.period and o.system_book = t.system_book
-     and o.region_l1 = t.region_l1 and o.region_name = t.region_name and o.branch_num = t.branch_num
+    from sale_store s
+    full outer join delivery_store d
+      on d.period = s.period and d.system_book = s.system_book
+     and d.region_l1 = s.region_l1 and d.region_name = s.region_name
+     and d.branch_num = s.branch_num
+    full outer join outbound_store o
+      on o.period = coalesce(s.period, d.period)
+     and o.system_book = coalesce(s.system_book, d.system_book)
+     and o.region_l1 = coalesce(s.region_l1, d.region_l1)
+     and o.region_name = coalesce(s.region_name, d.region_name)
+     and o.branch_num = coalesce(s.branch_num, d.branch_num)
 ),
 
 actual_levels as (
