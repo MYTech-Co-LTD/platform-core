@@ -21,6 +21,8 @@ export type WorkerStats = {
   sent: number
   failed: number
   dead: number
+  /** 通道级跳过（无地址 / 无内容 / 渲染失败）——终态但不是失败，不计健康红。 */
+  skipped: number
 }
 
 export type WorkerDeps = {
@@ -89,6 +91,8 @@ export async function runOnce(deps: WorkerDeps): Promise<WorkerStats> {
   const now = deps.now()
   const events = await deps.claimEvents(50)
   let deliveries = 0
+  /** 本轮的通道级跳过数（无地址 / 无内容）——事件级 `undeliverable` 判据也用它。 */
+  let skippedCount = 0
   // N5：同一批事件里同 org 只查一次规则（此前是每条事件一次 listRules，租户内突发即 N+1）。
   // 缓存只活一轮；跨轮次规则变更在下一轮生效，与「规则即时生效」的服务端语义不冲突。
   const ruleCache = new Map<string, NotificationRule[]>()
@@ -119,6 +123,8 @@ export async function runOnce(deps: WorkerDeps): Promise<WorkerStats> {
     // D2：逐规则记录阻塞原因，最后聚合成一个事件状态（不再逐条静默 continue）
     const perRule: Array<Blocked | null> = []
     let produced = false
+    /** 本事件的 skipped 投递数：用于事件级 `undeliverable`（全跳过 = 一条都没发出去）。 */
+    let eventSkipped = 0
 
     for (const rule of rules) {
       // 可送达性解析（**唯一实现**）：模板/收件人/通道一次算清。
@@ -175,25 +181,48 @@ export async function runOnce(deps: WorkerDeps): Promise<WorkerStats> {
         }))
       if (channelRows.length === 0) continue
 
-      // 模板内容按 provider 组织（wecom_chat / in_app / webhook），规则引用的是通道实例 id
+      // 模板内容按 provider 组织（wecom_chat / in_app / webhook），规则引用的是通道实例 id。
+      //
+      // ⚠️ **通道级隔离**（2026-12-04）：按 provider 逐个渲染。旧实现一次渲染全部通道，
+      // 任一通道缺内容就整条投递判死——`employee_approval.decided` 因此连 in_app 都没发出去。
+      // 现在某通道缺内容/渲染失败只把该通道记 `skipped`，其余通道照发。
       const providers = [...new Set(channelRows.map((c) => c.row.provider))]
-      const rendered = renderContents(deliv.tpl!.contents as Contents, ev.payload, providers)
-      if (!rendered.ok) {
-        for (const c of channelRows) {
-          await deps.insertDelivery({
-            org: ev.org, eventId: ev.eventId, eventKey: ev.eventKey, ruleId: rule.id,
-            recipient: '<render>', channel: c.id, address: '', templateKey: rule.templateKey,
-            revision: deliv.tpl!.revision, rendered: {}, status: 'dead',
-            lastError: rendered.issues.join('; '),
-            ownerNamespace: rule.ownerNamespace ?? null,
-          })
+      const contents = deliv.tpl!.contents as Contents
+      const renderedByProvider = new Map<string, Record<string, string>>()
+      const skipByProvider = new Map<string, string>()
+      for (const provider of providers) {
+        const r = renderContents(contents, ev.payload, [provider])
+        if (r.ok) {
+          renderedByProvider.set(provider, r.rendered[provider]!)
+        } else {
+          const issues = r.issues.join('; ')
+          skipByProvider.set(
+            provider,
+            issues.includes(`missing_channel:${provider}`)
+              ? `no_content:${provider}`
+              : `render_error:${issues}`,
+          )
         }
-        continue
+      }
+      // 渲染级跳过是**通道级**的：每个通道一行 `<render>`（与旧形态一致），status=skipped。
+      for (const c of channelRows) {
+        const reason = skipByProvider.get(c.row.provider)
+        if (reason === undefined) continue
+        await deps.insertDelivery({
+          org: ev.org, eventId: ev.eventId, eventKey: ev.eventKey, ruleId: rule.id,
+          recipient: '<render>', channel: c.id, address: '', templateKey: rule.templateKey,
+          revision: deliv.tpl!.revision, rendered: {}, status: 'skipped',
+          lastError: reason,
+          ownerNamespace: rule.ownerNamespace ?? null,
+        })
+        eventSkipped++
+        skippedCount++
       }
 
       for (const recipient of recipients) {
         for (const { id: channelId, row: ch } of channelRows) {
-          const out = rendered.rendered[ch.provider]
+          // 该通道渲染级已跳过（上面已记一行 `<render>` skipped）⇒ 不再逐收件人重复记。
+          const out = renderedByProvider.get(ch.provider)
           if (!out) continue
 
           const base = {
@@ -214,10 +243,14 @@ export async function runOnce(deps: WorkerDeps): Promise<WorkerStats> {
             org: ev.org, casdoorName: recipient,
           })
           if (!address && providerRequiresAddress(ch.provider)) {
+            // 收件人没有该通道地址（如未绑公众号 openid）是**正常形态**，不是投递失败：
+            // 记 skipped（可见、不重试、不计健康红），其它通道照发（通道级隔离）。
             await deps.insertDelivery({
-              ...base, address: '', rendered: out, status: 'dead',
-              lastError: 'missing_channel_address',
+              ...base, address: '', rendered: out, status: 'skipped',
+              lastError: 'no_address',
             })
+            eventSkipped++
+            skippedCount++
             continue
           }
 
@@ -231,7 +264,7 @@ export async function runOnce(deps: WorkerDeps): Promise<WorkerStats> {
       }
     }
 
-    await deps.markEvent(ev, aggregateEventStatus(perRule, produced))
+    await deps.markEvent(ev, aggregateEventStatus(perRule, produced, eventSkipped))
   }
 
   for (const ev of events) {
@@ -296,5 +329,5 @@ export async function runOnce(deps: WorkerDeps): Promise<WorkerStats> {
     }
   }
 
-  return { events: events.length, deliveries, sent, failed, dead }
+  return { events: events.length, deliveries, sent, failed, dead, skipped: skippedCount }
 }

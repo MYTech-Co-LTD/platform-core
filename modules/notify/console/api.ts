@@ -122,6 +122,7 @@ export type NamespaceStatView = {
   sent: number
   failed: number
   dead: number
+  skipped: number
   stalePending: number
 }
 

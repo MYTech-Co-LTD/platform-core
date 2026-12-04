@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, Input, Select, Space, Table, Tag, Typography, message } from 'antd'
 import { get, post, type DeliveryView, type NamespaceStatView } from './api'
 
-const STATUSES = ['pending', 'sent', 'failed', 'dead', 'suppressed']
+const STATUSES = ['pending', 'sent', 'failed', 'dead', 'suppressed', 'skipped']
 
 export default function DeliveriesTab() {
   const [rows, setRows] = useState<DeliveryView[]>([])
@@ -115,6 +115,7 @@ export default function DeliveriesTab() {
             { title: 'sent', dataIndex: 'sent', width: 80 },
             { title: 'failed', dataIndex: 'failed', width: 80 },
             { title: 'dead', dataIndex: 'dead', width: 80 },
+            { title: 'skipped', dataIndex: 'skipped', width: 90 },
             { title: '积压>10m', dataIndex: 'stalePending', width: 100 },
           ]}
         />
@@ -139,7 +140,7 @@ export default function DeliveriesTab() {
             title: '状态',
             dataIndex: 'status',
             render: (s: string) => (
-              <Tag color={s === 'sent' ? 'green' : s === 'failed' ? 'orange' : s === 'dead' ? 'red' : 'default'}>
+              <Tag color={s === 'sent' ? 'green' : s === 'failed' ? 'orange' : s === 'dead' ? 'red' : s === 'skipped' ? 'blue' : 'default'}>
                 {s}
               </Tag>
             ),

@@ -463,7 +463,7 @@ describePg('notify N5 运营收口', () => {
     const stats = await namespaceStats(pool, ORG_A, { sinceHours: 24 })
     const byNs = new Map(stats.map((s) => [s.namespace, s]))
     expect(byNs.get('agent_a')).toMatchObject({
-      events: 1, deliveries: 2, sent: 1, dead: 1, stalePending: 0,
+      events: 1, deliveries: 2, sent: 1, dead: 1, skipped: 0, stalePending: 0,
     })
     expect(byNs.get(null)).toMatchObject({ events: 1, deliveries: 1, sent: 1 })
   })
@@ -483,11 +483,15 @@ describePg('notify N5 运营收口', () => {
     await pool.query(
       "update notify.event set created_at=case org when $1 then now()-interval '3 minutes' else now()-interval '1 minute' end where org in ($1,$2) and event_id='fair-1'",
       [ORG_A, ORG_B])
-    const claimed = (await claimEvents(pool, 2))
-      .filter((e) => e.org === ORG_A || e.org === ORG_B)
-      .map((e) => `${e.org}:${e.eventId}`)
-      .sort()
-    expect(claimed).toEqual([`${ORG_A}:fair-0`, `${ORG_B}:fair-0`].sort())
+    // 断言的是**公平性本身**，不是「恰好拿到这两行」：`claimEvents` 的排名是
+    // `partition by org` **跨全表**的，同包其它测试文件遗留的 `new` 行也会占 rn=1 的名额
+    // （2026-12-04 CI 实测：期望 A:fair-0 + B:fair-0，实际被别的 org 占了一个名额）。
+    // 公平的本质是「同一批里没有同一个 org 连拿两个」——朴素 `order by created_at`
+    // 会把 A 的两条（都更老）一起拿走，这条断言就红。
+    const claimed = await claimEvents(pool, 2)
+    const orgs = claimed.map((e) => e.org)
+    expect(orgs).toHaveLength(2)
+    expect(new Set(orgs).size, '同一批里出现了同一 org 连拿 —— 公平领取失效').toBe(orgs.length)
   })
 
   it('claimDueDeliveries：同样按 org 交错', async () => {

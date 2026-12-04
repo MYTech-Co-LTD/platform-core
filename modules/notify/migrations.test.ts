@@ -32,7 +32,7 @@ describePg('notify 迁移', () => {
 
   it('event.status 接受新增的可送达性终态，非法值仍被拒', async () => {
     await pool.query('delete from notify.event where org=$1', [ORG])
-    for (const st of ['no_recipients', 'no_channel']) {
+    for (const st of ['no_recipients', 'no_channel', 'undeliverable']) {
       await pool.query(
         `insert into notify.event(org,event_id,event_key,scope,payload,producer,status)
          values ($1,$2,'m.a.b','*','{}','t',$3)
@@ -41,7 +41,7 @@ describePg('notify 迁移', () => {
     }
     const { rows } = await pool.query(
       "select status from notify.event where org=$1 and event_id like 'st-%' order by event_id", [ORG])
-    expect(rows.map((r) => r.status)).toEqual(['no_channel', 'no_recipients'])
+    expect(rows.map((r) => r.status)).toEqual(['no_channel', 'no_recipients', 'undeliverable'])
     await pool.query('delete from notify.event where org=$1', [ORG])
 
     await expect(pool.query(
