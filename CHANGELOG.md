@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.431.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.3...v0.431.4) - 2026-12-04
+- 【修复】goals: breakdown 按层级拆视图，消除比率分组的 __ALL__ 空组 ([#3109](https://github.com/MYTech-Co-LTD/platform-core/pull/3109), [d2ade30](https://github.com/MYTech-Co-LTD/platform-core/commit/d2ade30e24302b63e44eab45a1a41c4a8f41bb41))
+
+
 ## [0.431.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.2...v0.431.3) - 2026-12-04
 - 【修复】goals: 历史 store 提交缺 system_book 归 3120，避免同店两份 ([#3107](https://github.com/MYTech-Co-LTD/platform-core/pull/3107), [7565c9f](https://github.com/MYTech-Co-LTD/platform-core/commit/7565c9f9bc061a1195ede10373a1cbfeb22922db))
 
