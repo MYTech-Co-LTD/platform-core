@@ -95,7 +95,9 @@ outbound_store as (
         coalesce(region_l1, '__ALL__') as region_l1,
         coalesce(region_name, '__ALL__') as region_name,
         branch_num,
-        sum(delivery_amount + wholesale_amount)::numeric(20,4) as outbound_amt_actual,
+        -- 出库金额 = 门店配送（transfer_money）——它已含批发客户为战区内门店的部分；
+        -- 再加 wholesale_amount 会重复计入（2026-11 实测 +1,145.26）。
+        sum(delivery_amount)::numeric(20,4) as outbound_amt_actual,
         sum(delivery_profit + wholesale_profit)::numeric(20,4) as outbound_profit_actual
     from {{ ref('mart_goal_outbound') }}
     where region_l1 in (select war_zone from assessed)
