@@ -38,7 +38,7 @@ target_store as (
     from target_rows t
     left join intervals i
       on i.system_book = t.system_book
-     and i.branch_num = t.branch_num
+     and i.branch_num::text = t.branch_num
      and (t.period || '-01')::date >= i.valid_from
      and (i.valid_to is null or (t.period || '-01')::date < i.valid_to)
     left join region_names rn
