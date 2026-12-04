@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.432.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.5...v0.432.0) - 2026-12-04
+- 【新增】observe: askdata 导出的产出新鲜度探针 + 源定位前置 (#3102) ([#3115](https://github.com/MYTech-Co-LTD/platform-core/pull/3115), [8ddc80a](https://github.com/MYTech-Co-LTD/platform-core/commit/8ddc80a1f62b04b570978862a07c193b32ca2288))
+- 【新增】goals: 期报表调度改用 P1b 看板模板 (#3116) ([#3117](https://github.com/MYTech-Co-LTD/platform-core/pull/3117), [636e8b2](https://github.com/MYTech-Co-LTD/platform-core/commit/636e8b233caa3099fa156ab50ea588e3413b8def))
+
+
 ## [0.431.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.4...v0.431.5) - 2026-12-04
 - 【修复】goals: 战区门店表补 system_book 维度 ([#3113](https://github.com/MYTech-Co-LTD/platform-core/pull/3113), [56e08c6](https://github.com/MYTech-Co-LTD/platform-core/commit/56e08c6aa0d13e6ddf4b4d5c309ff8091a8c36db))
 - 【修复】notify: 投递通道级隔离 + skipped 状态 (#3110) ([#3111](https://github.com/MYTech-Co-LTD/platform-core/pull/3111), [1fbd902](https://github.com/MYTech-Co-LTD/platform-core/commit/1fbd902efb84cc250f5c3fa4acb1a5afd6a79aa4))
