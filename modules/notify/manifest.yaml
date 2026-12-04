@@ -75,6 +75,8 @@ api:
     # 测试发送（只发给自己）/ 手动重试
     - { method: POST,   path: /test-send,               scope: notify:manage }
     - { method: POST,   path: /deliveries/retry,        scope: notify:manage }
+    # dead 的处置（ack/close，#3105）：记谁/何时/怎么处理的；说明必填
+    - { method: POST,   path: /deliveries/ack,         scope: notify:manage }
     # agent MCP 面（spec 2026-11-16 能力网关 §5.2/§6.4）：
     #  · `/mcp` 读面（notify:view）：只投影非 mutating 工具；
     #  · `/mcp-manage` 管理面（notify:manage）：B（pat/session）N3 全量；C（wecom）按

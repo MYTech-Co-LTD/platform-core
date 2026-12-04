@@ -36,7 +36,7 @@ import {
   getTemplate, hasApprovedRuleApproval, insertDelivery, listAgentNamespaces, listApprovals,
   listChannels, listDeliveries, listEnabledChannelIds, listEventDecls, listInbox,
   listPublishedTemplateKeys, listRuleHistory, listRules, listTemplates, markAllInboxRead,
-  markInboxRead, namespaceStats, patchChannel, publishTemplateRevision, retryDelivery,
+  acknowledgeDelivery, markInboxRead, namespaceStats, patchChannel, publishTemplateRevision, retryDelivery,
   setAgentNamespacePolicy, setChannelHealth, setRuleEnabled, updateRule, upsertEventDecl,
   upsertRule,
 } from './storage'
@@ -794,6 +794,36 @@ export function createNotifyRouter(deps: {
     if (n === 0) return c.json({ error: 'NOT_RETRYABLE' }, 404)
     await audit(deps.pool, org(c), (c.get('identity') as Identity).userId,
       'delivery.retry', `${body.eventId}|${body.ruleId}`, body)
+    return c.json({ ok: true })
+  })
+
+  // ── dead 的处置（ack/close，#3105）────────────────────────────────────────
+  // dead 是终态但不是结案：健康面只看未处置的 dead，处置是「红灯有依据地熄灭」的出口之一
+  // （另一个是重试）。处置说明**必填**——空白说明等于把 ack 用成静音按钮。
+  r.post('/deliveries/ack', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      eventId?: unknown
+      ruleId?: unknown
+      recipient?: unknown
+      channel?: unknown
+      resolution?: unknown
+    } | null
+    const str = (v: unknown): v is string => typeof v === 'string' && v !== ''
+    // 处置说明先 trim 再判空：空白说明 = 请求不合法（400），不是「不可处置」（404）。
+    const resolution = typeof body?.resolution === 'string' ? body.resolution.trim() : ''
+    if (!body || !str(body.eventId) || !str(body.ruleId) || !str(body.recipient)
+      || !str(body.channel) || resolution === '') {
+      return c.json({ error: 'INVALID_BODY' }, 400)
+    }
+    const n = await acknowledgeDelivery(deps.pool, org(c), {
+      eventId: body.eventId, ruleId: body.ruleId,
+      recipient: body.recipient, channel: body.channel,
+    }, (c.get('identity') as Identity).userId, resolution)
+    if (n === 0) return c.json({ error: 'NOT_ACKABLE' }, 404)
+    await audit(deps.pool, org(c), (c.get('identity') as Identity).userId,
+      'delivery.ack', `${body.eventId}|${body.ruleId}`, {
+        recipient: body.recipient, channel: body.channel, resolution,
+      })
     return c.json({ ok: true })
   })
 

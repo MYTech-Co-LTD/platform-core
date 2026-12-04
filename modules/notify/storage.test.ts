@@ -4,13 +4,13 @@ import { Pool } from 'pg'
 import type { NotificationEventDecl } from '@platform/sdk'
 import { applyMigrations } from './test-util'
 import {
-  audit, channelConfigured, claimDueDeliveries, claimEvents, countChannelSends,
+  acknowledgeDelivery, audit, channelConfigured, claimDueDeliveries, claimEvents, countChannelSends,
   createAgentNamespace, createTemplateRevision, deferDelivery, deleteRule,
   ensureAgentMessageDefaults, enqueueEvent, getAgentNamespace, getEventDecl,
   getPublishedTemplate, getRuleAuditSnapshot, getTemplate, insertDelivery, isCoolingDown,
   listAgentNamespaces, listChannels, listDeliveries, listEventDecls, listRuleHistory, listRules,
   markDeliverySent, namespaceStats,
-  patchChannel, publishTemplateRevision, purgeOldNotifications, setChannelHealth,
+  patchChannel, publishTemplateRevision, purgeOldNotifications, retryDelivery, setChannelHealth,
   setRuleEnabled, updateRule, upsertEventDecl, upsertRule,
 } from './storage'
 
@@ -587,5 +587,84 @@ describePg('notify 规则历史（N5 后续）', () => {
       await pool.query('delete from notify.rule where org=$1 and id=$2', [ORG_H, 'rule:h1'])
     }
     expect(await updateRule(pool, ORG_H, snap)).toBe(0)
+  })
+})
+
+
+// ── dead 的处置（ack/close，#3105）──────────────────────────────────────────────
+// dead 是终态但不是「结案」：谁处理了、怎么处理的必须可回答；未处置的 dead 不能被时间窗口
+// 或保留期悄悄抹掉（2026-12-04 实测：15 条配置缺口靠 7 天窗口「熬」过去，问题本身没人修）。
+describePg('notify dead 处置（ack/close，#3105）', () => {
+  let pool: Pool
+  const ORG_D = 'org-dead-ack'
+  const key = { eventId: 'd1', ruleId: 'r1', recipient: 'u1', channel: 'wecom_default' }
+
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: url })
+    await applyMigrations(pool)
+  })
+  beforeEach(async () => {
+    await pool.query('delete from notify.delivery where org=$1', [ORG_D])
+  })
+  afterAll(async () => {
+    await pool.query('delete from notify.delivery where org=$1', [ORG_D])
+    await pool.end()
+  })
+
+  const ins = (eventId: string, status: string, createdAt = 'now()') => pool.query(
+    `insert into notify.delivery
+       (org,event_id,event_key,rule_id,recipient,channel,address,template_key,revision,rendered,status,created_at)
+     values ($1,$2,'m.a.b','r1','u1','wecom_default','u1','t1',1,'{}',$3,$4::timestamptz)`,
+    [ORG_D, eventId, status, createdAt])
+
+  it('acknowledgeDelivery：只对 dead 生效，记谁/何时/怎么处理；重复 ack 返回 0', async () => {
+    await ins('d1', 'dead')
+    await ins('d2', 'sent')
+    expect(await acknowledgeDelivery(pool, ORG_D, key, 'alice', '已修规则通道')).toBe(1)
+    // 已处置 ⇒ 再 ack 不重复（幂等）
+    expect(await acknowledgeDelivery(pool, ORG_D, key, 'alice', '再来一次')).toBe(0)
+    // 非 dead ⇒ 不可 ack
+    expect(await acknowledgeDelivery(pool, ORG_D, { ...key, eventId: 'd2' }, 'alice', 'x')).toBe(0)
+    const row = (await listDeliveries(pool, ORG_D)).find((d) => d.eventId === 'd1')!
+    expect(row.acknowledgedBy).toBe('alice')
+    expect(row.resolution).toBe('已修规则通道')
+    expect(row.acknowledgedAt).toBeTruthy()
+    // 未 ack 的那行：三个处置字段都是 null
+    const sent = (await listDeliveries(pool, ORG_D)).find((d) => d.eventId === 'd2')!
+    expect(sent.acknowledgedAt).toBeNull()
+  })
+
+  it('空处置说明 ⇒ 拒绝（「怎么处理的」必填），一次写都不发', async () => {
+    await ins('d1', 'dead')
+    expect(await acknowledgeDelivery(pool, ORG_D, key, 'alice', '   ')).toBe(0)
+    const row = (await pool.query(
+      'select acknowledged_at from notify.delivery where org=$1 and event_id=$2', [ORG_D, 'd1'])).rows[0]
+    expect(row.acknowledged_at).toBeNull()
+  })
+
+  it('重试会清掉 ack（重试 = 撤销处置并重新入队）；再死一次就是一条新的未处置 dead', async () => {
+    await ins('d1', 'dead')
+    await acknowledgeDelivery(pool, ORG_D, key, 'alice', '先关掉')
+    expect(await retryDelivery(pool, ORG_D, key)).toBe(1)
+    const row = (await pool.query(
+      `select status, acknowledged_at, acknowledged_by, resolution
+         from notify.delivery where org=$1 and event_id=$2`, [ORG_D, 'd1'])).rows[0]
+    expect(row).toEqual({ status: 'pending', acknowledged_at: null, acknowledged_by: null, resolution: null })
+  })
+
+  it('retention：未 ack 的 dead 不删；已 ack 的 dead 随终态一起清', async () => {
+    // purge 是**全租户**语句：天数取 3650（只碰 10 年以上的行），不扰动同库其它用例。
+    await ins('ra-unacked', 'dead', '2000-01-01T00:00:00Z')
+    await ins('ra-acked', 'dead', '2000-01-01T00:00:00Z')
+    await ins('ra-sent', 'sent', '2000-01-01T00:00:00Z')
+    await acknowledgeDelivery(pool, ORG_D, { ...key, eventId: 'ra-acked' }, 'alice', '已处理')
+    await purgeOldNotifications(pool, {
+      inboxDays: 3650, attemptDays: 3650, deliveryDays: 3650, eventDays: 3650, auditDays: 3650,
+    })
+    const left = (await pool.query(
+      "select event_id from notify.delivery where org=$1 and event_id like 'ra-%' order by 1", [ORG_D]))
+      .rows.map((x) => x.event_id)
+    // 未处置的 dead 是「还没人认领的故障」——保留期不能替人把它抹掉。
+    expect(left).toEqual(['ra-unacked'])
   })
 })

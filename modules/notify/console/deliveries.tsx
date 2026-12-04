@@ -1,6 +1,6 @@
-// deliveries.tsx — 投递回执（审计面）+ 单条重试
+// deliveries.tsx — 投递回执（审计面）+ 单条重试 + dead 的处置（ack/close，#3105）
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, Input, Select, Space, Table, Tag, Typography, message } from 'antd'
+import { Button, Input, Modal, Select, Space, Table, Tag, Tooltip, Typography, message } from 'antd'
 import { get, post, type DeliveryView, type NamespaceStatView } from './api'
 
 const STATUSES = ['pending', 'sent', 'failed', 'dead', 'suppressed', 'skipped']
@@ -13,6 +13,10 @@ export default function DeliveriesTab() {
   const [channel, setChannel] = useState<string | undefined>()
   const [namespace, setNamespace] = useState<string | undefined>()
   const [recipient, setRecipient] = useState('')
+  // dead 的处置（#3105）：待处置的那一行 + 处置说明（必填）
+  const [ackTarget, setAckTarget] = useState<DeliveryView | null>(null)
+  const [resolution, setResolution] = useState('')
+  const [acking, setAcking] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -56,11 +60,32 @@ export default function DeliveriesTab() {
     }
   }
 
+  const closeAck = () => { setAckTarget(null); setResolution('') }
+
+  const onAck = async () => {
+    // 说明必填：空白说明等于把 ack 用成静音按钮（服务端同样拒绝，这里是第一道）。
+    if (!ackTarget || resolution.trim() === '') return
+    setAcking(true)
+    try {
+      await post('/deliveries/ack', {
+        eventId: ackTarget.eventId, ruleId: ackTarget.ruleId,
+        recipient: ackTarget.recipient, channel: ackTarget.channel,
+        resolution: resolution.trim(),
+      })
+      closeAck()
+      await load()
+      message.success('已记录处置')
+    } catch (e) {
+      message.error(`处置失败：${String(e)}`)
+    } finally {
+      setAcking(false)
+    }
+  }
+
+  // 页头已有「是什么」的一句说明（manifest description）；版面内不再重复一段「怎么用」
+  // （DESIGN.md Copy Discipline：界面不写教程——列名与按钮动词已经表达了操作）。
   return (
     <>
-      <Typography.Paragraph type="secondary">
-        每条 = 规则 × 收件人 × 通道的一次投递；失败摘要用于排障。重试只对 failed/dead 开放。
-      </Typography.Paragraph>
 
       <Space style={{ marginBottom: 12 }}>
         <Select
@@ -153,14 +178,56 @@ export default function DeliveriesTab() {
           { title: '错误', dataIndex: 'lastError' },
           {
             title: '操作',
-            render: (_, r) => (
-              r.status === 'failed' || r.status === 'dead'
-                ? <Button size="small" onClick={() => void onRetry(r)}>重试</Button>
-                : '—'
-            ),
+            render: (_, r) => {
+              if (r.status !== 'failed' && r.status !== 'dead') return '—'
+              const acked = r.status === 'dead' && r.acknowledgedAt !== null
+              return (
+                <Space size={4}>
+                  <Button size="small" onClick={() => void onRetry(r)}>重试</Button>
+                  {r.status === 'dead' && (acked
+                    // 已处置：说明与处置人放 tooltip（规则细节不常驻版面）
+                    ? (
+                      <Tooltip title={`${r.resolution ?? ''}${r.acknowledgedBy ? ` · ${r.acknowledgedBy}` : ''}`}>
+                        <Tag>已处理</Tag>
+                      </Tooltip>
+                    )
+                    : (
+                      <Button size="small" onClick={() => { setAckTarget(r); setResolution('') }}>
+                        确认已处理
+                      </Button>
+                    ))}
+                </Space>
+              )
+            },
           },
         ]}
       />
+
+      <Modal
+        open={ackTarget !== null}
+        title="确认已处理"
+        okText="确定"
+        cancelText="取消"
+        okButtonProps={{ disabled: resolution.trim() === '', loading: acking }}
+        onOk={() => void onAck()}
+        onCancel={closeAck}
+      >
+        {ackTarget && (
+          <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            <Typography.Text type="secondary">
+              {ackTarget.eventKey} · {ackTarget.recipient} · {ackTarget.channel}
+            </Typography.Text>
+            {ackTarget.lastError && <Typography.Text type="danger">{ackTarget.lastError}</Typography.Text>}
+            <Input.TextArea
+              aria-label="处置说明"
+              rows={3}
+              value={resolution}
+              onChange={(e) => setResolution(e.target.value)}
+              placeholder="怎么处理的"
+            />
+          </Space>
+        )}
+      </Modal>
     </>
   )
 }
