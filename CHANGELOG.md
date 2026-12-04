@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.427.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.426.0...v0.427.0) - 2026-12-04
+- 【新增】goals: 目标看板 P1a——4×4 目标模型、mart_goal_outbound/breakdown 与 L1 ([#3069](https://github.com/MYTech-Co-LTD/platform-core/pull/3069), [8a33586](https://github.com/MYTech-Co-LTD/platform-core/commit/8a33586f4c434dda8f1933c64f058dfa37200dc6))
+
+
 ## [0.426.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.425.1...v0.426.0) - 2026-12-03
 - 【新增】goals: 目标 console（方案/期列表 + 新建期 + report_id 绑定） ([#3066](https://github.com/MYTech-Co-LTD/platform-core/pull/3066), [e578102](https://github.com/MYTech-Co-LTD/platform-core/commit/e57810239b1d057d6ddbf6256c3abeda07b23514))
 
