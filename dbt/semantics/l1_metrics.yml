@@ -1863,7 +1863,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级销售计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_sale end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1877,7 +1877,7 @@ metrics:
       total 级销售完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_sale end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1901,7 +1901,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级配送计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_delivery end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1915,7 +1915,7 @@ metrics:
       total 级配送完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_delivery end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1939,7 +1939,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级供应链出库金额计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_outbound_amt end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1953,7 +1953,7 @@ metrics:
       total 级供应链出库金额完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_outbound_amt end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1977,7 +1977,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级供应链出库毛利计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_outbound_profit end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1991,7 +1991,7 @@ metrics:
       total 级供应链出库毛利完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_outbound_profit end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2057,7 +2057,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级销售计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_sale end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2071,7 +2071,7 @@ metrics:
       store 级销售完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_sale end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2095,7 +2095,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级配送计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_delivery end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2109,7 +2109,7 @@ metrics:
       store 级配送完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_delivery end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2133,7 +2133,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级供应链出库金额计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_outbound_amt end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2147,7 +2147,7 @@ metrics:
       store 级供应链出库金额完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_outbound_amt end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2171,7 +2171,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级供应链出库毛利计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_outbound_profit end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2185,7 +2185,7 @@ metrics:
       store 级供应链出库毛利完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_outbound_profit end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental

@@ -215,6 +215,7 @@ target_levels as (
 
 final as (
     select
+        {{ subject_org() }} as org,
         coalesce(t.period, a.period) as period,
         (coalesce(t.period, a.period) || '-01')::date as bizday,
         coalesce(t.level, a.level) as level,
