@@ -2,7 +2,7 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { Pool } from 'pg'
 import { applyMigrations } from './test-util'
-import { DEAD_CONFIG_LIMIT, DEAD_PERMANENT_LIMIT, DEAD_WINDOW_DAYS, FAILED_LAST_HOUR_LIMIT, checkHealth, healthVerdict, type Health } from './health'
+import { DEAD_CONFIG_LIMIT, DEAD_PERMANENT_LIMIT, FAILED_LAST_HOUR_LIMIT, checkHealth, healthVerdict, type Health } from './health'
 
 const url = process.env.DATABASE_URL
 const describePg = url ? describe : describe.skip
@@ -98,21 +98,27 @@ describePg('checkHealth', () => {
       `insert into notify.worker_heartbeat(id,beat_at) values ('test-health',now())
        on conflict (id) do update set beat_at=now()`)
 
-    // dead 只看窗口内（DEAD_WINDOW_DAYS）：窗口外的历史失败不计入健康面。
-    // 2026-11-12：shanhai 因为 10-31 的 4 条终态失败被永久按红 —— 健康面回答的是「现在投得出去吗」。
+    // dead 只看**未处置（ack）**的（#3105，2026-12-04）：不再靠 7 天时间窗口「熬过去」。
+    // 未处置的 dead 无论多老都算——健康面回答的是「还有没有没人认领的死信」；
+    // 处置（ack）之后立即不计。旧行为（窗口）的教训：15 条配置缺口红到窗口结束，问题本身没人修。
     const before = (await checkHealth(pool)).dead
     await pool.query(
       `insert into notify.delivery
          (org,event_id,event_key,rule_id,recipient,channel,address,template_key,revision,rendered,status,created_at)
-       values ($1,'h-window-old','m.a.b','r1','u9','wecom_default','u9','t1',1,'{}','dead',now() - ($2 || ' days')::interval)`,
-      [ORG, DEAD_WINDOW_DAYS + 20])
-    expect((await checkHealth(pool)).dead).toBe(before)   // 窗口外 ⇒ 不变
+       values ($1,'h-unacked-old','m.a.b','r1','u9','wecom_default','u9','t1',1,'{}','dead',now()-interval '400 days')`,
+      [ORG])
+    expect((await checkHealth(pool)).dead).toBe(before + 1)   // 未 ack：400 天前照样算
+    await pool.query(
+      `update notify.delivery
+          set acknowledged_at=now(), acknowledged_by='ops', resolution='fixed'
+        where org=$1 and event_id='h-unacked-old'`, [ORG])
+    expect((await checkHealth(pool)).dead).toBe(before)        // ack 后 ⇒ 不计
     await pool.query(
       `insert into notify.delivery
          (org,event_id,event_key,rule_id,recipient,channel,address,template_key,revision,rendered,status,created_at)
-       values ($1,'h-window-new','m.a.b','r1','u9','wecom_default','u9','t1',1,'{}','dead',now()-interval '1 day')`,
+       values ($1,'h-unacked-new','m.a.b','r1','u9','wecom_default','u9','t1',1,'{}','dead',now()-interval '1 day')`,
       [ORG])
-    expect((await checkHealth(pool)).dead).toBe(before + 1)   // 窗口内 ⇒ +1
+    expect((await checkHealth(pool)).dead).toBe(before + 1)   // 新的未处置 dead ⇒ +1
 
     const r = await checkHealth(pool)
     expect(r.dead).toBeGreaterThanOrEqual(1)

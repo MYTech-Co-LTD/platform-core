@@ -38,6 +38,9 @@ export function classifyDeliveryError(lastError: string): IssueKind {
  * 为什么把 `skipped` 也算进来（2026-12-04，通道级隔离）：缺公众号地址不再是 dead，而是
  * 该通道的 skipped——它正是「谁收不到、为什么」这份清单要回答的东西。可重试的 failed
  * 仍排除（还会自己恢复，混进来是噪音）。
+ *
+ * **已处置的 dead 不算**（#3105）：ack 记录了「怎么处理的」，它已不是待办——再挂在清单里
+ * 只会让人重复排查。
  */
 export async function listAddressIssues(
   pool: Pool, org: string, hours = 24, limit = 50,
@@ -47,7 +50,8 @@ export async function listAddressIssues(
   }>(
     `select recipient, channel, last_error, count(*)::int as n, max(updated_at) as last_at
        from notify.delivery
-      where org = $1 and status in ('dead', 'skipped') and updated_at > now() - ($2::int * interval '1 hour')
+      where org = $1 and (status = 'skipped' or (status = 'dead' and acknowledged_at is null))
+        and updated_at > now() - ($2::int * interval '1 hour')
       group by recipient, channel, last_error
       order by n desc, last_at desc
       limit $3`,

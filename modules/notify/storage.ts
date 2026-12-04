@@ -722,7 +722,8 @@ export async function listDeliveries(
 ) {
   const { rows } = await pool.query(
     `select event_id,event_key,rule_id,recipient,channel,address,template_key,revision,
-            status,attempts,is_test,last_error,created_at,owner_namespace
+            status,attempts,is_test,last_error,created_at,owner_namespace,
+            acknowledged_at,acknowledged_by,resolution
        from notify.delivery
       where org=$1 and ($3::text is null or owner_namespace=$3)
       order by created_at desc limit $2`,
@@ -743,6 +744,10 @@ export async function listDeliveries(
     lastError: r.last_error,
     createdAt: (r.created_at as Date).toISOString(),
     ownerNamespace: (r.owner_namespace as string | null) ?? null,
+    // dead 的处置（#3105）：null = 未处置
+    acknowledgedAt: r.acknowledged_at ? (r.acknowledged_at as Date).toISOString() : null,
+    acknowledgedBy: (r.acknowledged_by as string | null) ?? null,
+    resolution: (r.resolution as string | null) ?? null,
   }))
 }
 
@@ -830,7 +835,12 @@ export async function countChannelSends(
   return rows[0].n as number
 }
 
-/** 手动重试：只把 failed/dead 置回 pending；返回 0 = 不存在或不可重试 */
+/**
+ * 手动重试：只把 failed/dead 置回 pending；返回 0 = 不存在或不可重试。
+ *
+ * 重试同时**清掉处置痕迹**（#3105）：重试 = 撤销之前的 ack 并重新入队——再死一次就是一条
+ * 新的未处置 dead，不能顶着「已处理」的外衣躲过健康面。
+ */
 export async function retryDelivery(
   pool: Pool,
   org: string,
@@ -838,10 +848,36 @@ export async function retryDelivery(
 ): Promise<number> {
   const r = await pool.query(
     `update notify.delivery
-        set status='pending', next_attempt_at=now(), locked_until=null, last_error=null, updated_at=now()
+        set status='pending', next_attempt_at=now(), locked_until=null, last_error=null,
+            acknowledged_at=null, acknowledged_by=null, resolution=null, updated_at=now()
       where org=$1 and event_id=$2 and rule_id=$3 and recipient=$4 and channel=$5
         and status in ('failed','dead')`,
     [org, k.eventId, k.ruleId, k.recipient, k.channel])
+  return r.rowCount ?? 0
+}
+
+/**
+ * dead 的处置（ack/close，#3105）：记「谁、何时、怎么处理的」。返回 0 = 不是 dead / 已处置 / 说明为空。
+ *
+ * dead 是终态但不是结案：健康面只看**未处置**的 dead，所以处置是让红灯「有依据地」熄灭的唯一出口
+ * （另一个出口是重试）。`resolution` 必填——「怎么处理的」是这条记录存在的全部意义；
+ * 空白说明等于把 ack 降级成「我知道了」的静音按钮。
+ */
+export async function acknowledgeDelivery(
+  pool: Pool,
+  org: string,
+  k: { eventId: string; ruleId: string; recipient: string; channel: string },
+  by: string,
+  resolution: string,
+): Promise<number> {
+  const note = resolution.trim()
+  if (note === '') return 0
+  const r = await pool.query(
+    `update notify.delivery
+        set acknowledged_at=now(), acknowledged_by=$6, resolution=$7, updated_at=now()
+      where org=$1 and event_id=$2 and rule_id=$3 and recipient=$4 and channel=$5
+        and status='dead' and acknowledged_at is null`,
+    [org, k.eventId, k.ruleId, k.recipient, k.channel, by, note])
   return r.rowCount ?? 0
 }
 
@@ -916,9 +952,12 @@ export async function purgeOldNotifications(
     [String(opts.attemptDays)])
   const deliveries = await pool.query(
     `-- org-exempt: 保留策略（运维 job）：按创建时间清全租户已终态投递
+     -- 未处置的 dead **不删**（#3105）：它是「还没人认领的故障」，保留期不能替人把它抹掉
+     --（那正是 7 天窗口的老问题换了个地方复发）。ack 之后随终态一起清。
      delete from notify.delivery
       where created_at < now() - ($1 || ' days')::interval
-        and status in ('sent','suppressed','dead','skipped')`,
+        and (status in ('sent','suppressed','skipped')
+             or (status='dead' and acknowledged_at is not null))`,
     [String(opts.deliveryDays)])
   // 只删终态事件：`new` 是未处理（含延迟未到期）的事件，保留期不能替 worker 做丢弃决定。
   const events = await pool.query(

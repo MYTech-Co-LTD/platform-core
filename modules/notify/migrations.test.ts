@@ -1,6 +1,9 @@
 // migrations.test.ts — 迁移幂等 + 租户列纪律（计划 Task 2 Step 3）。
 import { describe, it, expect, beforeAll, afterAll } from 'vitest'
 import { Pool } from 'pg'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { applyMigrations } from './test-util'
 
 const dbUrl = process.env.DATABASE_URL
@@ -79,5 +82,47 @@ describePg('notify 迁移', () => {
     // worker_heartbeat 是平台级（无 org），单独断言存在
     const hb = await pool.query("select to_regclass('notify.worker_heartbeat') as t")
     expect(hb.rows[0].t).not.toBeNull()
+  })
+
+  it('021：dead 处置三列存在；历史 dead 用**固定截止时刻**一次性收口（重跑不误收新行）', async () => {
+    const cols = await pool.query(
+      `select column_name from information_schema.columns
+        where table_schema='notify' and table_name='delivery'
+          and column_name in ('acknowledged_at','acknowledged_by','resolution')`)
+    expect(cols.rows.map((r) => r.column_name).sort())
+      .toEqual(['acknowledged_at', 'acknowledged_by', 'resolution'])
+
+    // ⚠️ 迁移正文里的历史收口是**跨租户的全局 UPDATE**。测试库是同包所有文件共享的：
+    // 直接在池上执行会改到并行用例的夹具（2026-12-04 实测：把 storage 用例里一条「未处置」
+    // 的 dead 标成了历史）。⇒ 在**单连接事务**里跑并回滚：既验证了正文（含幂等），对外零影响。
+    const sql = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), 'migrations', '021_notify_delivery_ack.sql'), 'utf8')
+    const c = await pool.connect()
+    try {
+      await c.query('begin')
+      await c.query('delete from notify.delivery where org=$1', [ORG])
+      const ins = (eventId: string, createdAt: string) => c.query(
+        `insert into notify.delivery
+           (org,event_id,event_key,rule_id,recipient,channel,address,template_key,revision,rendered,status,created_at)
+         values ($1,$2,'m.a.b','r1','u1','wecom_default','u1','t1',1,'{}','dead',$3::timestamptz)`,
+        [ORG, eventId, createdAt])
+      // 截止时刻之前的 = 特性上线前的历史 dead；之后的 = 新产生的，必须保持未处置。
+      await ins('mig-legacy', '2026-11-28T00:00:00Z')
+      await ins('mig-fresh', new Date().toISOString())
+      const q = `select event_id, acknowledged_by from notify.delivery
+                  where org=$1 order by event_id`
+      await c.query(sql)
+      let rows = (await c.query(q, [ORG])).rows
+      expect(rows.find((r) => r.event_id === 'mig-legacy').acknowledged_by).toBe('system')
+      expect(rows.find((r) => r.event_id === 'mig-fresh').acknowledged_by).toBeNull()
+      // 再跑一遍迁移正文：幂等（历史行不重复改写，新行不被误收）
+      await c.query(sql)
+      rows = (await c.query(q, [ORG])).rows
+      expect(rows.find((r) => r.event_id === 'mig-legacy').acknowledged_by).toBe('system')
+      expect(rows.find((r) => r.event_id === 'mig-fresh').acknowledged_by).toBeNull()
+    } finally {
+      await c.query('rollback').catch(() => {})
+      c.release()
+    }
   })
 })

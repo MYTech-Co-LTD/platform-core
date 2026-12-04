@@ -142,6 +142,10 @@ export type DeliveryView = {
   createdAt: string
   /** 非空 = 该 agent namespace 所有；null = 平台/租户人管 */
   ownerNamespace: string | null
+  /** dead 的处置（#3105）：null = 未处置（非 dead 恒为 null） */
+  acknowledgedAt: string | null
+  acknowledgedBy: string | null
+  resolution: string | null
 }
 
 export type InboxItem = {

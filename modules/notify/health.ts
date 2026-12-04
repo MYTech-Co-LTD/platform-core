@@ -3,7 +3,9 @@ import type { Pool } from 'pg'
 
 export type Health = {
   dead: number
-  /** 其中「永久性失败」（重投永远不会成功：收件人 OpenID 无效 / 模板缺配）——**不参与判红** */
+  /**
+   * 未处置的 dead（`acknowledged_at is null`，#3105）：处置（ack）或重试之后不再计入。
+   * 其中「永久性失败」（重投永远不会成功：收件人 OpenID 无效 / 模板缺配）——**不参与判红** */
   deadPermanent: number
   /**
    * 其中「配置缺口」（规则选了模板渲染不了的通道 / 通道地址解析不出 / 模板 ID 未配）——
@@ -33,14 +35,15 @@ export type Health = {
 export const FAILED_LAST_HOUR_LIMIT = 50
 
 /**
- * `dead` 的统计窗口（天）。
+ * `dead` 没有「统计窗口」（2026-12-04 起，#3105）——只看**未处置**的（`acknowledged_at is null`）。
  *
- * 为什么不是全表：`dead` 是**终态**，一旦产生就不会自愈。全表计数会让一条两周前的历史失败
- * 永久把健康面按红（shanhai 2026-10-31 的 4 条 81013 就是这样：删也不是、不删也不是）。
- * 健康面要回答的是「**现在**投得出去吗」，所以只看最近窗口；更早的历史属于审计，不属于健康。
- * 窗口外仍然积压的旧行由 retention job 清理（未部署时也不会误导健康面）。
+ * 旧做法是 7 天时间窗口：一条两周前的历史失败不再把健康面按红。但窗口是**用时间掩盖状态缺失**——
+ * 实测 15 条 11-28 的配置缺口红到窗口结束就「自愈」，问题本身没人修。现在的口径：
+ *   · 未处置的 dead 无论多老都算（健康面回答「还有没有没人认领的死信」）；
+ *   · 处置（ack，带说明）或重试（重新入队）之后才不计；
+ *   · 上线前的历史 dead 由迁移 021 一次性标 `system/legacy`，不会一上线就全部按红。
+ * retention 也不删未处置的 dead（保留期不能替人抹掉未认领的故障）。
  */
-export const DEAD_WINDOW_DAYS = 7
 
 /**
  * 「永久性失败」的识别式（`notify.delivery.last_error`）。
@@ -94,12 +97,12 @@ export async function checkHealth(pool: Pool): Promise<Health> {
   const { rows } = await pool.query(`-- org-exempt: 健康统计（运维视角）：跨租户聚合投递/事件/通道健康，通知 worker 是平台级进程
     select
       (select count(*)::int from notify.delivery
-        where status='dead' and created_at > now()-(${DEAD_WINDOW_DAYS} || ' days')::interval) as dead,
+        where status='dead' and acknowledged_at is null) as dead,
       (select count(*)::int from notify.delivery
-        where status='dead' and created_at > now()-(${DEAD_WINDOW_DAYS} || ' days')::interval
+        where status='dead' and acknowledged_at is null
           and coalesce(last_error,'') ~ '${DEAD_PERMANENT_PATTERN}') as "deadPermanent",
       (select count(*)::int from notify.delivery
-        where status='dead' and created_at > now()-(${DEAD_WINDOW_DAYS} || ' days')::interval
+        where status='dead' and acknowledged_at is null
           and coalesce(last_error,'') ~ '${DEAD_CONFIG_PATTERN}') as "deadConfig",
       (select count(*)::int from notify.delivery
         where status='pending' and created_at < now()-interval '10 minutes') as stale,

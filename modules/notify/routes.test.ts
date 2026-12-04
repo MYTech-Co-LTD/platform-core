@@ -849,6 +849,32 @@ describePg('routes v2', () => {
     })).status).toBe(404)
   })
 
+  it('投递处置（ack/close，#3105）：dead 可处置且说明必填；重复 404；留审计', async () => {
+    await pool.query(
+      `insert into notify.delivery
+         (org,event_id,event_key,rule_id,recipient,channel,address,template_key,revision,rendered,status,attempts)
+       values ($1,'e-ack','m.a.b','r1','u1','wecom_default','wecom-u1','t1',1,'{}','dead',5)`, [ORG])
+    const target = { eventId: 'e-ack', ruleId: 'r1', recipient: 'u1', channel: 'wecom_default' }
+    // 缺复合键 ⇒ 400
+    expect((await post('/deliveries/ack', { eventId: 'e-ack' })).status).toBe(400)
+    // 缺处置说明 ⇒ 400（「怎么处理的」不能是空白）
+    expect((await post('/deliveries/ack', { ...target, resolution: '  ' })).status).toBe(400)
+    const auditsBefore = (await pool.query(
+      "select count(*)::int n from notify.audit where org=$1 and action='delivery.ack'", [ORG])).rows[0].n
+    expect((await post('/deliveries/ack', { ...target, resolution: '已修 decided 规则的通道（#3100）' })).status).toBe(200)
+    // 已处置 ⇒ 再 ack 404
+    expect((await post('/deliveries/ack', { ...target, resolution: 'x' })).status).toBe(404)
+
+    const row = (await pool.query(
+      `select acknowledged_by, resolution from notify.delivery
+        where org=$1 and event_id='e-ack'`, [ORG])).rows[0]
+    expect(row).toMatchObject({ resolution: '已修 decided 规则的通道（#3100）' })
+    expect(row.acknowledged_by).toBeTruthy()
+    const auditsAfter = (await pool.query(
+      "select count(*)::int n from notify.audit where org=$1 and action='delivery.ack'", [ORG])).rows[0].n
+    expect(auditsAfter).toBe(auditsBefore + 1)
+  })
+
   // ── C（wecom）HTTP 同执法（spec 2026-11-16 §5.2 / D14）──────────────────────
   /** 手搭通道壳：宿主在 PAT/企微通道设 REQUESTER_CHANNEL，会话通道不设。 */
   const buildChannelApp = (channel: 'pat' | 'wecom', scopes: string[]) => {
