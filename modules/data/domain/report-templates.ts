@@ -190,6 +190,36 @@ function goalDashboardSlots(): TemplateSlot[] {
       key: 'tree', label: '门店战区', chart: 'hierarchy_table', title: '门店战区', span: 24,
       levels: GOAL_TREE.map((lv) => lv.level),
     },
+    {
+      // 供应链出库（P3 S1）：transfer 域的金额/毛利/毛利率，三层由同一组指标按不同 dims 聚合。
+      key: 'supply', label: '供应链出库', chart: 'hierarchy_table', title: '供应链出库', span: 24,
+      levels: [
+        {
+          level: 'war_zone', dims: ['region_l1'], sortBy: 0, mobileMeasures: [0, 2],
+          measures: [
+            { key: 'sc_amount', label: '配送金额', format: 'currency', required: true },
+            { key: 'sc_profit', label: '配送毛利', format: 'currency' },
+            { key: 'sc_margin', label: '毛利率', format: 'percent' },
+          ],
+        },
+        {
+          level: 'region_l2', dims: ['region_l1', 'region_name'], sortBy: 0, mobileMeasures: [0, 2],
+          measures: [
+            { key: 'sc_amount', label: '配送金额', format: 'currency', required: true },
+            { key: 'sc_profit', label: '配送毛利', format: 'currency' },
+            { key: 'sc_margin', label: '毛利率', format: 'percent' },
+          ],
+        },
+        {
+          level: 'store', dims: ['region_l1', 'region_name', 'system_book', 'branch_num'], sortBy: 0, mobileMeasures: [0, 2],
+          measures: [
+            { key: 'sc_amount', label: '配送金额', format: 'currency', required: true },
+            { key: 'sc_profit', label: '配送毛利', format: 'currency' },
+            { key: 'sc_margin', label: '毛利率', format: 'percent' },
+          ],
+        },
+      ],
+    },
   ]
 }
 
@@ -208,6 +238,10 @@ export const GOAL_DASHBOARD_VALUES: Readonly<Record<string, string>> = {
   brand_delivery_sale_ratio: GOAL_DASH.store('delivery_sale_ratio'),
   brand_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
   brand_outbound_margin: GOAL_DASH.store('outbound_margin'),
+  // 供应链出库（P3 S1）：三层共用同一组指标（按 dims 聚合出三层）
+  sc_amount: 'lemeng:outbound:breakdown_amount',
+  sc_profit: 'lemeng:outbound:breakdown_profit',
+  sc_margin: 'lemeng:outbound:breakdown_margin',
   // 层级树三层（战区 / 小区 / 门店）的 39 个槽位键
   ...Object.assign({}, ...GOAL_TREE.map((lv) => lv.values)),
 }

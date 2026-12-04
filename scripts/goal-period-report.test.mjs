@@ -75,7 +75,7 @@ describe('目标期报表指标推导（F1.2）', () => {
     expect(resolveInstance(scheme, '2026-12', undefined).templateId).toBe('goal_achievement')
   })
 
-  it('P1b 看板 spec 过 ReportSpec schema（6 KPI + 品牌 + 战区表）', () => {
+  it('P1b 看板 spec 过 ReportSpec schema（6 KPI + 品牌 + 战区树 + 供应链树）', () => {
     const template = templateById(DASHBOARD_TEMPLATE_ID)
     if (template === undefined) throw new Error('goal_dashboard_p1 template missing')
     const c = compileTemplate(template, slotValuesFor(DASHBOARD_TEMPLATE_ID, scheme))
@@ -84,7 +84,7 @@ describe('目标期报表指标推导（F1.2）', () => {
       const spec = { ...c.spec, period: periodSpec('2026-12') }
       const parsed = ReportSpecSchema.safeParse(spec)
       expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
-      expect(spec.panels).toHaveLength(8)
+      expect(spec.panels).toHaveLength(9)
     }
   })
 })

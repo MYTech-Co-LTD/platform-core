@@ -105,7 +105,7 @@ describe('目标看板 P1 模板', () => {
 
   it('6 KPI + 品牌表 + 层级树；树 = 战区/小区/门店三层 × 13 列', () => {
     expect(dash.slots.map((s) => s.chart)).toEqual([
-      'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'table', 'hierarchy_table',
+      'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'table', 'hierarchy_table', 'hierarchy_table',
     ])
     expect(dash.slots.find((s) => s.key === 'brand')!.measures).toHaveLength(7)
     const tree = dash.slots.find((s) => s.key === 'tree')!
@@ -124,20 +124,32 @@ describe('目标看板 P1 模板', () => {
     }
   })
 
-  it('编译 → 合法 spec，8 个面板；KPI 指标固定到 total_*，表到 store_*', () => {
+  it('编译 → 合法 spec，9 个面板；KPI 指标固定到 total_*，表到 store_*', () => {
     const out = compileTemplate(dash, GOAL_DASHBOARD_VALUES)
     expect(out.ok).toBe(true)
     if (!out.ok) return
     const parsed = ReportSpecSchema.safeParse({ ...out.spec, period: { mode: 'month', month: '2026-12' } })
     expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
-    expect(out.spec.panels).toHaveLength(8)
+    expect(out.spec.panels).toHaveLength(9)
     const kpi = out.spec.panels[0] as { metricId: string; chart: string }
     expect(kpi.chart).toBe('kpi')
     expect(kpi.metricId).toBe('lemeng:goal:monthly_store_breakdown_total_sale_rate')
     const table = out.spec.panels.find((p) => p.chart === 'table' && 'measures' in p && p.measures !== undefined) as { measures: Array<{ metricId: string }> }
     expect(table.measures[0]!.metricId).toBe('lemeng:goal_target:monthly_store_breakdown_store_sale')
-    const tree = out.spec.panels.find((p) => p.chart === 'hierarchy_table') as HierarchyTablePanel
+    const trees = out.spec.panels.filter((p) => p.chart === 'hierarchy_table') as HierarchyTablePanel[]
+    expect(trees).toHaveLength(2)
+    const tree = trees[0]!
     expect(tree.levels.map((lv) => lv.measures.length)).toEqual([13, 13, 13])
+    const supply = trees[1]!
+    expect(supply.title).toBe('供应链出库')
+    expect(supply.levels.map((lv) => [lv.level, lv.dims, lv.measures.map((m) => m.label)])).toEqual([
+      ['war_zone', ['region_l1'], ['配送金额', '配送毛利', '毛利率']],
+      ['region_l2', ['region_l1', 'region_name'], ['配送金额', '配送毛利', '毛利率']],
+      ['store', ['region_l1', 'region_name', 'system_book', 'branch_num'], ['配送金额', '配送毛利', '毛利率']],
+    ])
+    expect(hierarchyLevelBodiesOf(supply, 0, {}).map(({ body }) => body.metricId)).toEqual([
+      'lemeng:outbound:breakdown_amount', 'lemeng:outbound:breakdown_profit', 'lemeng:outbound:breakdown_margin',
+    ])
     const idsOf = (li: number): string[] => hierarchyLevelBodiesOf(tree, li, {}).map(({ body }) => String(body.metricId))
     expect(idsOf(0).slice(0, 3)).toEqual([
       'lemeng:goal_target:monthly_store_breakdown_war_zone_sale',
