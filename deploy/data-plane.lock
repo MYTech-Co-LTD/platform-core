@@ -1,4 +1,4 @@
-sha256-of-rest 233b80321cce0d8f3039bcfd800d319be45a5f0acbb628bdc8b3fa775b61fc79
+sha256-of-rest 036126b0b1d29794972a8bb33e4abcf250d2452d62f26a1669a69956547e3311
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -559,5 +559,6 @@ a3fedb93e109d82caee9783102a0081a30af4aa5b2f28147758790b3286a76aa scripts/lemeng/
 185b13c328e83a04651799684a38be905e9cc217d78ed9079fdf3aa2918299e3 scripts/lemeng/seal-lake.sh /opt/lemeng-seal.sh 0755
 10b7dda7bcaf59e505918f0b3e3b37bf83bb7c4bad6d546ecd40c83864834d4a scripts/lemeng/seed-console.sh /opt/lemeng-seed-console.sh 0755
 148284b0295e8680cf4274c3a3e87d6573c46c0975007c4871b26a33b067bec5 scripts/lemeng/sla.json ${REPO}/scripts/lemeng/sla.json 0644
+0b25d6fd2abb42f6eff1ffb4b91ad9e1649e0a7d5ecff18291b7d96d86f951e5 scripts/lemeng/sync-or-heal.sh /opt/lemeng-sync-or-heal.sh 0755
 7d894063e4f53466629ff7ec0a18cd5642dcf5307fad85946272b18c04e66cc2 scripts/lemeng/wire-warehouse.sh /opt/lemeng-wire-warehouse.sh 0755
 c8aaf4dfb75ceb9151bee9eb5ed73bdfc7de2f973c6dc4f6d802c0483df1eb82 scripts/narrative-health-probe.py /opt/lemeng-narrative-health.py 0755

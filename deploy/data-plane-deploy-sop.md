@@ -509,6 +509,14 @@ sh /opt/lemeng-sync.sh <全SHA> --check     # 只比不写
 sh /opt/lemeng-sync.sh <全SHA> --prune     # 同步 + 清点删除检出孤儿（**常规链路用这条**）
 ```
 
+> **「合并后记得同步」已不是人的职责**（2026-12-04 起）：openship job `data-plane-sync-check`
+> 每小时跑 `/opt/lemeng-sync-or-heal.sh`——解析 main 全 SHA → `--check` → **有漂移就先同步、后复核**
+> → 绿则投 `plane_sync=OK … healed=N: 文件`（自愈可见），红则 `plane_sync=ERR <原因>`
+> 进 `data_plane_probes` → OO → 企微。人工只在两处介入：**bootstrap 首次投递**（该脚本随清单
+> 投递，首次要用 `lemeng-sync.sh <全SHA>` 落一次）与**要删孤儿**（`--prune` 是显式决定，
+> 自动链路不带）。为什么不设「等部署完再同步」的闸门：`/opt` 是投递面、不是部署单元的一部分
+> （本 SOP §E.3 开头就是这么定的），把它挂在部署后面只会让 `plane_sync` 每次合并都红一段时间。
+
 五步：**取 lock**（按全 SHA 经 smart-proxy **公网 EIP** `113.250.177.229:4878`；控制面内网
 `10.0.0.8:4878` 被云安全组拦、**直连不通**，实测 code=000）→ **验 lock 自校验** → **逐条取件**
 （同目录临时文件 → sha256 断言 → 补模式 → 原子 `mv -f`；跨目录 rename 不原子）→ **最后**写
