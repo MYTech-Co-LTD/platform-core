@@ -83,8 +83,10 @@ function payloadOf(t) {
   const level = mapLevel(t)
   const systemBook = level === 'total' ? key(t.system_book_code) : key(t.system_book_code)
   const branch = level === 'store' ? key(t.branch_num) : '__ALL__'
-  const regionL1 = level === 'war_zone' || level === 'region_l2' ? key(t.war_zone) : '__ALL__'
-  const regionName = level === 'region_l2' ? key(t.region_l2) : '__ALL__'
+  // 计划侧归属：store 行也带上目标时的战区/小区（legacy store 目标 1723/1726 有值），
+  // 实际值按它归集；只有目标行缺战区时才由 mart 用期末 as-of 兜底。
+  const regionL1 = level === 'store' || level === 'war_zone' || level === 'region_l2' ? key(t.war_zone) : '__ALL__'
+  const regionName = level === 'store' || level === 'region_l2' ? key(t.region_l2) : '__ALL__'
   const delivery = t.metrics.delivery ?? null
   return {
     period: t.period,

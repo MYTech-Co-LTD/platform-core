@@ -5,7 +5,7 @@
 -- 兼容：v1/v2 提交缺 level ⇒ 按 store；缺 target_delivery ⇒ 回落 target_outbound；
 -- 空维度键统一落 __ALL__（total/区域行的哨兵）。
 
-select
+select distinct on (r['submission_id']::bigint)
     r['batch_id']::varchar as batch_id,
     {{ subject_org() }} as org,
     r['bizday']::date as bizday,
@@ -28,3 +28,5 @@ from read_parquet(
     's3://{{ var("zos_bucket") }}/{{ var("forms_submission_prefix") }}/bizday=*/batch_id=*/all.parquet'
 ) r
 where r['form_def_id'] = 'goal-monthly-store'
+-- 同一 submission 可能因回填修正被重新导出（新 batch_id）⇒ 取最新批次，避免旧 payload 参与
+order by r['submission_id']::bigint, r['batch_id']::varchar desc
