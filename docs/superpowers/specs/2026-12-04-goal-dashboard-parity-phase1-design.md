@@ -151,7 +151,7 @@ grain 统一为 `[period, level, system_book, region_l1, region_name, branch_num
    - 出库毛利率（outbound_profit_actual / outbound_amt_actual，`denominatorMetricId`）
 2. **品牌×指标**：多度量 `table`，`dims=[system_book]`，8 列：
    销售目标/销售金额/销售完成率/配送金额/配销比/配送毛利/配送毛利率（+品牌列）；
-   合计行用 table footer（P1 一并落地，通用能力，不另造组件）。
+   合计行 P1 只做**金额列**合计（table footer，通用能力）；比率列 footer 必须 Σ分子/Σ分母，放 P3。
 3. **战区门店平表**：`table`，`dims=[region_l1, region_name, branch_num]`，先只放 `level=store` 行；
    P1 先出 8 个关键列（销售目标/实际/完成率、配送目标/实际/完成率、当天销售、剩余日均销售目标），
    完整 13 列与三级树在 P2 由 `hierarchy_table` 替换。
@@ -165,6 +165,39 @@ grain 统一为 `[period, level, system_book, region_l1, region_name, branch_num
   复用现有 `ScopeKind='store'`（brand / region_l1 / region_name / branch_num）：
   门店级 scope 的用户看不到区域行（区域行 `branch_num='__ALL__'` 被 `IN (...)` 过滤），
   区域级 scope 按 `region_l1/region_name` 过滤；不新建 scope 子系统。
+
+## P1 拆分（降低风险）
+
+- **P1a（模型/数据，可独立验收）**：表单 v3 + legacy 目标回填 + `mart_goal_breakdown`
+  + `total_*`/`store_*` L1 指标 + 四指标逐期对账；不出报表。
+- **P1b（呈现切片）**：KPI 6 卡 + 品牌表 + 战区门店平表 + 新模板/报表生成；
+  依赖 P1a 的指标与 mart。
+
+## 迁移细节
+
+- **历史提交兼容**：v1/v2 表单提交缺 `level/region_l1/region_name` ⇒ 生成器按 `level='store'`
+  处理，战区/小区由 `region_asof` 从 `branch_num` 回填；不得静默丢行。
+- **`target_outbound` 别名**：v2 的 `target_outbound` 继续读作 `target_delivery`；
+  v3 新提交写 `target_delivery`。
+- **未映射目标**：legacy `breakdown_level` 为空的 21 条先按 `target_type/category` 映射；
+  映射不了的进对账报告并排除，不猜。
+- **total 行 sentinel**：`system_book`/`branch_num` 为空时统一写 `__ALL__`；
+  报表层过滤哨兵，指标按 level 钉死不受影响。
+- **目标值指标命名**：`lemeng:goal_target:<scheme>_<level>_<metric>`，
+  definition 明确「计划值，不是实际」；实际值 `lemeng:goal:<scheme>_<level>_<metric>_actual`，
+  完成率 `..._rate`。
+
+## 报表生成与退役
+
+- 新模板 `goal_dashboard_p1`（槽位：6 KPI + 品牌表 + 战区门店表）；
+  `goal-period-report.mjs` 增加模板选择，按 scheme 生成新报表实例。
+- 旧 `goal_achievement` / `goal_achievement_all` 报表在 P1b 验收通过后停用，
+  避免两套目标报表长期并行（重蹈“两个表单”的覆辙）。
+
+## 性能
+
+- P1b 首屏 ≈ 6 KPI + 8 列品牌 + 8 列战区 = 22 次查询；先量 p95，
+  超过 3s 则在 P1b 内先做批量查询端点（复用 R4 方案），不把慢留到 P3。
 
 ## 迁移
 
