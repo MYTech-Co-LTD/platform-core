@@ -113,7 +113,7 @@ actual_store as (
         coalesce(s.branch_num, d.branch_num, o.branch_num) as branch_num,
         s.sale_actual,
         d.delivery_actual,
-        o.outbound_amt_actual,
+        coalesce(d.delivery_actual, o.outbound_amt_actual) as outbound_amt_actual,
         o.outbound_profit_actual
     from sale_store s
     full outer join delivery_store d
