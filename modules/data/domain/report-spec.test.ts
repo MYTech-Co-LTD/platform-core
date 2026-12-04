@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseReportInput, parseReportSpec, MAX_PANELS, MAX_TEXT } from './report-spec'
+import { parseReportInput, parseReportSpec, CHART_TYPES, ReportSpecSchema, MAX_PANELS, MAX_TEXT } from './report-spec'
 
 const ok = {
   panels: [{
@@ -529,5 +529,70 @@ describe('交叉表多指标（W3）', () => {
   it('重复度量列 ⇒ 拒', () => {
     expect(parse({ ...base, measures: [{ metricId: 'm1' }, { metricId: 'm1' }] }))
       .toEqual({ ok: false, code: 'INVALID_SPEC' })
+  })
+})
+
+describe('层级表 hierarchy_table（P2，#3123）', () => {
+  const lv = (level: string, dims: string[], m: (s: string) => string) => ({
+    level, dims,
+    measures: [
+      { metricId: m('sale_actual'), label: '销售金额', format: 'currency' as const },
+      { metricId: m('sale_rate'), label: '销售完成率', format: 'percent' as const, target: 1, colorSemantics: 'target' as const },
+    ],
+  })
+  const tree = (levels: unknown[]) => ({
+    panels: [{ chart: 'hierarchy_table', title: '门店战区', args: {}, levels }],
+  })
+  const issueCodes = (input: unknown): string[] => {
+    const parsed = ReportSpecSchema.safeParse(input)
+    return parsed.success ? [] : [...new Set(parsed.error.issues.map((i) => i.message))]
+  }
+
+  it('★ 合法三层树通过；层维度逐层变细、列形状逐层一致', () => {
+    const spec = tree([
+      lv('war_zone', ['region_l1'], (s) => `wz:${s}`),
+      lv('region_l2', ['region_l1', 'region_name'], (s) => `rl:${s}`),
+      lv('store', ['region_l1', 'region_name', 'system_book', 'branch_num'], (s) => `st:${s}`),
+    ])
+    expect(parseReportSpec(spec).ok).toBe(true)
+    expect(CHART_TYPES).toContain('hierarchy_table')
+  })
+
+  it('★ 写侧 fail-closed：层重复 / 层序倒置 / 子层缺父层维度 / 列形状不一致 / 缺 label / 排序列越界', () => {
+    expect(issueCodes(tree([lv('war_zone', ['region_l1'], (s) => s), lv('war_zone', ['region_l1'], (s) => s)]))).toContain('HIERARCHY_LEVEL_UNIQUE')
+    expect(issueCodes(tree([lv('store', ['branch_num'], (s) => s), lv('war_zone', ['branch_num'], (s) => s)]))).toContain('HIERARCHY_LEVEL_ORDER')
+    expect(issueCodes(tree([
+      lv('war_zone', ['region_l1', 'system_book'], (s) => s),
+      lv('region_l2', ['region_l1', 'region_name'], (s) => s),
+    ]))).toContain('HIERARCHY_DIMS_PREFIX')
+    expect(issueCodes(tree([
+      lv('war_zone', ['region_l1'], (s) => s),
+      { ...lv('region_l2', ['region_l1', 'region_name'], (s) => s), measures: [lv('x', ['x'], (s) => s).measures[0]!] },
+    ]))).toContain('HIERARCHY_MEASURE_SHAPE')
+    expect(issueCodes(tree([
+      lv('war_zone', ['region_l1'], (s) => s),
+      { ...lv('region_l2', ['region_l1', 'region_name'], (s) => s), measures: [{ metricId: 'a' }, { metricId: 'b', label: '完成率', format: 'percent' as const }] },
+    ]))).toContain('HIERARCHY_MEASURE_LABEL_REQUIRED')
+    expect(issueCodes(tree([
+      { ...lv('war_zone', ['region_l1'], (s) => s), sortBy: 5 },
+      lv('region_l2', ['region_l1', 'region_name'], (s) => s),
+    ]))).toContain('HIERARCHY_SORT_MEASURE_RANGE')
+    expect(issueCodes(tree([
+      { ...lv('war_zone', ['region_l1'], (s) => s), mobileMeasures: [0, 9] },
+      lv('region_l2', ['region_l1', 'region_name'], (s) => s),
+    ]))).toContain('HIERARCHY_MOBILE_MEASURE_RANGE')
+  })
+
+  it('层内指标重复 ⇒ HIERARCHY_MEASURE_UNIQUE；层数 1 或 5、白名单外的键 ⇒ 不通过', () => {
+    expect(issueCodes(tree([
+      { ...lv('war_zone', ['region_l1'], () => 'same'), measures: [
+        { metricId: 'same', label: 'A' }, { metricId: 'same', label: 'B' },
+      ] },
+      lv('region_l2', ['region_l1', 'region_name'], (s) => s),
+    ]))).toContain('HIERARCHY_MEASURE_UNIQUE')
+    expect(parseReportSpec(tree([lv('war_zone', ['region_l1'], (s) => s)])).ok).toBe(false)
+    const five = Array.from({ length: 5 }, (_, i) => lv('total', [`d${i}`], (s) => s))
+    expect(parseReportSpec(tree(five)).ok).toBe(false)
+    expect(parseReportSpec({ panels: [{ ...tree([lv('war_zone', ['region_l1'], (s) => s), lv('store', ['region_l1', 'branch_num'], (s) => s)]).panels[0], selectSql: 'select 1' }] }).ok).toBe(false)
   })
 })

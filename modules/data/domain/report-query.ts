@@ -64,6 +64,10 @@ export function panelQueryBodyOf(
   p: DataPanel,
   args: Record<string, unknown>,
 ): Record<string, unknown> {
+  // 层级表（P2）是自取面板：没有「面板级」的单条查询体，逐层逐度量走 hierarchyLevelBodiesOf。
+  if (p.chart === 'hierarchy_table') {
+    throw new Error('hierarchy_table 是自取面板：查询体请用 hierarchyLevelBodiesOf(panel, levelIndex, args)')
+  }
   if (p.chart === 'kpi' || p.chart === 'bullet') return { metricId: p.metricId, args: { ...args, total: true } }
   // 迷你趋势：单维度（bizday）日粒度切片 + 显式合计（大字当前值）一次拿全。
   if (p.chart === 'sparkline') {
@@ -108,6 +112,27 @@ export function panelQueryBodyOf(
   if (slice.limit !== undefined) body.limit = slice.limit
   if (slice.total !== undefined) body.total = slice.total
   return body
+}
+
+export type HierarchyTablePanel = Extract<DataPanel, { chart: 'hierarchy_table' }>
+
+/**
+ * 层级表某层的逐度量查询体（P2）：每条 = 一次现成的服务端分组查询（`dimensions` = 本层 dims）。
+ * 与多度量宽表同形 ⇒ R4 去重与结果缓存照常命中；args 由调用方用 `panelArgsOf` 装配好传入。
+ * @param p 层级表面板
+ * @param levelIndex 层下标（0 = 最粗层）
+ * @param args 已装配的面板 args（期间/门店/共享筛选都在里面）
+ */
+export function hierarchyLevelBodiesOf(
+  p: HierarchyTablePanel,
+  levelIndex: number,
+  args: Record<string, unknown>,
+): Array<{ body: Record<string, unknown>; measure: number }> {
+  const level = p.levels[levelIndex]
+  if (level === undefined) {
+    throw new Error(`hierarchyLevelBodiesOf: 第 ${levelIndex} 层不存在（共 ${p.levels.length} 层）`)
+  }
+  return level.measures.map((m, mi) => ({ body: { metricId: m.metricId, args, dimensions: level.dims }, measure: mi }))
 }
 
 /**
