@@ -2658,3 +2658,43 @@ metrics:
     source: lemeng
     freshness_sla_days: 2
 
+
+  # ── 供应链出库板块（P3 S1，2026-12-05）：transfer 域按 store×日事实，三层由 dims 聚合 ──
+  # 不钉 level：store 级事实按不同的 region dims 分组即得战区/小区/门店三层（hierarchy_table 消费）。
+  - name: 'lemeng:outbound:breakdown_amount'
+    label: 配送金额（供应链出库）
+    unit: 元
+    definition: >-
+      供应链出库的配送金额 = transfer 域 r_net 合计；只含考核战区门店（legacy 供应链出库口径）。
+    expression: 'sum(mart_outbound_breakdown.delivery_amount)'
+    grain: [system_book, bizday, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:outbound:breakdown_profit'
+    label: 配送毛利（供应链出库）
+    unit: 元
+    definition: >-
+      供应链出库的配送毛利 = transfer 域 g_gross 合计；成本缺失时按事实原值（不补 0）。
+    expression: 'sum(mart_outbound_breakdown.delivery_profit)'
+    grain: [system_book, bizday, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:outbound:breakdown_margin'
+    label: 配送毛利率（供应链出库）
+    unit: '%'
+    definition: >-
+      供应链出库的配送毛利率 = Σ配送毛利 / Σ配送金额；比率在服务端按 Σ分子/Σ分母 聚合。
+    ratio:
+      numerator: 'sum(mart_outbound_breakdown.delivery_profit)'
+      denominator: 'sum(mart_outbound_breakdown.delivery_amount)'
+    grain: [system_book, bizday, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
