@@ -1175,6 +1175,17 @@ describe('多度量宽表（W1）', () => {
     // 两张表的 15 个指标都发出了查询
     expect(new Set(bodies.flatMap((b) => b.queries.map((q) => q.metricId))).size).toBe(15)
   })
+
+  it('★ 声明了 dims ⇒ 每条度量查询都带 dimensions（服务端分组；#3127 真机缺陷）', async () => {
+    // 此前 dims 单独出现（无 slice）时不下推 ⇒ 查询按原始粒度返回，表里全是粒度键列、
+    // 行数 = 明细行数（目标看板「品牌×指标」出了 239 行门店）。
+    stub({ panels: [wide] }, { m1: okM1, m2: okM2 }, new Set())
+    renderView()
+    expect(await screen.findByText('¥10.00')).toBeInTheDocument()
+    const bodies = queryBodies()
+    expect(bodies).toHaveLength(2)
+    for (const b of bodies) expect(b.dimensions).toEqual(['branch_num'])
+  })
 })
 
 describe('表格条件格式（W2）', () => {

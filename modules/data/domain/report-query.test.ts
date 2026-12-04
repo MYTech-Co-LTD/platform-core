@@ -278,6 +278,22 @@ describe('多度量宽表（W1）：panelQueryBodyOf 取第一个度量，切片
       total: true,
     })
   })
+
+  it('★ 声明了 dims 而无 slice ⇒ 照样下推 dimensions（服务端分组；#3127 真机缺陷）', () => {
+    // 多度量宽表 = 「同一维度粒度上并排多个指标」的**聚合表**。此前只在有 slice 时才下推
+    // dimensions ⇒ 查询按原始粒度返回：目标看板「品牌×指标」表出了 239 行门店、带 period/bizday/level。
+    const { slice: _slice, ...noSlice } = panel
+    expect(panelQueryBodyOf(noSlice as never, { system_book: '3120' })).toEqual({
+      metricId: 'm:sales',
+      args: { system_book: '3120' },
+      dimensions: ['branch_num'],
+    })
+  })
+
+  it('dims 为空且无 slice ⇒ 不带 dimensions（原始明细形态不变）', () => {
+    const { slice: _slice, dims: _dims, ...bare } = panel
+    expect(panelQueryBodyOf({ ...bare, dims: [] } as never, {})).toEqual({ metricId: 'm:sales', args: {} })
+  })
 })
 
 describe('交叉表多指标（W3）：查询体取首度量 + 行列维度', () => {
