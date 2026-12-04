@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.436.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.435.0...v0.436.0) - 2026-12-04
+- 【新增】goals: P3 S1 供应链出库树（新 mart + 3 指标 + 看板面板）(#3137) ([#3138](https://github.com/MYTech-Co-LTD/platform-core/pull/3138), [96c5663](https://github.com/MYTech-Co-LTD/platform-core/commit/96c5663a29edd51d4b7acaaf7079c86c6d0ca5be))
+
+
 ## [0.435.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.434.0...v0.435.0) - 2026-12-04
 - 【修复】ops: /opt 投递发现即修，并堵住 plane_sync 假绿 ([#3134](https://github.com/MYTech-Co-LTD/platform-core/pull/3134), [b78bf6e](https://github.com/MYTech-Co-LTD/platform-core/commit/b78bf6eb82b10429f5354db0ca405ae05c88c310))
 - 【新增】data: hierarchy_table 层级表面板与目标看板三级树 ([#3135](https://github.com/MYTech-Co-LTD/platform-core/pull/3135), [379099f](https://github.com/MYTech-Co-LTD/platform-core/commit/379099f5d9e9d2930aca46a06834f1167de53535))
