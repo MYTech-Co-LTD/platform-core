@@ -72,8 +72,8 @@ P1 只做前者 + 能用现有组件交付的 KPI/品牌/战区平表；层级�
 {
   "sale": "lemeng:retail:net_sales",
   "delivery": "lemeng:branch:transfer_money",
-  "outbound_amt": "lemeng:outbound:amount",
-  "outbound_profit": "lemeng:outbound:gross_profit"
+  "outbound_amt": "lemeng:branch:transfer_money",
+  "outbound_profit": "lemeng:goal:outbound_profit"
 }
 ```
 
@@ -106,6 +106,20 @@ P1 只做前者 + 能用现有组件交付的 KPI/品牌/战区平表；层级�
 **不新建事实表**：实际值仍来自 `fct_retail_sale` / `fct_branch_indicator` / `fct_hq_outbound`，
 只在生成器里按新维度聚合。战区/小区名由生成器 join `dim_lemeng_branch` 的**最新快照**
 （`distinct on (system_book, branch_num)`）得到，不修改事实表 grain。
+
+### 指标口径（2026-11 对账后定案）
+
+- `sale`：平台 `net_sales`（净额为准；legacy `total_sale` 差 +849.46，已知）。
+- `delivery` = `outbound_amt` = `transfer_money`：
+  **自有配送 + 批发中客户为战区内门店的金额**。`transfer_money` 已含 64188 批发客户
+  按门店映射的部分，因此数值上等于 legacy 的 delivery/outbound_amt（差 +1,336.26，0.017%）。
+  ⚠️ 不能用 `lemeng:outbound:amount`：它是「自有配送 + 外部批发」，会多 35%。
+- `outbound_profit` = **自有配送毛利（3120 transfer）+ 批发客户为战区内门店的毛利
+  （64188 `client_kind='体系内门店'`）**；2026-11 实算 752,935.84，legacy 752,861.10（差 74.74）。
+  需要 `fct_hq_outbound` 带 `client_kind`/客户归属门店退化维（来自 `dim_lemeng_client`），
+  **不新建事实**；批发行按客户归属门店/战区下钻，不按 `branch_num=99`。
+- 区域/门店下钻：批发客户行用 `dim_lemeng_client.home_system_book/home_branch_num/region`
+  归属到门店/战区；配送行按调入门店归属。
 
 ### L1 指标（`dbt/semantics/l1_metrics.yml`）
 
