@@ -17,7 +17,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const r = await checkHealth(pool)
     console.log(
-      `notify-health: dead=${r.dead} deadPermanent=${r.deadPermanent} stale=${r.stale} workers=${r.workers} `
+      `notify-health: dead=${r.dead} deadPermanent=${r.deadPermanent} deadConfig=${r.deadConfig} stale=${r.stale} workers=${r.workers} `
       + `oldestPending=${r.oldestPendingSeconds}s failedLastHour=${r.failedLastHour} `
       + `channelErrors=${r.channelErrors} `
       + `noRecipients=${r.eventsNoRecipients} noChannel=${r.eventsNoChannel} invalid=${r.eventsInvalid}`)

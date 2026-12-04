@@ -103,6 +103,18 @@ describePg('seedBuiltin', () => {
     // 只用 in_app：企微通道本身可能正是坏掉的那个（坏通道报坏消息 = 自欺）
     expect(stale.rows[0].channels).toEqual(['inapp_default'])
   })
+
+  it('★ 售后规则的通道按模板实际内容派生：decided 只有 in_app，pending 三条全有（#3074 后续）', async () => {
+    await seedBuiltin(pool, {}, [ORG])
+    const decided = await pool.query(
+      "select channels from notify.rule where org=$1 and event_key='aftersales.employee_approval.decided'", [ORG])
+    // decided 的模板刻意没有 wechat_oa 内容（公众号模板待运营建）⇒ 规则不得选 wechat_default，
+    // 否则每次决策都渲染失败（missing_channel:wechat_oa）→ dead（attempts=0）。
+    expect(decided.rows[0].channels).toEqual(['inapp_default'])
+    const pending = await pool.query(
+      "select channels from notify.rule where org=$1 and event_key='aftersales.employee_approval.pending'", [ORG])
+    expect(pending.rows[0].channels).toEqual(['wecom_default', 'inapp_default', 'wechat_default'])
+  })
 })
 
 describePg('seedBuiltin：声明了 defaults 的事件必须真的有派生规则（Wave 2.3）', () => {
