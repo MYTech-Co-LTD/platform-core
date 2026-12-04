@@ -1863,7 +1863,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级销售计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_sale end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1877,7 +1877,7 @@ metrics:
       total 级销售完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_sale end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2057,7 +2057,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级销售计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_target end)'
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_sale end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2071,7 +2071,7 @@ metrics:
       store 级销售完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
       numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_target end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_sale end)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
