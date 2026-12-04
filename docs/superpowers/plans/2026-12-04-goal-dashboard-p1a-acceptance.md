@@ -1,0 +1,57 @@
+# 目标看板 P1a 真机验收（2026-12-04）
+
+> 设计：`2026-12-04-goal-dashboard-parity-phase1-design.md`
+> 计划：`2026-12-04-goal-dashboard-p1a.md`
+> 代码：#3069（P1a）+ #3070 / #3079 / #3081 / #3085 / #3087（真机修复）
+> 生产：`platform-core-shanhai`（app）`dep_x`、`platform-core-shanhai-data`（data）`dep_huNETzCdX_YgAFjs`
+> 验收时间：2026-12-04（北京时间）
+
+## 1. 交付物
+
+- 表单 `goal-monthly-store` v3（level / region_l1 / region_name / 4 个目标字段）已发布；
+- legacy 目标回填 **1850 条**：store 1723 / region_l2 91 / war_zone 28 / total 8；21 条品类级目标进 unmapped，不硬塞；
+- forms 湖本轮导出 2248 条（历史 398 + 新增 1850），`stg_goal_breakdown_values` 覆盖 2024-11 ~ 2026-12；
+- `mart_goal_outbound`：自有配送（3120）+ 批发客户为战区门店（64188 体系内），as-of 战区；
+- `mart_goal_breakdown`：4 指标 × 4 层级，level 用 `case when` 钉级防双计；实际值按考核战区过滤；
+- 30 条 L1（`total_*` / `store_*`：4 实际 + 4 目标 + 4 完成率 + 配销比/出库毛利率/时间进度），`sync --check` 无漂移。
+
+## 2. dbt 真机
+
+```
+dbt goals: PASS=12 WARN=0 ERROR=0
+assert_mart_goal_outbound_grain_unique          PASS
+audit_mart_goal_outbound_conservation           PASS
+assert_mart_goal_breakdown_grain_unique         PASS
+audit_mart_goal_breakdown_conservation          PASS
+```
+
+`mart_goal_breakdown` 2026-11：store 252 / region_l2 33 / war_zone 12 / total 1。
+
+## 3. 四指标对账（2026-11 整月，考核战区）
+
+| 指标 | legacy | 平台 P1a | 差异 | 原因 |
+|---|---:|---:|---:|---|
+| sale | 15,023,888.81 | 15,026,808.87 | +2,920.06 | 平台净额口径（+849.46）+ 战区 as-of（+2,070.60） |
+| delivery | 7,834,182.66 | 7,835,327.92 | +1,145.26 | 战区 as-of vs legacy 当前归属 |
+| outbound_amt | 7,834,182.66 | 7,835,327.92 | +1,145.26 | 同上（出库金额 = 门店配送实际） |
+| outbound_profit | 752,861.10 | 752,924.26 | +63.16 | legacy 品类过滤（水果/标品耗材）+ as-of |
+
+2026-12 MTD（截至最后一次物化）：
+
+- sale 1,373,197.28
+- delivery / outbound_amt 1,092,297.90
+- outbound_profit 113,654.44（与 legacy 12-01..03 MTD 逐分一致）
+
+## 4. 已知问题（不掩盖）
+
+1. **forms 日导出未恢复**：`platform-core-shanhai-data` 的 `forms-console` 服务 env 缺 `FORMS_TOKEN`，workspace `forms` 连接是旧密文（401）。本轮用一次性 `forms:view` PAT 手工导出后**已删除该 PAT**；日常 00:20 管线仍会失败，需协调者在控制台新建 PAT 写入服务 env 并更新连接。
+2. **战区 as-of vs legacy 当前归属**：平台按 `region_asof` 取历史时点战区（2026-12-02 立的全平台唯一规则），legacy 用当前 `dim_branch`。上表 1,145.26 / 2,070.60 的差异来自这里，不是聚合错误。是否为目标看板单独回退到「当前归属」，需产品裁决。
+3. **outbound_profit 品类过滤未复刻**：legacy 只计水果/标品耗材，平台出库事实没有品类列（`fct_hq_outbound` 无 category）。63.16 属此；P2 接 item-level 出库时补。
+4. **legacy total 目标与门店目标之和不等**：2026-11 total target_sale 18,915,419 vs store 合计 19,215,419（legacy 原始数据如此）；平台按 total 行呈现，不重算。
+5. **forms 湖导出页大小**：服务端单次上限 2000，本轮用 `after_id=0/1500` 两页手工导出；若日增量 >2000，现有管线会因 `ctl.die` 拒绝写湖，需要分页或调调度。
+
+## 5. P1b 入口
+
+- 用 `total_*` / `store_*` 指标组合 6 KPI + 品牌表 + 战区门店表；
+- 新模板 `goal_dashboard_p1`，旧 `goal_achievement*` 报表在 P1b 验收后停用；
+- 22 次查询/页先量 p95，超 3s 先做批量查询端点。
