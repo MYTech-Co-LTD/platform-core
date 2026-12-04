@@ -332,6 +332,14 @@ describe('deriveTotalable —— 可加判定（spec §8.4：表达式形状的�
           `lemeng:goal:monthly_store_breakdown_${lv}_pace`,
         ]
       }).flat(),
+      // 目标层级树（P2，#3123）：战区/小区两层的四个比率 + 门店层新增的配销比目标，都是 ratio，不可加
+      ...['war_zone', 'region_l2'].flatMap((lv) => [
+        `lemeng:goal:monthly_store_breakdown_${lv}_sale_rate`,
+        `lemeng:goal:monthly_store_breakdown_${lv}_delivery_rate`,
+        `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio_target`,
+        `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio`,
+      ]),
+      'lemeng:goal:monthly_store_breakdown_store_delivery_sale_ratio_target',
     ])
     for (const row of rows) {
       expect(row.totalable, `${row.id} 的 totalable 与 expression 形状不符`).toBe(!NOT_TOTALABLE.has(row.id))
@@ -852,6 +860,21 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
           `lemeng:goal:monthly_store_breakdown_${lv}_pace`,
         ]
       }).flat(),
+      // 目标层级树（P2，#3123）：同上，读各层 level 表（forms 湖 + 乐檬 marts），不是单一湖资产
+      ...['war_zone', 'region_l2', 'store'].flatMap((lv) => [
+        `lemeng:goal:monthly_store_breakdown_${lv}_daily_sale_actual`,
+        `lemeng:goal:monthly_store_breakdown_${lv}_daily_delivery_actual`,
+        `lemeng:goal:monthly_store_breakdown_${lv}_remaining_daily_sale_target`,
+        `lemeng:goal:monthly_store_breakdown_${lv}_remaining_daily_delivery_target`,
+        `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio_target`,
+      ]),
+      ...['war_zone', 'region_l2'].flatMap((lv) => [
+        ...['sale', 'delivery'].map((m) => `lemeng:goal:monthly_store_breakdown_${lv}_${m}_actual`),
+        ...['sale', 'delivery'].map((m) => `lemeng:goal_target:monthly_store_breakdown_${lv}_${m}`),
+        ...['sale', 'delivery'].map((m) => `lemeng:goal:monthly_store_breakdown_${lv}_${m}_rate`),
+        `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio`,
+        `lemeng:goal:monthly_store_breakdown_${lv}_outbound_profit_actual`,
+      ]),
     ])
     expect(rows.filter((r) => (r.freshnessRelations ?? []).length > 0).length)
       .toBe(rows.length - KNOWN_NO_SOURCES.size)
