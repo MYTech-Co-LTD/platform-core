@@ -1851,7 +1851,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级销售实际值；按 level 钉级，跨级求和不会双计。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_actual end)'
+    expression: 'sum(mart_goal_breakdown_total.sale_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1863,7 +1863,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级销售计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_sale end)'
+    expression: 'sum(mart_goal_breakdown_total.target_sale)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1876,8 +1876,8 @@ metrics:
     definition: >-
       total 级销售完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_sale end)'
+      numerator: 'sum(mart_goal_breakdown_total.sale_actual)'
+      denominator: 'sum(mart_goal_breakdown_total.target_sale)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1889,7 +1889,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级配送实际值；按 level 钉级，跨级求和不会双计。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_actual end)'
+    expression: 'sum(mart_goal_breakdown_total.delivery_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1901,7 +1901,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级配送计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_delivery end)'
+    expression: 'sum(mart_goal_breakdown_total.target_delivery)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1914,8 +1914,8 @@ metrics:
     definition: >-
       total 级配送完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_delivery end)'
+      numerator: 'sum(mart_goal_breakdown_total.delivery_actual)'
+      denominator: 'sum(mart_goal_breakdown_total.target_delivery)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1927,7 +1927,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级供应链出库金额实际值；按 level 钉级，跨级求和不会双计。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_actual end)'
+    expression: 'sum(mart_goal_breakdown_total.outbound_amt_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1939,7 +1939,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级供应链出库金额计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_outbound_amt end)'
+    expression: 'sum(mart_goal_breakdown_total.target_outbound_amt)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1952,8 +1952,8 @@ metrics:
     definition: >-
       total 级供应链出库金额完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_outbound_amt end)'
+      numerator: 'sum(mart_goal_breakdown_total.outbound_amt_actual)'
+      denominator: 'sum(mart_goal_breakdown_total.target_outbound_amt)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1965,7 +1965,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级供应链出库毛利实际值；按 level 钉级，跨级求和不会双计。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_actual end)'
+    expression: 'sum(mart_goal_breakdown_total.outbound_profit_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1977,7 +1977,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 total 级供应链出库毛利计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_outbound_profit end)'
+    expression: 'sum(mart_goal_breakdown_total.target_outbound_profit)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -1990,8 +1990,8 @@ metrics:
     definition: >-
       total 级供应链出库毛利完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.target_outbound_profit end)'
+      numerator: 'sum(mart_goal_breakdown_total.outbound_profit_actual)'
+      denominator: 'sum(mart_goal_breakdown_total.target_outbound_profit)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2004,8 +2004,8 @@ metrics:
     definition: >-
       total 级配销比 = Σ配送实际 / Σ销售实际；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_actual end)'
+      numerator: 'sum(mart_goal_breakdown_total.delivery_actual)'
+      denominator: 'sum(mart_goal_breakdown_total.sale_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2018,8 +2018,8 @@ metrics:
     definition: >-
       total 级出库毛利率 = Σ出库毛利 / Σ出库金额；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_actual end)'
+      numerator: 'sum(mart_goal_breakdown_total.outbound_profit_actual)'
+      denominator: 'sum(mart_goal_breakdown_total.outbound_amt_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2032,8 +2032,8 @@ metrics:
     definition: >-
       total 级时间进度 = Σ已过天数 / Σ总天数；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.days_elapsed::numeric end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.total_days end)'
+      numerator: 'sum(mart_goal_breakdown_total.days_elapsed::numeric)'
+      denominator: 'sum(mart_goal_breakdown_total.total_days)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2045,7 +2045,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级销售实际值；按 level 钉级，跨级求和不会双计。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_actual end)'
+    expression: 'sum(mart_goal_breakdown_store.sale_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2057,7 +2057,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级销售计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_sale end)'
+    expression: 'sum(mart_goal_breakdown_store.target_sale)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2070,8 +2070,8 @@ metrics:
     definition: >-
       store 级销售完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_sale end)'
+      numerator: 'sum(mart_goal_breakdown_store.sale_actual)'
+      denominator: 'sum(mart_goal_breakdown_store.target_sale)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2083,7 +2083,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级配送实际值；按 level 钉级，跨级求和不会双计。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_actual end)'
+    expression: 'sum(mart_goal_breakdown_store.delivery_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2095,7 +2095,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级配送计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_delivery end)'
+    expression: 'sum(mart_goal_breakdown_store.target_delivery)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2108,8 +2108,8 @@ metrics:
     definition: >-
       store 级配送完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_delivery end)'
+      numerator: 'sum(mart_goal_breakdown_store.delivery_actual)'
+      denominator: 'sum(mart_goal_breakdown_store.target_delivery)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2121,7 +2121,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级供应链出库金额实际值；按 level 钉级，跨级求和不会双计。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_actual end)'
+    expression: 'sum(mart_goal_breakdown_store.outbound_amt_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2133,7 +2133,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级供应链出库金额计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_outbound_amt end)'
+    expression: 'sum(mart_goal_breakdown_store.target_outbound_amt)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2146,8 +2146,8 @@ metrics:
     definition: >-
       store 级供应链出库金额完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_outbound_amt end)'
+      numerator: 'sum(mart_goal_breakdown_store.outbound_amt_actual)'
+      denominator: 'sum(mart_goal_breakdown_store.target_outbound_amt)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2159,7 +2159,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级供应链出库毛利实际值；按 level 钉级，跨级求和不会双计。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_actual end)'
+    expression: 'sum(mart_goal_breakdown_store.outbound_profit_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2171,7 +2171,7 @@ metrics:
     unit: 元
     definition: >-
       目标看板 store 级供应链出库毛利计划值（不是实际）；按 level 钉级。
-    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_outbound_profit end)'
+    expression: 'sum(mart_goal_breakdown_store.target_outbound_profit)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2184,8 +2184,8 @@ metrics:
     definition: >-
       store 级供应链出库毛利完成率 = Σ实际 / Σ目标；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.target_outbound_profit end)'
+      numerator: 'sum(mart_goal_breakdown_store.outbound_profit_actual)'
+      denominator: 'sum(mart_goal_breakdown_store.target_outbound_profit)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2198,8 +2198,8 @@ metrics:
     definition: >-
       store 级配销比 = Σ配送实际 / Σ销售实际；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_actual end)'
+      numerator: 'sum(mart_goal_breakdown_store.delivery_actual)'
+      denominator: 'sum(mart_goal_breakdown_store.sale_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2212,8 +2212,8 @@ metrics:
     definition: >-
       store 级出库毛利率 = Σ出库毛利 / Σ出库金额；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_actual end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_actual end)'
+      numerator: 'sum(mart_goal_breakdown_store.outbound_profit_actual)'
+      denominator: 'sum(mart_goal_breakdown_store.outbound_amt_actual)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
@@ -2226,8 +2226,8 @@ metrics:
     definition: >-
       store 级时间进度 = Σ已过天数 / Σ总天数；按 level 钉级。
     ratio:
-      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.days_elapsed::numeric end)'
-      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.total_days end)'
+      numerator: 'sum(mart_goal_breakdown_store.days_elapsed::numeric)'
+      denominator: 'sum(mart_goal_breakdown_store.total_days)'
     grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
     owner: data-platform
     tier: experimental
