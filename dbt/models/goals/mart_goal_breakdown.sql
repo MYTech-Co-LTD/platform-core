@@ -14,12 +14,33 @@
 --
 -- 口径细节见 spec 2026-12-04-goal-dashboard-parity-phase1-design.md。
 
-with target_rows as (
+-- store 目标同一 (period, 账套, 门店) 可能有两份：历史 v2 提交（无战区）与本次回填的 v3
+-- （带战区）。按门店去重，**优先带战区的行**（region_l1 <> '__ALL__' 排前），否则会重复。
+with store_rows as (
+    select distinct on (period, system_book, branch_num)
+        period, 'store'::text as level, system_book, region_l1, region_name, branch_num,
+        target_sale, target_delivery, target_outbound_amt, target_outbound_profit
+    from {{ ref('stg_goal_breakdown_values') }}
+    where level = 'store'
+      and branch_num <> '__ALL__'
+    order by period, system_book, branch_num,
+             (case when region_l1 = '__ALL__' then 1 else 0 end),
+             submitted_at desc
+),
+
+other_rows as (
     select distinct on (period, level, system_book, region_l1, region_name, branch_num)
         period, level, system_book, region_l1, region_name, branch_num,
         target_sale, target_delivery, target_outbound_amt, target_outbound_profit
     from {{ ref('stg_goal_breakdown_values') }}
+    where level in ('total', 'war_zone', 'region_l2')
     order by period, level, system_book, region_l1, region_name, branch_num, submitted_at desc
+),
+
+target_rows as (
+    select * from store_rows
+    union all
+    select * from other_rows
 ),
 
 intervals as (
@@ -73,7 +94,7 @@ target_store as (
         coalesce(nullif(t.region_name, '__ALL__'), r.region_name, '__ALL__') as region_name,
         t.branch_num,
         t.target_sale, t.target_delivery, t.target_outbound_amt, t.target_outbound_profit
-    from target_rows t
+    from store_rows t
     left join region_at_end r
       on r.period = t.period
      and r.system_book = t.system_book
@@ -189,8 +210,7 @@ target_levels as (
     union all
     select period, level, system_book, region_l1, region_name, branch_num,
            target_sale, target_delivery, target_outbound_amt, target_outbound_profit
-    from target_rows
-    where level in ('total', 'war_zone', 'region_l2')
+    from other_rows
 ),
 
 final as (
