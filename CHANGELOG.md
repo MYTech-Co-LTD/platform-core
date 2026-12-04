@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.430.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.430.0...v0.430.1) - 2026-12-04
+- 【修复】goals: 目标行按门店去重，优先带战区 ([#3094](https://github.com/MYTech-Co-LTD/platform-core/pull/3094), [78d797b](https://github.com/MYTech-Co-LTD/platform-core/commit/78d797b78455264bff6e5f3597fbd40793109798))
+
+
 ## [0.430.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.429.0...v0.430.0) - 2026-12-04
 - 【新增】goals: 目标战区归属改为计划侧 ([#3092](https://github.com/MYTech-Co-LTD/platform-core/pull/3092), [4ba2826](https://github.com/MYTech-Co-LTD/platform-core/commit/4ba2826d088e57bc1f6ea1855e7f88e21a70c321))
 
