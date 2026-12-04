@@ -90,3 +90,12 @@ audit_mart_goal_breakdown_conservation          PASS
 真机过程中修掉的 5 个缺陷（均已合入 main）：目标指标 id 命名空间、sale 目标列名、
 mart 缺 org 主体列、历史 store 缺 system_book 导致同店两份、比率分组产生 `__ALL__` 空组、
 战区表缺 system_book 维度。
+
+## 7. 调度切换与旧报表退役（2026-12-04，#3116/#3117）
+
+- 调度 `goal.period_report` 改用 `--apply --template goal_dashboard_p1`：新期自动产出
+  「目标看板 · <period>」并回填 `goals.goal_period.report_id`（合并即部署 v656 后真机跑过，
+  存量期幂等跳过、链接正确）。
+- 旧 `goal_achievement` 期实例 3 张已停用：只撤 `published_version_id`（版本行全保留，
+  republish 即可恢复），不删行。
+- 回滚路径：调度参数改回 `--template goal_achievement`；或对旧报表 id 重新 publish。
