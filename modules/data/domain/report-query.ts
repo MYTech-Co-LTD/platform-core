@@ -12,6 +12,8 @@
 //  · 无 slice ⇒ body **只有** `{metricId, args}`：90% 的存量报表逐字节一致；也不把「没声明
 //    分组」静默变成 `dimensions: []`（那是**显式合计**形态，语义完全不同）。
 //  · `dimensions` 回退顺序 = `slice.dimensions` → 面板 `dims`；两者都空时**不发**。
+//  · 多度量宽表（W1）声明了 `dims` 就下推 `dimensions`（宽表 = 聚合表；无 slice 时也下推，
+//    #3127）；单度量表无 slice 时不发（原始明细形态是既有语义）。
 //
 // ⚠️ args 的开放键名（租户自定义过滤参数）安全性全押在服务端 `authorize` 那条链上
 //    （unknown_param 拒绝 + 保留键闸 + literal/rangeLiteral 转义）——本文件只负责**原样转发**，
@@ -81,7 +83,14 @@ export function panelQueryBodyOf(
     const first = p.measures[0]!
     const mBody: Record<string, unknown> = { metricId: first.metricId, args }
     const mSlice = p.slice
-    if (mSlice === undefined) return mBody
+    if (mSlice === undefined) {
+      // 宽表是「同一维度粒度上并排多个指标」的**聚合表**：声明了 dims 就必须服务端分组。
+      // 不下推 = 按指标原始粒度返回明细 ⇒ 表里全是粒度键列、行数 = 明细行数
+      // （2026-12-04 真机缺陷 #3127：目标看板「品牌×指标」出了 239 行门店而不是 2 行品牌）。
+      // 与单度量表的有意差别：单度表的 `dims` 只用于行展开分组，原始明细形态是既有语义，不动。
+      if (p.dims.length > 0) mBody.dimensions = p.dims
+      return mBody
+    }
     const mDims = mSlice.dimensions ?? p.dims
     if (mSlice.dimensions !== undefined || mDims.length > 0) mBody.dimensions = mDims
     if (mSlice.orderBy !== undefined) mBody.orderBy = mSlice.orderBy

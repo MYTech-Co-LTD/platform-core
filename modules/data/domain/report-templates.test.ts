@@ -1,6 +1,7 @@
 // report-templates.test.ts — 模板槽位（R2）：必填/可选/未知槽与 schema 收口。
 import { describe, expect, it } from 'vitest'
 import { GOAL_DASHBOARD_VALUES, compileTemplate, REPORT_TEMPLATES, templateById } from './report-templates'
+import { panelQueryBodyOf } from './report-query'
 import { lintReportSpec } from './report-lint'
 import { ReportSpecSchema } from './report-spec'
 
@@ -122,5 +123,21 @@ describe('目标看板 P1 模板', () => {
     expect(kpi.metricId).toBe('lemeng:goal:monthly_store_breakdown_total_sale_rate')
     const table = out.spec.panels.find((p) => p.chart === 'table' && 'measures' in p && p.measures !== undefined) as { measures: Array<{ metricId: string }> }
     expect(table.measures[0]!.metricId).toBe('lemeng:goal_target:monthly_store_breakdown_store_sale')
+  })
+
+  it('★ 品牌表/战区门店表的每条度量查询都下推 dimensions（服务端分组；#3127 真机缺陷）', () => {
+    // 端到端钉住：模板编译出的面板 ⇒ 实际发出的 /query 体。此前 dims 不下推 ⇒ 品牌表在页面上
+    // 出 239 行门店（原始粒度明细），而不是 2 行品牌汇总。
+    const out = compileTemplate(dash, GOAL_DASHBOARD_VALUES)
+    if (!out.ok) throw new Error(out.reason)
+    const dimsByTitle = (title: string): string[][] => out.spec.panels
+      .filter((p): p is Extract<typeof p, { chart: 'table' }> => p.chart === 'table' && p.title === title)
+      .map((p) => {
+        // 与渲染器的扇出同一姿势：切片形状由面板决定、只装配一次，逐度量列只换 metricId。
+        const base = panelQueryBodyOf(p, {})
+        return Array.isArray(base.dimensions) ? (base.dimensions as string[]) : []
+      })
+    expect(dimsByTitle('品牌×指标')).toEqual([['system_book']])
+    expect(dimsByTitle('战区门店')).toEqual([['system_book', 'region_l1', 'region_name', 'branch_num']])
   })
 })

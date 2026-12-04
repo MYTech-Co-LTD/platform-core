@@ -1349,14 +1349,13 @@ export default function ReportView({
       if (p.chart === 'text' || p.chart === 'kpi' || p.chart === 'ai_text') return
       const bodies: Array<{ body: Record<string, unknown>; measure: number }> =
         (p.chart === 'table' || p.chart === 'cross_table') && p.measures !== undefined
-          ? p.measures.map((m, mi) => ({
-              // 复用单度量装配（slice/dims 键完全同形 ⇒ R4 去重与缓存照常命中）
-              body: panelQueryBodyOf(
-                { ...p, measures: undefined, metricId: m.metricId } as typeof p,
-                argsOf(p),
-              ),
-              measure: mi,
-            }))
+          // 宽表的切片形状（dimensions/orderBy/limit）由**面板**决定，与度量无关 ⇒ 只装配一次
+          // （走多度量的装配分支：声明了 dims 就下推分组，#3127），其余度量列替换 metricId 即可。
+          // 切片键与单度量完全同键 ⇒ R4 去重与缓存照常命中。
+          ? (() => {
+              const base = panelQueryBodyOf(p, argsOf(p))
+              return p.measures.map((m, mi) => ({ body: mi === 0 ? base : { ...base, metricId: m.metricId }, measure: mi }))
+            })()
           : [{ body: panelQueryBodyOf(p, argsOf(p)), measure: -1 }]
       for (const { body, measure } of bodies) {
         const key = JSON.stringify(body)
