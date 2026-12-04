@@ -161,6 +161,12 @@ grain 统一为 `[period, level, system_book, region_l1, region_name, branch_num
 - 指标级 `requiredScope` 沿用：金额/毛利类挂 `data:cost` 的仍走既有掩码；
 - 部门门/资产 ACL 沿用报表发布门，不新增权限码；
 - 表单 v3 的提交权限沿用 forms 模块；
+> **战区归属（2026-12-04 修订，计划侧）**：目标看板是 plan vs actual，归属单位是**目标行**。
+> 实际值按该门店当期目标行上的 `region_l1/region_name` 归集；目标行没有战区时，用**期末快照**
+> （period_end）的 `region_asof` 兜底。不再按事实逐日 as-of 归集——那会把月中迁区拆成两个战区，
+> 导致「战区合计 ≠ 门店合计」，并让报表随组织调整漂移。legacy store 目标 1723/1726 自带战区，
+> 回填 v3 时一并写入。总目标仍覆盖全部考核战区门店（无目标行也用期末 as-of 纳入）。
+
 - **战区/小区 scope（P0）**：mart 与 L1 grain 同时带 `branch_num`、`region_l1`、`region_name`，
   复用现有 `ScopeKind='store'`（brand / region_l1 / region_name / branch_num）：
   门店级 scope 的用户看不到区域行（区域行 `branch_num='__ALL__'` 被 `IN (...)` 过滤），
