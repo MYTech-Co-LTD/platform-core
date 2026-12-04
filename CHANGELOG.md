@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.433.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.432.0...v0.433.0) - 2026-12-04
+- 【新增】notify: dead 投递的处置（ack/close）——健康面不再靠 7 天窗口「熬过去」(#3105) ([#3121](https://github.com/MYTech-Co-LTD/platform-core/pull/3121), [872b597](https://github.com/MYTech-Co-LTD/platform-core/commit/872b597d4b51dd07df6179d088f494304cae33ea))
+
+
 ## [0.432.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.5...v0.432.0) - 2026-12-04
 - 【新增】observe: askdata 导出的产出新鲜度探针 + 源定位前置 (#3102) ([#3115](https://github.com/MYTech-Co-LTD/platform-core/pull/3115), [8ddc80a](https://github.com/MYTech-Co-LTD/platform-core/commit/8ddc80a1f62b04b570978862a07c193b32ca2288))
 - 【新增】goals: 期报表调度改用 P1b 看板模板 (#3116) ([#3117](https://github.com/MYTech-Co-LTD/platform-core/pull/3117), [636e8b2](https://github.com/MYTech-Co-LTD/platform-core/commit/636e8b233caa3099fa156ab50ea588e3413b8def))
