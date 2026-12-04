@@ -319,6 +319,19 @@ describe('deriveTotalable —— 可加判定（spec §8.4：表达式形状的�
       'lemeng:goal:monthly_store_sale_all_sale_pace',
       'lemeng:goal:monthly_store_sale_all_outbound_rate',
       'lemeng:goal:monthly_store_sale_all_outbound_pace',
+      // 目标 breakdown（P1a）：完成率/配销比/毛利率/时间进度都是 ratio，跨级/跨店不可加
+      ... Array.from({ length: 2 }, (_, i) => {
+        const lv = i === 0 ? 'total' : 'store'
+        return [
+          `lemeng:goal:monthly_store_breakdown_${lv}_sale_rate`,
+          `lemeng:goal:monthly_store_breakdown_${lv}_delivery_rate`,
+          `lemeng:goal:monthly_store_breakdown_${lv}_outbound_amt_rate`,
+          `lemeng:goal:monthly_store_breakdown_${lv}_outbound_profit_rate`,
+          `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio`,
+          `lemeng:goal:monthly_store_breakdown_${lv}_outbound_margin`,
+          `lemeng:goal:monthly_store_breakdown_${lv}_pace`,
+        ]
+      }).flat(),
     ])
     for (const row of rows) {
       expect(row.totalable, `${row.id} 的 totalable 与 expression 形状不符`).toBe(!NOT_TOTALABLE.has(row.id))
@@ -826,6 +839,19 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:goal:monthly_store_sale_all_sale_pace',
       'lemeng:goal:monthly_store_sale_all_outbound_rate',
       'lemeng:goal:monthly_store_sale_all_outbound_pace',
+      // 目标 breakdown（P1a）：读生成的 mart（forms 湖 + 乐檬 marts），不是单一湖资产
+      ...Array.from({ length: 2 }, (_, i) => {
+        const lv = i === 0 ? 'total' : 'store'
+        const ms = ['sale', 'delivery', 'outbound_amt', 'outbound_profit']
+        return [
+          ...ms.map((m) => `lemeng:goal:monthly_store_breakdown_${lv}_${m}_actual`),
+          ...ms.map((m) => `lemeng:goal_target:monthly_store_breakdown_${lv}_${m}`),
+          ...ms.map((m) => `lemeng:goal:monthly_store_breakdown_${lv}_${m}_rate`),
+          `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio`,
+          `lemeng:goal:monthly_store_breakdown_${lv}_outbound_margin`,
+          `lemeng:goal:monthly_store_breakdown_${lv}_pace`,
+        ]
+      }).flat(),
     ])
     expect(rows.filter((r) => (r.freshnessRelations ?? []).length > 0).length)
       .toBe(rows.length - KNOWN_NO_SOURCES.size)
