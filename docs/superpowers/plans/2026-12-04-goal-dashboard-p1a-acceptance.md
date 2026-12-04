@@ -31,10 +31,10 @@ audit_mart_goal_breakdown_conservation          PASS
 
 | 指标 | legacy | 平台 P1a | 差异 | 原因 |
 |---|---:|---:|---:|---|
-| sale | 15,023,888.81 | 15,026,808.87 | +2,920.06 | 平台净额口径（+849.46）+ 战区 as-of（+2,070.60） |
-| delivery | 7,834,182.66 | 7,835,327.92 | +1,145.26 | 战区 as-of vs legacy 当前归属 |
+| sale | 15,023,888.81 | 15,026,808.87 | +2,920.06 | 平台净额口径（`net_sales`）vs legacy `total_sale` 原始销售 |
+| delivery | 7,834,182.66 | 7,835,327.92 | +1,145.26 | 来源口径：`fct_branch_indicator.transfer_money` vs legacy `report_daily_delivery.out_money` |
 | outbound_amt | 7,834,182.66 | 7,835,327.92 | +1,145.26 | 同上（出库金额 = 门店配送实际） |
-| outbound_profit | 752,861.10 | 752,924.26 | +63.16 | legacy 品类过滤（水果/标品耗材）+ as-of |
+| outbound_profit | 752,861.10 | 752,924.26 | +63.16 | legacy 品类过滤（水果/标品耗材）；平台出库事实暂无品类列 |
 
 2026-12 MTD（截至最后一次物化）：
 
@@ -45,7 +45,7 @@ audit_mart_goal_breakdown_conservation          PASS
 ## 4. 已知问题（不掩盖）
 
 1. **forms 日导出未恢复**：`platform-core-shanhai-data` 的 `forms-console` 服务 env 缺 `FORMS_TOKEN`，workspace `forms` 连接是旧密文（401）。本轮用一次性 `forms:view` PAT 手工导出后**已删除该 PAT**；日常 00:20 管线仍会失败，需协调者在控制台新建 PAT 写入服务 env 并更新连接。
-2. **战区 as-of vs legacy 当前归属**：平台按 `region_asof` 取历史时点战区（2026-12-02 立的全平台唯一规则），legacy 用当前 `dim_branch`。上表 1,145.26 / 2,070.60 的差异来自这里，不是聚合错误。是否为目标看板单独回退到「当前归属」，需产品裁决。
+2. **战区归属已按裁决改为计划侧**（2026-12-04）：实际值按目标行战区归集，缺失用期末 as-of 兜底；不再按事实逐日 as-of。上表 1,145.26 仍存在，但归因是来源口径差异，不是战区归属。
 3. **outbound_profit 品类过滤未复刻**：legacy 只计水果/标品耗材，平台出库事实没有品类列（`fct_hq_outbound` 无 category）。63.16 属此；P2 接 item-level 出库时补。
 4. **legacy total 目标与门店目标之和不等**：2026-11 total target_sale 18,915,419 vs store 合计 19,215,419（legacy 原始数据如此）；平台按 total 行呈现，不重算。
 5. **forms 湖导出页大小**：服务端单次上限 2000，本轮用 `after_id=0/1500` 两页手工导出；若日增量 >2000，现有管线会因 `ctl.die` 拒绝写湖，需要分页或调调度。
