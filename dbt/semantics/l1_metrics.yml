@@ -2233,3 +2233,428 @@ metrics:
     tier: experimental
     source: lemeng
     freshness_sla_days: 2
+
+  # ── 目标层级树（P2，issue #3123）：战区 / 小区 / 门店三层 × 13 个度量列 ──
+  # 与 total/store 两族同一形状；每层读自己的 level 表（#3109）。「当日」= 期内最新完整日（mart 头注）。
+  # 命名契约由 scripts/goal-breakdown-metrics.test.ts 钉死（id ↔ 层 ↔ 列）。
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_war_zone_sale'
+    label: 销售目标（战区）
+    unit: 元
+    definition: >-
+      战区级销售目标：计划值，不是实际；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_war_zone.target_sale)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_sale_actual'
+    label: 销售实际（战区）
+    unit: 元
+    definition: >-
+      战区级销售实际：零售净额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_war_zone.sale_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_sale_rate'
+    label: 销售完成率（战区）
+    unit: '%'
+    definition: >-
+      战区级销售完成率：Σ销售实际 / Σ销售目标；按 level 钉级，跨级求和不会双计。
+    ratio:
+      numerator: 'sum(mart_goal_breakdown_war_zone.sale_actual)'
+      denominator: 'sum(mart_goal_breakdown_war_zone.target_sale)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_war_zone_delivery'
+    label: 配送目标（战区）
+    unit: 元
+    definition: >-
+      战区级配送目标：计划值，不是实际；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_war_zone.target_delivery)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_delivery_actual'
+    label: 配送实际（战区）
+    unit: 元
+    definition: >-
+      战区级配送实际：门店配送额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_war_zone.delivery_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_delivery_rate'
+    label: 配送完成率（战区）
+    unit: '%'
+    definition: >-
+      战区级配送完成率：Σ配送实际 / Σ配送目标；按 level 钉级，跨级求和不会双计。
+    ratio:
+      numerator: 'sum(mart_goal_breakdown_war_zone.delivery_actual)'
+      denominator: 'sum(mart_goal_breakdown_war_zone.target_delivery)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_daily_sale_actual'
+    label: 当日销售（战区）
+    unit: 元
+    definition: >-
+      战区级当日销售：期内最新完整数据日的销售额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_war_zone.daily_sale_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_daily_delivery_actual'
+    label: 当日配送（战区）
+    unit: 元
+    definition: >-
+      战区级当日配送：期内最新完整数据日的配送额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_war_zone.daily_delivery_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_remaining_daily_sale_target'
+    label: 剩余日均销售目标（战区）
+    unit: 元
+    definition: >-
+      战区级剩余日均销售目标：（销售目标 − 销售实际）÷ 剩余天数；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_war_zone.remaining_daily_sale_target)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_remaining_daily_delivery_target'
+    label: 剩余日均配送目标（战区）
+    unit: 元
+    definition: >-
+      战区级剩余日均配送目标：（配送目标 − 配送实际）÷ 剩余天数；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_war_zone.remaining_daily_delivery_target)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_delivery_sale_ratio_target'
+    label: 配销比目标（战区）
+    unit: '%'
+    definition: >-
+      战区级配销比目标：Σ配送目标 / Σ销售目标；按 level 钉级，跨级求和不会双计。
+    ratio:
+      numerator: 'sum(mart_goal_breakdown_war_zone.target_delivery)'
+      denominator: 'sum(mart_goal_breakdown_war_zone.target_sale)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_delivery_sale_ratio'
+    label: 配销比（战区）
+    unit: '%'
+    definition: >-
+      战区级配销比：Σ配送实际 / Σ销售实际；按 level 钉级，跨级求和不会双计。
+    ratio:
+      numerator: 'sum(mart_goal_breakdown_war_zone.delivery_actual)'
+      denominator: 'sum(mart_goal_breakdown_war_zone.sale_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_war_zone_outbound_profit_actual'
+    label: 出库毛利（战区）
+    unit: 元
+    definition: >-
+      战区级出库毛利：自有配送毛利 + 体系内批发毛利；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_war_zone.outbound_profit_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_region_l2_sale'
+    label: 销售目标（小区）
+    unit: 元
+    definition: >-
+      小区级销售目标：计划值，不是实际；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_region_l2.target_sale)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_sale_actual'
+    label: 销售实际（小区）
+    unit: 元
+    definition: >-
+      小区级销售实际：零售净额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_region_l2.sale_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_sale_rate'
+    label: 销售完成率（小区）
+    unit: '%'
+    definition: >-
+      小区级销售完成率：Σ销售实际 / Σ销售目标；按 level 钉级，跨级求和不会双计。
+    ratio:
+      numerator: 'sum(mart_goal_breakdown_region_l2.sale_actual)'
+      denominator: 'sum(mart_goal_breakdown_region_l2.target_sale)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_region_l2_delivery'
+    label: 配送目标（小区）
+    unit: 元
+    definition: >-
+      小区级配送目标：计划值，不是实际；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_region_l2.target_delivery)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_delivery_actual'
+    label: 配送实际（小区）
+    unit: 元
+    definition: >-
+      小区级配送实际：门店配送额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_region_l2.delivery_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_delivery_rate'
+    label: 配送完成率（小区）
+    unit: '%'
+    definition: >-
+      小区级配送完成率：Σ配送实际 / Σ配送目标；按 level 钉级，跨级求和不会双计。
+    ratio:
+      numerator: 'sum(mart_goal_breakdown_region_l2.delivery_actual)'
+      denominator: 'sum(mart_goal_breakdown_region_l2.target_delivery)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_daily_sale_actual'
+    label: 当日销售（小区）
+    unit: 元
+    definition: >-
+      小区级当日销售：期内最新完整数据日的销售额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_region_l2.daily_sale_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_daily_delivery_actual'
+    label: 当日配送（小区）
+    unit: 元
+    definition: >-
+      小区级当日配送：期内最新完整数据日的配送额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_region_l2.daily_delivery_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_remaining_daily_sale_target'
+    label: 剩余日均销售目标（小区）
+    unit: 元
+    definition: >-
+      小区级剩余日均销售目标：（销售目标 − 销售实际）÷ 剩余天数；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_region_l2.remaining_daily_sale_target)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_remaining_daily_delivery_target'
+    label: 剩余日均配送目标（小区）
+    unit: 元
+    definition: >-
+      小区级剩余日均配送目标：（配送目标 − 配送实际）÷ 剩余天数；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_region_l2.remaining_daily_delivery_target)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_delivery_sale_ratio_target'
+    label: 配销比目标（小区）
+    unit: '%'
+    definition: >-
+      小区级配销比目标：Σ配送目标 / Σ销售目标；按 level 钉级，跨级求和不会双计。
+    ratio:
+      numerator: 'sum(mart_goal_breakdown_region_l2.target_delivery)'
+      denominator: 'sum(mart_goal_breakdown_region_l2.target_sale)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_delivery_sale_ratio'
+    label: 配销比（小区）
+    unit: '%'
+    definition: >-
+      小区级配销比：Σ配送实际 / Σ销售实际；按 level 钉级，跨级求和不会双计。
+    ratio:
+      numerator: 'sum(mart_goal_breakdown_region_l2.delivery_actual)'
+      denominator: 'sum(mart_goal_breakdown_region_l2.sale_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_region_l2_outbound_profit_actual'
+    label: 出库毛利（小区）
+    unit: 元
+    definition: >-
+      小区级出库毛利：自有配送毛利 + 体系内批发毛利；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_region_l2.outbound_profit_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_daily_sale_actual'
+    label: 当日销售（门店）
+    unit: 元
+    definition: >-
+      门店级当日销售：期内最新完整数据日的销售额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_store.daily_sale_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_daily_delivery_actual'
+    label: 当日配送（门店）
+    unit: 元
+    definition: >-
+      门店级当日配送：期内最新完整数据日的配送额；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_store.daily_delivery_actual)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_remaining_daily_sale_target'
+    label: 剩余日均销售目标（门店）
+    unit: 元
+    definition: >-
+      门店级剩余日均销售目标：（销售目标 − 销售实际）÷ 剩余天数；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_store.remaining_daily_sale_target)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_remaining_daily_delivery_target'
+    label: 剩余日均配送目标（门店）
+    unit: 元
+    definition: >-
+      门店级剩余日均配送目标：（配送目标 − 配送实际）÷ 剩余天数；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(mart_goal_breakdown_store.remaining_daily_delivery_target)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_delivery_sale_ratio_target'
+    label: 配销比目标（门店）
+    unit: '%'
+    definition: >-
+      门店级配销比目标：Σ配送目标 / Σ销售目标；按 level 钉级，跨级求和不会双计。
+    ratio:
+      numerator: 'sum(mart_goal_breakdown_store.target_delivery)'
+      denominator: 'sum(mart_goal_breakdown_store.target_sale)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
