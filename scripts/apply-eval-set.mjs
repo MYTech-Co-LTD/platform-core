@@ -164,6 +164,11 @@ async function main() {
         continue
       }
       const baseline = summarize(r)
+      // 截断结果没有资格当基线（窗口是任意子集）——不写、不 verified，报告里明说。
+      if (typeof baseline.incomparable === 'string' && baseline.incomparable !== '') {
+        report.push({ id: item.id, metricId: item.metricId, question: item.question, ok: false, reason: `incomparable: ${baseline.incomparable}` })
+        continue
+      }
       if (args.write) {
         const id = await upsertCandidate(pool, args.org, {
           question: item.question,

@@ -607,10 +607,18 @@ function buildSlicedPlan(p: {
   if (isFullSet) {
     // 明细形态（dimensions 缺省）：确定性截断（spec §10.3）——GROUP BY 与 LIMIT 之间补
     // `ORDER BY bizday DESC`，截断集最新优先；切片给了 orderBy 则以它为准（列已在 authorize 校验）。
+    //
+    // ⚠️ **必须补满次序键**（2026-12-04，#1723）：只按 bizday 排，同一天内的行序由执行计划
+    // 决定 ⇒ 截断边界落在某天中间时，取到的是**任意子集**，求和随计划漂移（实测同一查询
+    // 三次 30,516 / 30,255 / 29,257）。把除 bizday 外的粒度维按 grain 顺序追加为 tie-break，
+    // 截断窗口才可复现。
     const ob = slicing?.orderBy
+    const tieBreak = dims.filter((d) => d !== 'bizday')
     const detailOrder = ob !== undefined && ob.length > 0
       ? ` ORDER BY ${ob.map((o) => `${o.column} ${o.dir === 'asc' ? 'asc' : 'desc'}`).join(', ')}`
-      : (/\bbizday\b/.test(metric.groupBy) ? ' ORDER BY bizday DESC' : '')
+      : (/\bbizday\b/.test(metric.groupBy)
+        ? ` ORDER BY bizday DESC${tieBreak.length > 0 ? `, ${tieBreak.join(', ')}` : ''}`
+        : '')
     const sql = `${inner}${detailOrder} LIMIT ${limit}`
     // 自动合计（spec §8.4）仅「未切片」（slicing === undefined = 现状行为）；
     // 切片形态只在显式 total=true 时给 totalSql——切片后的部分合计不是全局合计，缺省即「未请求」。

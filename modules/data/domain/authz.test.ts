@@ -480,14 +480,26 @@ describe('authorize —— 确定性截断（spec §10.3：明细 GROUP BY 与 L
     params: {},
   }]
 
-  it('O1 groupBy 含 bizday → 明细 SQL 在 GROUP BY 与 LIMIT 之间补 ORDER BY bizday DESC', () => {
+  it('O1 groupBy 含 bizday → 明细 SQL 在 GROUP BY 与 LIMIT 之间补 ORDER BY bizday DESC + 粒度维 tie-break', () => {
     const r = authorizeVisible(bizdayCat, req(), 'metrics_revenue_mom', {})
     expect(r.ok).toBe(true)
     if (!r.ok) return
     // 位置判据用**连续片段**钉死：GROUP BY → ORDER BY → LIMIT 三者紧邻有序，
-    // 不是三个 toContain（那验不出顺序——ORDER BY 跑到 LIMIT 后面是语法错，必须在这里红）
-    expect(r.plan.sql).toContain('GROUP BY org, bizday ORDER BY bizday DESC LIMIT')
+    // 不是三个 toContain（那验不出顺序——ORDER BY 跑到 LIMIT 后面是语法错，必须在这里红）。
+    // #1723：只按 bizday 排，同一天内的截断子集随执行计划漂移 ⇒ 必须补满粒度维。
+    expect(r.plan.sql).toContain('GROUP BY org, bizday ORDER BY bizday DESC, org LIMIT')
     expect(r.plan.sql).toContain(`LIMIT ${MAX_QUERY_ROWS}`)
+  })
+
+  it('O1b tie-break 按 grain 顺序追加（除 bizday 外的粒度维，一个不少）', () => {
+    const r = authorizeVisible([{
+      ...bizdayCat[0],
+      groupBy: 'system_book, bizday, branch_num, item_num',
+    }], req(), 'metrics_revenue_mom', {})
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.plan.sql).toContain(
+      'ORDER BY bizday DESC, system_book, branch_num, item_num LIMIT')
   })
 
   it('O2 groupBy 恰为 bizday → 同样补（现行 27 条里有按 bizday 单列分组的形态）', () => {

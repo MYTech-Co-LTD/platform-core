@@ -26,7 +26,7 @@ export type VerifiedQuestionSource = 'human' | 'auto'
 export type VerifiedQuestionStrength = 'human' | 'strong' | 'weak'
 export type VerifiedQuestionStatus = 'candidate' | 'verified' | 'rejected' | 'stale'
 /** 回归执行结果（`stale` 的判定归后续任务，本层只如实记录最近一次结果）。 */
-export type CheckResult = 'pass' | 'fail' | 'error'
+export type CheckResult = 'pass' | 'fail' | 'error' | 'incomparable'
 
 /** 单列的摘要面（Task 3 的 `summarize` 产出）。 */
 export interface ColumnSummary {
@@ -47,11 +47,25 @@ export interface ColumnSummary {
 /**
  * 回归基线 = **结构 + 数值摘要**（不是整份结果集）：
  * 结果集可能很大，而口径改动会体现在列集/行数/数值聚合上。比较规则归 Task 3。
+ *
+ * `basis`（2026-12-04，#3038 后续）：基线比的是**哪一份结果**。
+ *   · 缺省/`detail` = 明细行集（旧语义，只在结果没被 `MAX_QUERY_ROWS` 截断时可信）；
+ *   · `total` = 显式合计（`args.total:true`，恒单行 `columns:['total']`，无截断面）。
+ * 明细结果一旦被截断，窗口是「ORDER BY bizday DESC 的前 N 行」这种**任意子集**——
+ * 它的求和不是全量，拿它当基线会随执行计划漂移（#1723：29,688 → 29,257 → 30,516，
+ * 而前两个整天恒为 25,280）。截断的明细基线一律标 `incomparable`，不参与 pass/fail。
  */
 export interface Baseline {
   columns: string[]
   rowCount: number
   summary: Record<string, ColumnSummary>
+  /** 基线口径；缺省 = detail（兼容旧基线）。 */
+  basis?: 'detail' | 'total'
+  /**
+   * **不可比**的原因（截断 / 指标不可合计）。在场 ⇒ 回归判 `incomparable`，绝不判 pass。
+   * 它不是「通过」，也不是「回归」——是「这条基线没有资格下结论」。
+   */
+  incomparable?: string
 }
 
 /** 写入候选的载荷（自动信号来自 Task 4/5 的摄入，人工确认走路由）。 */
@@ -144,6 +158,20 @@ function hasUsableBaseline(raw: unknown): boolean {
   const baseline = raw as Partial<Baseline>
   return Array.isArray(baseline.columns) && baseline.columns.length > 0
     && baseline.rowCount !== null && baseline.rowCount !== undefined
+}
+
+/**
+ * **不可比**基线不能置 verified（2026-12-04，截断事故的根因收口）：
+ * 截断的明细基线（`incomparable` 在场）没有资格当判据——它比的是任意子集。
+ * 允许它进 verified = 造一条「要么恒红、要么恒绿」的假用例。重采时改用 `basis:'total'`。
+ */
+export class IncomparableBaselineError extends Error {
+  readonly code = 'INCOMPARABLE_BASELINE'
+
+  constructor(reason: string) {
+    super(`setStatus: 基线不可比，不能置为 verified（${reason}）`)
+    this.name = 'IncomparableBaselineError'
+  }
 }
 
 function iso(v: unknown): string | null {
@@ -380,6 +408,8 @@ export async function setStatus(
     const row = (rows as Row[])[0]
     if (row === undefined) return false
     if (!hasUsableBaseline(row.baseline)) throw new EmptyBaselineError()
+    const reason = (row.baseline as Partial<Baseline>).incomparable
+    if (typeof reason === 'string' && reason !== '') throw new IncomparableBaselineError(reason)
   }
   const { rowCount } = await pool.query(
     `update data.verified_questions
