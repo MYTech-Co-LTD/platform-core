@@ -198,11 +198,6 @@ seeds:
       - name: disposition_by
         description: 认领人。
 
-  - name: x02_assessed_war_zones
-    description: >-
-      **考核战区清单**（P1a 2026-12-04，目标看板对齐）。来源 = legacy `dim_war_zone.is_assessed=true`
-      的四个一级战区（东部/中部/南部/西部）。目标达成、品牌/战区看板的实际值只统计这些战区内的门店；
-      未列入的一级名（其他门店/大区等）按 legacy 口径不计入。一行 = 一个考核战区名（`region_l1`）。
   - name: x01_client_region_overrides
     description: >-
       **批发客户 → 体系内门店 的覆盖映射**（P0 2026-10-30，issue #1181）。默认口径是**自动匹配**：

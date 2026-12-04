@@ -27,7 +27,7 @@ region_names as (
 ),
 
 assessed as (
-    select war_zone from {{ ref('x02_assessed_war_zones') }}
+    select war_zone from {{ ref('dim_goal_assessed_war_zone') }}
 ),
 
 target_store as (
