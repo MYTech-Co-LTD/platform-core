@@ -9,6 +9,7 @@
 //   pnpm exec tsx scripts/goal-period-report.mjs            # 默认 dry-run：只打印计划，不写库
 //   pnpm exec tsx scripts/goal-period-report.mjs --apply    # 真写（create-only + 发布）
 //   pnpm exec tsx scripts/goal-period-report.mjs --apply --republish   # 已发布实例也按当前模板再发一版
+//   ... --apply --template goal_dashboard_p1   # P1b 新看板（目标看板 · <period>；调度任务用这条）
 //
 // 退出码：0 = 成功（含已存在跳过）；1 = 有报表发布失败；2 = 缺依赖/参数/异常。
 //
@@ -19,13 +20,18 @@
 //   · 同一 (org, 标题) create-only：已发布跳过，已有未发布则就地发布（幂等）。
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { compileTemplate, templateById } from '../modules/data/domain/report-templates.ts'
+import { GOAL_DASHBOARD_VALUES, compileTemplate, templateById } from '../modules/data/domain/report-templates.ts'
 import { getReport, upsertReport } from '../modules/data/domain/report-store.ts'
 import { publishVersion } from '../modules/data/domain/report-version.ts'
 import { loadAdoptedSources } from './tenant-sources.ts'
 
 export const TEMPLATE_ID = 'goal_achievement'
 export const ALL_TEMPLATE_ID = 'goal_achievement_all'
+/**
+ * P1b 新看板模板（目标看板 · <period>）。指标是方案无关的固定 id，
+ * 因此期实例只按期区分，不再按 scheme 拼 rate/pace。
+ */
+export const DASHBOARD_TEMPLATE_ID = 'goal_dashboard_p1'
 
 /**
  * 多账套方案用 ALL 模板（门店表带 system_book），单账套沿用原模板。
@@ -80,6 +86,37 @@ export function reportTitle(scheme, period) {
   return `目标达成 · ${scheme.label} · ${period}`
 }
 
+/** 目标看板实例标题（方案无关，按期一张）。 @param {string} period */
+export function dashboardTitle(period) {
+  return `目标看板 · ${period}`
+}
+
+/**
+ * 期实例的模板与标题：显式 `--template goal_dashboard_p1` 走新看板；
+ * 其余沿用按 scheme 推导的旧模板（回滚路径）。
+ * @param {{ label: string, dimensions?: string[] }} scheme
+ * @param {string} period
+ * @param {string | undefined} templateId
+ */
+export function resolveInstance(scheme, period, templateId) {
+  if (templateId === DASHBOARD_TEMPLATE_ID) {
+    return { templateId: DASHBOARD_TEMPLATE_ID, title: dashboardTitle(period) }
+  }
+  const resolved = templateId === TEMPLATE_ID || templateId === ALL_TEMPLATE_ID
+    ? templateId
+    : templateIdForScheme(scheme)
+  return { templateId: resolved, title: reportTitle(scheme, period) }
+}
+
+/**
+ * 模板槽位取值：新看板是固定指标 id；旧模板按 scheme 推导。
+ * @param {string} templateId
+ * @param {{ key: string, actuals: Record<string, string> }} scheme
+ */
+export function slotValuesFor(templateId, scheme) {
+  return templateId === DASHBOARD_TEMPLATE_ID ? GOAL_DASHBOARD_VALUES : templateValuesForScheme(scheme)
+}
+
 /**
  * 期（YYYY-MM）→ ReportSpec 的 period 参数。
  * @param {string} period
@@ -124,21 +161,23 @@ export async function linkPeriodReport(pool, org, schemeKey, period, reportId) {
  * @param {any} pool
  * @param {{org: string, key: string, label: string, dimensions?: string[], actuals: Record<string, string>}} scheme
  * @param {string} period
- * @param {{apply: boolean, sources: ReadonlySet<string>|null, republish?: boolean}} opts
+ * @param {{apply: boolean, sources: ReadonlySet<string>|null, republish?: boolean, templateId?: string}} opts
  *   `republish`：已发布的实例也按当前模板重写 spec 并再发布一版（模板/语义升级用；缺省不动已发布）。
+ *   `templateId`：缺省按 scheme 推导旧模板；`goal_dashboard_p1` 走 P1b 新看板（标题/槽位固定）。
  * @returns {Promise<{title: string, status: string, id?: string, detail?: string}>}
  */
-export async function ensurePeriodReport(pool, scheme, period, { apply, sources, republish = false }) {
-  const title = reportTitle(scheme, period)
+export async function ensurePeriodReport(pool, scheme, period, { apply, sources, republish = false, templateId }) {
+  const instance = resolveInstance(scheme, period, templateId)
+  const title = instance.title
   const existing = await findReportByTitle(pool, scheme.org, title)
   if (existing?.published_version_id != null && !republish) {
     if (apply) await linkPeriodReport(pool, scheme.org, scheme.key, period, existing.id)
     return { title, status: 'skipped-exists-published', id: existing.id }
   }
 
-  const template = templateById(templateIdForScheme(scheme))
+  const template = templateById(instance.templateId)
   if (template === undefined) return { title, status: 'publish-failed:TEMPLATE_NOT_FOUND' }
-  const compiled = compileTemplate(template, templateValuesForScheme(scheme))
+  const compiled = compileTemplate(template, slotValuesFor(instance.templateId, scheme))
   if (!compiled.ok) return { title, status: `publish-failed:${compiled.reason}`, detail: JSON.stringify(compiled.keys ?? []) }
   const spec = { ...compiled.spec, period: periodSpec(period) }
 
@@ -172,9 +211,23 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources,
   return { title, status: out.ok ? 'published' : `publish-failed:${out.reason}`, id, ...(out.ok ? {} : { detail: 'detail' in out ? out.detail : undefined }) }
 }
 
+/**
+ * 取 `--flag value` 的值；缺省 undefined。
+ * @param {string} flag
+ */
+function argValue(flag) {
+  const i = process.argv.indexOf(flag)
+  return i >= 0 ? process.argv[i + 1] : undefined
+}
+
 async function main() {
   const apply = process.argv.includes('--apply')
   const republish = process.argv.includes('--republish')
+  const templateId = argValue('--template')
+  if (templateId !== undefined && ![TEMPLATE_ID, ALL_TEMPLATE_ID, DASHBOARD_TEMPLATE_ID].includes(templateId)) {
+    console.error(`goal-period-report: 未知模板 ${templateId}`)
+    return 2
+  }
   const url = process.env.DATABASE_URL
   if (!url) {
     console.error('goal-period-report: 缺 DATABASE_URL')
@@ -204,7 +257,7 @@ async function main() {
       }
       for (const p of rows) {
         const r = await ensurePeriodReport(pool, scheme, p.period, {
-          apply, republish, sources: sourcesByOrg.get(scheme.org) ?? null,
+          apply, republish, templateId, sources: sourcesByOrg.get(scheme.org) ?? null,
         })
         console.log(JSON.stringify(r))
         if (String(r.status).startsWith('publish-failed')) rc = 1

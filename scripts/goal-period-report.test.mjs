@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { compileTemplate, templateById } from '../modules/data/domain/report-templates.ts'
+import { GOAL_DASHBOARD_VALUES, compileTemplate, templateById } from '../modules/data/domain/report-templates.ts'
 import { ReportSpecSchema } from '../modules/data/domain/report-spec.ts'
 import {
+  DASHBOARD_TEMPLATE_ID,
+  dashboardTitle,
   ensurePeriodReport,
   linkPeriodReport,
   metricIdsForScheme,
   periodSpec,
   reportTitle,
+  resolveInstance,
+  slotValuesFor,
   templateIdForScheme,
   templateValuesForScheme,
 } from './goal-period-report.mjs'
@@ -58,6 +62,29 @@ describe('目标期报表指标推导（F1.2）', () => {
       const spec = { ...c.spec, period: periodSpec('2026-12') }
       const parsed = ReportSpecSchema.safeParse(spec)
       expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
+    }
+  })
+
+  it('P1b 看板：标题按期、模板固定、槽位用 GOAL_DASHBOARD_VALUES', () => {
+    expect(dashboardTitle('2026-12')).toBe('目标看板 · 2026-12')
+    expect(resolveInstance(scheme, '2026-12', DASHBOARD_TEMPLATE_ID)).toEqual({
+      templateId: 'goal_dashboard_p1',
+      title: '目标看板 · 2026-12',
+    })
+    expect(slotValuesFor(DASHBOARD_TEMPLATE_ID, scheme)).toBe(GOAL_DASHBOARD_VALUES)
+    expect(resolveInstance(scheme, '2026-12', undefined).templateId).toBe('goal_achievement')
+  })
+
+  it('P1b 看板 spec 过 ReportSpec schema（6 KPI + 品牌 + 战区表）', () => {
+    const template = templateById(DASHBOARD_TEMPLATE_ID)
+    if (template === undefined) throw new Error('goal_dashboard_p1 template missing')
+    const c = compileTemplate(template, slotValuesFor(DASHBOARD_TEMPLATE_ID, scheme))
+    expect(c.ok).toBe(true)
+    if (c.ok) {
+      const spec = { ...c.spec, period: periodSpec('2026-12') }
+      const parsed = ReportSpecSchema.safeParse(spec)
+      expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
+      expect(spec.panels).toHaveLength(8)
     }
   })
 })
