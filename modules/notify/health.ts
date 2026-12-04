@@ -5,6 +5,12 @@ export type Health = {
   dead: number
   /** 其中「永久性失败」（重投永远不会成功：收件人 OpenID 无效 / 模板缺配）——**不参与判红** */
   deadPermanent: number
+  /**
+   * 其中「配置缺口」（规则选了模板渲染不了的通道 / 通道地址解析不出 / 模板 ID 未配）——
+   * 同样**不参与判红**（2026-12-04）：它们说的是「配置/收件人数据」不对，不是「现在投不出去」。
+   * 仍逐次打印；成规模（> `DEAD_CONFIG_LIMIT`）才判红。
+   */
+  deadConfig: number
   stale: number
   workers: number
   oldestPendingSeconds: number
@@ -47,14 +53,29 @@ export const DEAD_PERMANENT_PATTERN = 'errcode (40003|40013|42001|43004|48001)|p
 /** 永久性失败超过它 ⇒ 判红（单条/少量是数据问题，成规模才是系统性问题） */
 export const DEAD_PERMANENT_LIMIT = 50
 
+/**
+ * 「配置缺口」的识别式（2026-12-04，#3074 后续）：`missing_channel:wechat_oa`（规则选了模板
+ * 渲染不了的通道）、`missing_channel_address`（收件人没有该通道地址）、`template_id_missing`
+ * （模板 ID 未配）。它们**重试一万次也不会成功**，但也不是投递能力故障——是配置/数据要修。
+ *
+ * 不把它们算进「可重试耗尽」的后果实测过：15 条 11-28 的配置缺口把 `notify.health` 按红到
+ * 7 天窗口结束（attempts=0，failedLastHour=0），一天 288 条 job_run 全红 ⇒ 告警疲劳。
+ */
+export const DEAD_CONFIG_PATTERN = 'missing_channel|template_id_missing'
+
+/** 配置缺口超过它 ⇒ 判红（成规模 = 系统性配置问题） */
+export const DEAD_CONFIG_LIMIT = 50
+
 /** invalid 事件的容忍上限（模板轮换期会短暂出现，给一点余量） */
 export const EVENTS_INVALID_LIMIT = 5
 
 /** 1 = 不健康（窗口内有 dead / pending 超 10min / 无 worker 心跳 / 近 1 小时失败过多），0 = 干净 */
 export function healthVerdict(h: Health): 0 | 1 {
-  // 只看「可重试耗尽」那部分 dead：永久性失败（40003 / 模板缺配）单独按规模判，见 DEAD_PERMANENT_*。
-  if (h.dead - h.deadPermanent > 0 || h.stale > 0 || h.workers === 0) return 1
+  // 只看「可重试耗尽」那部分 dead：永久性失败（40003 / 模板缺配）与配置缺口（通道/地址）
+  // 各自按规模判，见 DEAD_PERMANENT_* / DEAD_CONFIG_*。
+  if (h.dead - h.deadPermanent - h.deadConfig > 0 || h.stale > 0 || h.workers === 0) return 1
   if (h.deadPermanent > DEAD_PERMANENT_LIMIT) return 1
+  if (h.deadConfig > DEAD_CONFIG_LIMIT) return 1
   if (h.failedLastHour > FAILED_LAST_HOUR_LIMIT) return 1
   // 零收件人 / 零通道是**配置错误**，不是流量波动 ⇒ 一个也算红（不给阈值）
   if (h.eventsNoRecipients > 0 || h.eventsNoChannel > 0) return 1
@@ -70,6 +91,9 @@ export async function checkHealth(pool: Pool): Promise<Health> {
       (select count(*)::int from notify.delivery
         where status='dead' and created_at > now()-(${DEAD_WINDOW_DAYS} || ' days')::interval
           and coalesce(last_error,'') ~ '${DEAD_PERMANENT_PATTERN}') as "deadPermanent",
+      (select count(*)::int from notify.delivery
+        where status='dead' and created_at > now()-(${DEAD_WINDOW_DAYS} || ' days')::interval
+          and coalesce(last_error,'') ~ '${DEAD_CONFIG_PATTERN}') as "deadConfig",
       (select count(*)::int from notify.delivery
         where status='pending' and created_at < now()-interval '10 minutes') as stale,
       (select count(*)::int from notify.worker_heartbeat

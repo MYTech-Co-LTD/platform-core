@@ -19,6 +19,32 @@ const EVENT = 'aftersales.employee_approval.pending'
 const TEMPLATE = 'aftersales_employee_approval_pending'
 const CHANNELS = ['wecom_default', 'inapp_default']
 
+/** 模板内容键（provider）→ 默认通道 id（seed 建的三个默认通道）。 */
+const PROVIDER_CHANNEL: Record<string, string> = {
+  wecom_chat: 'wecom_default',
+  in_app: 'inapp_default',
+  wechat_oa: 'wechat_default',
+}
+
+/**
+ * **规则通道从模板实际能渲染的通道派生**（2026-12-04，#3074 后续）。
+ *
+ * 旧写法把 `wechat_default` 写死在 aftersales 的规则里，但 `employee_approval.decided`
+ * 的模板刻意只有 `in_app`（公众号内容待运营建模板后补）⇒ 渲染期 `missing_channel:wechat_oa`
+ * ⇒ 每条 decided 事件死两行 dead（attempts=0），健康面红 7 天。
+ * 「通道未建时 worker 跳过」的假设在通道建成后失效——规则与模板的能力必须同源。
+ */
+function channelsForTemplate(key: string): string[] {
+  const tpl = BUILTIN_TEMPLATES.find((t) => t.key === key)
+  const providers = Object.keys(tpl?.contents ?? {})
+  const out = providers
+    .map((p) => PROVIDER_CHANNEL[p])
+    .filter((c): c is string => c !== undefined)
+  // 模板 key 拼错/没有可投递通道 ⇒ 响亮失败（规则选不到通道比静默只发 in_app 更安全）。
+  if (out.length === 0) throw new Error(`seed-builtin: 模板 ${key} 不存在或没有可投递通道`)
+  return out
+}
+
 export async function seedBuiltin(
   pool: Pool,
   env: NodeJS.ProcessEnv,
@@ -106,8 +132,8 @@ export async function seedBuiltin(
        on conflict (org,id) do update set template_key=excluded.template_key,
          recipient_key=excluded.recipient_key,
          channels=excluded.channels`,
-      // 公众号（#2805/#2817）：审批通知也走 wechat_oa——通道未建时 worker 跳过，不影响另外两条
-      [org, `derived:aftersales:${EVENT}:*`, EVENT, TEMPLATE, [...CHANNELS, 'wechat_default']],
+      // 公众号（#2805/#2817）：审批通知也走 wechat_oa——**按模板实际内容派生**（见 channelsForTemplate）
+      [org, `derived:aftersales:${EVENT}:*`, EVENT, TEMPLATE, channelsForTemplate(TEMPLATE)],
     )
     rules += derived.rowCount ?? 0
 
@@ -182,10 +208,12 @@ export async function seedBuiltin(
         `insert into notify.rule
            (org,id,enabled,event_key,scope,recipient_key,template_key,channels,origin,created_by)
          -- 工单回执/结果也走公众号（#2805）：收件人是 payload.user（提交人或该店全体员工）
-         values ($1,$2,true,$3,'*',$4,$5,'{inapp_default,wechat_default}'::text[],'derived','system')
+         -- ⚠️ 通道**按模板实际内容派生**：decided 的模板只有 in_app（公众号内容待补），
+         --    写死 wechat_default 会让每条事件渲染失败（#3074 后续的 15 条 dead 根因）。
+         values ($1,$2,true,$3,'*',$4,$5,$6::text[],'derived','system')
          on conflict (org,id) do update set template_key=excluded.template_key,
            channels=excluded.channels`,
-        [org, `derived:aftersales:${event}:*`, event, recipientKey, template],
+        [org, `derived:aftersales:${event}:*`, event, recipientKey, template, channelsForTemplate(template)],
       )
       rules += asRule.rowCount ?? 0
     }
