@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.431.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.430.1...v0.431.0) - 2026-12-04
+- 【新增】goals: 目标看板 P1b 模板（6 KPI + 品牌 + 战区门店） ([#3097](https://github.com/MYTech-Co-LTD/platform-core/pull/3097), [951d184](https://github.com/MYTech-Co-LTD/platform-core/commit/951d1843451fe9ac9d72527aaccef7ac71ace4ef))
+
+
 ## [0.430.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.430.0...v0.430.1) - 2026-12-04
 - 【修复】goals: 目标行按门店去重，优先带战区 ([#3094](https://github.com/MYTech-Co-LTD/platform-core/pull/3094), [78d797b](https://github.com/MYTech-Co-LTD/platform-core/commit/78d797b78455264bff6e5f3597fbd40793109798))
 
