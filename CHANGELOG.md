@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.436.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.436.0...v0.436.1) - 2026-12-04
+- 【修复】goals: 供应链对账只比考核战区（基线口径订正）(#3137) ([#3139](https://github.com/MYTech-Co-LTD/platform-core/pull/3139), [f824eaf](https://github.com/MYTech-Co-LTD/platform-core/commit/f824eaf90ee6823a901505412cd5a497dc1a7c76))
+
+
 ## [0.436.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.435.0...v0.436.0) - 2026-12-04
 - 【新增】goals: P3 S1 供应链出库树（新 mart + 3 指标 + 看板面板）(#3137) ([#3138](https://github.com/MYTech-Co-LTD/platform-core/pull/3138), [96c5663](https://github.com/MYTech-Co-LTD/platform-core/commit/96c5663a29edd51d4b7acaaf7079c86c6d0ca5be))
 
