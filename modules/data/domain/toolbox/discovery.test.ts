@@ -107,6 +107,15 @@ describe('searchImpl', () => {
     // ambiguous 只在为真时出现（缺省 = 不歧义，旧消费者零破坏）
     expect('ambiguous' in payload).toBe(false)
   })
+  it('认证优先（#3086）：同词精确命中时 certified 排在草稿前，且不报 ambiguous', async () => {
+    const draft = row({ id: 'acme:custom:dingdan', source: 'l2' as const, sourceSystem: null, title: '门店订单数', certified: 'draft' })
+    const certified = row({ id: 'lemeng:retail:order_count', title: '订单数', synonyms: ['门店订单数'], certified: 'certified' })
+    const out = await searchImpl(deps([draft, certified]), { kind: 'metric', q: '门店订单数' })
+    const payload = out.payload as { results: { id: string; tier: string }[]; ambiguous?: true }
+    expect(payload.results[0]!.id).toBe('lemeng:retail:order_count')
+    expect(payload.results[0]!.tier).toBe('certified')
+    expect('ambiguous' in payload).toBe(false)
+  })
   it('单条命中 ⇒ 无 ambiguous 键', async () => {
     const out = await searchImpl(deps([row({})]), { kind: 'metric', q: '净销' })
     expect('ambiguous' in out.payload).toBe(false)

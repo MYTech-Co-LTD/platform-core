@@ -109,6 +109,17 @@ export interface MetricDef {
    */
   totalable?: boolean
   /**
+   * 可信度（#3086，2026-12-04）：`certified` = 平台 L1 口径（或管理员升过级的 L2），
+   * `draft` = 其余 L2。可选——合成契约/测试夹具可以不带；`list_metrics` 有值时透出，
+   * 让模型在两条都命中时按认证优先选路（否则草稿可以靠同义词抢走认证口径的通用词）。
+   */
+  certified?: 'certified' | 'draft'
+  /**
+   * 同义词（#3086）：问数入口的同义说法。可选；`list_metrics` 非空时透出，
+   * 模型可按同义词匹配（此前只有 toolbox 的 search 消费它，agent 面看不到）。
+   */
+  synonyms?: string[]
+  /**
    * 口径射程与排除项（消费面 spec 2026-10-17 §12.6，迁移 020）：空串/缺省 = 未声明射程
    * ⇒ 响应**不带** `scope_line`（未知 ≠ 编一句）。真值只来自 L1 物化路径（sync 从声明
    * `scope_note` 物化）；L2 行恒 ''。

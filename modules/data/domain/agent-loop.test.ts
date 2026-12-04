@@ -155,7 +155,7 @@ describePg('runAgentLoop（需要 DATABASE_URL）', () => {
     const round2Tool = model.calls[1]!.messages.find((m) => m.role === 'tool')
     expect(round2Tool?.toolCallId).toBe('c1')
     const listed = JSON.parse(round2Tool!.content) as {
-      status: string; metrics: { id: string; params?: Record<string, unknown> }[]
+      status: string; metrics: { id: string; params?: Record<string, unknown>; certified?: string }[]
     }
     expect(listed.status).toBe('metrics')
     expect(listed.metrics.map((m) => m.id)).toContain('sales_daily')
@@ -166,6 +166,8 @@ describePg('runAgentLoop（需要 DATABASE_URL）', () => {
     // `column` 是 SQL 内部面不外泄（与 /metrics 响应同口径）。
     const sales = listed.metrics.find((m) => m.id === 'sales_daily')
     expect(sales?.params).toEqual({ day_from: { type: 'date', required: true } })
+    // #3086：可信度透出（本夹具是 L2 草稿）——模型据此在两条都命中时优先认证口径。
+    expect(sales?.certified).toBe('draft')
     expect(JSON.stringify(sales)).not.toContain('"column"')
     // 第三轮：应看到 c2 的 tool 消息，status:'ok' 且主体回包是钉死的 org
     const round3Tool = model.calls[2]!.messages.find((m) => m.role === 'tool' && m.toolCallId === 'c2')

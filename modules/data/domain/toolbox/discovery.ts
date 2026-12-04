@@ -74,14 +74,22 @@ export const searchImpl: ToolImpl = async (deps, args) => {
     // ——问「外部批发金额」时 `branch:transfer_money`（说明里提到批发）压过了标题就叫
     // 「外部批发金额」的那条。排序规则：精确命中 > 标题/同义词命中 > id 命中 > 说明命中。
     const scoreOf = (m: MetricRow): number => {
-      if (q === null) return 1
+      // 认证优先（#3086，2026-12-04）：同命中强度下 certified 排在草稿前。否则一条带通用
+      // 同义词的 L2 草稿会和认证口径并列顶分——旧行为是报 ambiguous 或按 id 序静默取先，
+      // 两种都可能把「门店订单数」路由到无 state/type 过滤的草稿（323,427 vs 315,449）。
+      // ⚠️ **同名标题并列时不加**：两条都叫「营业额」时仍交给 ambiguous 让调用方问辨——
+      //    租户自定义的同名指标必须可见，不能被「认证优先」静默吞掉。0.5 只拆同分，
+      //    不改变 4/3/2/1 的档位语义。
+      const certifiedBonus = m.certified === 'certified' ? 0.5 : 0
+      if (q === null) return 1 + certifiedBonus
       const id = m.id.toLowerCase()
       const title = m.title.toLowerCase()
       const syns = m.synonyms.map((s) => s.toLowerCase())
-      if (id === q || title === q || syns.some((s) => s === q)) return 4
-      if (title.includes(q) || syns.some((s) => s.includes(q))) return 3
-      if (id.includes(q)) return 2
-      return 1
+      const exactTitle = title === q
+      const base = (exactTitle || id === q || syns.some((s) => s === q)) ? 4
+        : (title.includes(q) || syns.some((s) => s.includes(q))) ? 3
+          : id.includes(q) ? 2 : 1
+      return base + (exactTitle ? 0 : certifiedBonus)
     }
     const scored = (await visibleRows(deps))
       .filter((m) => wantCertified === null || (m.certified === 'certified') === wantCertified)
