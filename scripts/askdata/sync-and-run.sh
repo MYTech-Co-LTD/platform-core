@@ -1,7 +1,9 @@
 #!/bin/sh
 # askdata 演进回路 P1 宿主侧入口（openship job 的 command）。
 #
-# 前置：脚本须已在 /var/lib/askdata/（export/attribute/verify）+ /opt/lemeng-emit-probe.py。
+# 前置：`self-update.py` 须已在 /var/lib/askdata/（首次安装人工投递一次）；其余脚本
+#   （export/attribute/verify + /opt/lemeng-emit-probe.py）由它按 main 当前提交的 lock 自动对齐
+#   （#3118：宿主脚本不随应用镜像走，以前靠人工 curl——仓里改了、机器上还是旧版，且无人发现）。
 #   **缺文件就响亮失败**（set -eu + 显式校验），不静默空转。
 # 凭据：只在**本 shell 内** source /etc/openobserve-ingest.env，不回显、不进任何输出。
 # 失败语义：任一步非 0 即整体退出 1（fail-fast，不用 || true 吞）。
@@ -16,6 +18,16 @@
 set -eu
 
 D=/var/lib/askdata
+
+# ── ⓪ 自更新（#3118）：按 main 当前提交的 data-plane.lock 对齐本目录脚本 ─────────────
+# 自更新器必须先在（它自己也在锁里，之后随每轮自更新）。失败**不阻断导出**（数据流不断），
+# 但会投 askdata_scripts_stale ERR 探针——「脚本落后」必须可见，不再静默。
+# 覆盖走「同目录临时文件 + rename」：不撕裂正在执行的本脚本（sh 边读边执行）。
+[ -r "$D/self-update.py" ] || { echo "SYNC_FAIL missing $D/self-update.py（首次安装需人工投递一次）"; exit 1; }
+if [ "${ASK_SELF_UPDATE:-1}" = 1 ]; then
+  python3 "$D/self-update.py" --dir "$D" --proxy "${SYNC_PROXY:-http://113.250.177.229:4878}" \
+    || echo "SELF_UPDATE_FAILED：继续用现有脚本导出（已投 askdata_scripts_stale 探针）" >&2
+fi
 
 # ── ① 源定位：从运行中的容器反推状态卷（卷名随部署，不写死）───────────────────────
 OC=$(docker ps --format '{{.Names}}' 2>/dev/null | grep -i openclaw | head -1 || true)
