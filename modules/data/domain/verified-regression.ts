@@ -2,11 +2,18 @@
 //
 // 三件事：
 //   1. `summarize(ok)`：把一次查询结果压成基线（列集 / 行数 / 每列数值摘要 + null 计数）；
+//      `summarizeTotal(ok)`：显式合计（`args.total:true`）→ `basis:'total'` 基线；
 //   2. `compare(baseline, current, tolerance)`：纯函数比较，五条规则见下方注释（**不许放宽**）；
 //   3. `runRegression(deps, org, opts)`：按回归集逐条重放 `runQuery` 并记录结果。
 //
 // 口径边界（B11）：本文件**不新增业务口径**——只重放已声明指标、比结构与数值稳定性。
 // 不做逐字 digest：结果集里的文本/时间值可以合法漂移，基线只钉「口径会不会被改动」。
+//
+// ⚠️ **截断 ≠ 完整结果**（2026-12-04，#1723）：明细结果超过 `MAX_QUERY_ROWS` 时，窗口是
+// `ORDER BY bizday DESC` 的前 N 行——同一天内没有次序键，子集随执行计划漂移。拿它当基线
+// 会让回归在「没变」的数据上反复红/绿。判据：
+//   · 明细基线 + 当前截断 ⇒ `incomparable`（不判 pass，也不判 fail）；
+//   · 要可比 ⇒ 基线用 `basis:'total'`（合计恒单行、无截断面；比率走 Σ分子/Σ分母）。
 //
 // **基线的唯一生产者是 `summarize`**：它给每列**恒写** `numeric`（true/false）。`summarize`
 // 之外写入的基线（Task 1 时代的手工/旧数据）可能没有该标记——`compare` 对此做双向兼容，
@@ -55,6 +62,11 @@ function finiteNumber(v: unknown): number | null {
  * 列分类规则：**所有非 null 值都是有限数** ⇒ 数值列（记 sum/min/max、`numeric:true`）；否则
  * 非数值列（三值记 0、`numeric:false`，比较时只比 null 计数）。全 null / 0 行也按非数值列——
  * 没有值就没有依据说它是数，不猜。`numeric` **恒在场**（本函数是基线的唯一生产者）。
+ *
+ * ⚠️ **截断结果不是完整结果**（2026-12-04，#1723）：`ok.truncated` 为真时窗口是
+ * `ORDER BY bizday DESC LIMIT 1000` 的前 1000 行，同一天内的次序不确定 ⇒ 求和会随执行计划
+ * 漂移。这里仍然给出摘要（诊断用），但**必须**打 `incomparable` —— `compare` 见到它一律
+ * 不判 pass。要可比就改走显式合计（`summarizeTotal`）。
  */
 export function summarize(ok: QueryOk): Baseline {
   const rowCount = ok.rows.length
@@ -80,7 +92,28 @@ export function summarize(ok: QueryOk): Baseline {
       ? { sum: nums.reduce((a, b) => a + b, 0), min: Math.min(...nums), max: Math.max(...nums), nulls, numeric: true }
       : { sum: 0, min: 0, max: 0, nulls, numeric: false }
   })
-  return { columns: [...ok.columns], rowCount, summary }
+  const baseline: Baseline = { columns: [...ok.columns], rowCount, summary }
+  if (ok.truncated) {
+    baseline.incomparable = `truncated: 结果被截断到 ${rowCount} 行（窗口不是完整结果，求和随执行计划漂移）`
+  }
+  return baseline
+}
+
+/**
+ * 显式合计（`args.total:true`）→ `basis:'total'` 基线。
+ *
+ * 为什么需要它：明细结果一旦超过 `MAX_QUERY_ROWS` 就没有可信的全量；合计路径恒单行、
+ * 无截断面，且比率指标走 `Σ分子/Σ分母`（不是 Σ比率）。只有「可加 / 比率」指标才能用——
+ * 不可加的去重计数合计是错数，调用方必须先确认指标声明（`totalable` 或 `ratio`）。
+ */
+export function summarizeTotal(ok: QueryOk): Baseline {
+  const base = summarize(ok)
+  const withBasis: Baseline = { ...base, basis: 'total' }
+  if (ok.truncated) {
+    // 合计路径 `truncated` 恒 false；真出现说明引擎契约变了，按不可比处理而不是静默接受。
+    withBasis.incomparable = `truncated: 合计结果被截断（引擎契约异常，rowCount=${base.rowCount}）`
+  }
+  return withBasis
 }
 
 // ── 2. 基线 vs 当前（五条规则，逐条实现） ───────────────────────────────────────
@@ -89,6 +122,11 @@ export interface CompareResult {
   ok: boolean
   /** 人/日志可读的差异行；`ok` 时恒为空数组。 */
   diffs: string[]
+  /**
+   * 不可比（截断/基线无资格）：**既不是 pass 也不是 fail**。在场 ⇒ 调用方必须落
+   * `incomparable`，不许把「比不了」说成「对上了」。
+   */
+  incomparable?: string
   /**
    * 非致命漂移（2026-11-07，spec `2026-11-07-tenant-selfdriving-design.md` §3.3）：
    * **`value` 列**是答案，其余数值列（`branch_num` / `system_book` 等标识列）的 sum/min/max
@@ -129,6 +167,23 @@ function withinTolerance(base: number, cur: number, tolerance: number): boolean 
  *   · summary 缺列 / 非有限数值 / 非法容差 ⇒ fail，不给缺省值兜底。
  */
 export function compare(baseline: Baseline, current: Baseline, tolerance: number): CompareResult {
+  // 不可比优先：任一侧没有资格下结论，就不做数值比较（截断窗口的「相等」只是巧合）。
+  const baselineIncomparable = typeof baseline.incomparable === 'string' ? baseline.incomparable : ''
+  const currentIncomparable = typeof current.incomparable === 'string' ? current.incomparable : ''
+  if (baselineIncomparable !== '' || currentIncomparable !== '') {
+    const parts: string[] = []
+    if (baselineIncomparable !== '') parts.push(`基线不可比（${baselineIncomparable}）`)
+    if (currentIncomparable !== '') parts.push(`当前结果不可比（${currentIncomparable}）`)
+    return { ok: false, diffs: [], warns: [], incomparable: parts.join('；') }
+  }
+  // 基线口径必须一致：total 基线只能与 total 结果比，否则是拿整月合计比截断明细。
+  const basisOf = (b: Baseline): string => b.basis ?? 'detail'
+  if (basisOf(baseline) !== basisOf(current)) {
+    return {
+      ok: false, diffs: [], warns: [],
+      incomparable: `口径不一致：基线 basis=${basisOf(baseline)}，当前 basis=${basisOf(current)}`,
+    }
+  }
   const diffs: string[] = []
   const warns: string[] = []
   // 只有两侧都声明了 `value` 才敢把非 value 列当「行集指纹」降级；否则全部按 fail（见接口注释）。
@@ -275,7 +330,7 @@ export interface RegressionResult {
   id: number
   metricId: string
   question: string
-  /** pass/fail/error —— 与 `data.verified_questions.last_check_result` 同域。 */
+  /** pass/fail/error/incomparable —— 与 `data.verified_questions.last_check_result` 同域。 */
   result: CheckResult
   /** 判红/出错的原因；pass 恒为空数组。 */
   diffs: string[]
@@ -331,17 +386,29 @@ export async function runRegression(
     let diffs: string[]
     let warns: string[] = []
     try {
+      // 合计基线只走合计重放（恒单行、无截断面）；明细基线走明细重放。
+      const totalBasis = q.baseline.basis === 'total'
+      const replayArgs = totalBasis
+        ? { ...(q.params as Record<string, unknown>), total: true }
+        : q.params
       const outcome = await replay(
-        queryDeps, org, regressionRequester(org), q.metricId, q.params, q.slicing as SlicingSpec,
+        queryDeps, org, regressionRequester(org), q.metricId, replayArgs, q.slicing as SlicingSpec,
       )
       if (outcome.status !== 'ok') {
         result = 'fail'
         diffs = [`重放未成功: ${outcome.status}/${outcome.reason}${outcome.detail !== undefined ? `（${outcome.detail}）` : ''}`]
       } else {
-        const cmp = compare(q.baseline, summarize(outcome), q.tolerance)
-        result = cmp.ok ? 'pass' : 'fail'
-        diffs = cmp.diffs
-        warns = cmp.warns
+        const current = totalBasis ? summarizeTotal(outcome) : summarize(outcome)
+        const cmp = compare(q.baseline, current, q.tolerance)
+        if (cmp.incomparable !== undefined) {
+          // 明细基线 + 截断结果（或口径不一致）：比不了，落 incomparable。
+          result = 'incomparable'
+          diffs = [cmp.incomparable]
+        } else {
+          result = cmp.ok ? 'pass' : 'fail'
+          diffs = cmp.diffs
+          warns = cmp.warns
+        }
       }
     } catch (err) {
       result = 'error'

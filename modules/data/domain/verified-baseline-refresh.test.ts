@@ -74,6 +74,16 @@ describe('refreshBaseline（W6 Task 4：有主体的基线刷新）', () => {
     const out = await refreshBaseline(pool, 'acme', 404, { by: 'duo', reason: 'x' }, { compute: async () => baseline(1) })
     expect(out).toMatchObject({ ok: false, reason: 'not_found' })
   })
+
+  it('不可比基线（截断）⇒ 拒写，reason=incomparable（不把任意子集固化成判据）', async () => {
+    const { pool, updates } = fakePool({ id: 5, metric_id: 'm:a:b', params: {}, slicing: {}, baseline: baseline(1), status: 'verified' })
+    const out = await refreshBaseline(pool, 'acme', 5, { by: 'duo', reason: 'x' }, {
+      compute: async () => ({ ...baseline(2), incomparable: 'truncated: 1000 行' }),
+    })
+    expect(out).toMatchObject({ ok: false, reason: 'incomparable' })
+    expect(out.after?.incomparable).toContain('truncated')
+    expect(updates).toHaveLength(0)
+  })
 })
 
 describe('漂移计算', () => {

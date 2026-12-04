@@ -8,8 +8,11 @@
 // 缺省执行器 = 真仓库，惰性连接）：
 //   DATABASE_URL=postgres://… npx tsx scripts/verify-regression.mjs --org <casdoor_org> [--limit N] [--ids 1,2,3]
 //
-// 退出码：0 全部 pass；1 有 fail / error；2 环境或账本问题（缺 DATABASE_URL、未知租户、
-//         回归集为空、查询异常）。**空回归集不判绿**——没有基线就没有可信度，假绿比红危险。
+// 退出码：0 没有 fail/error（pass 与 incomparable 都可为 0 之外）；1 有 fail / error；
+//         2 环境或账本问题（缺 DATABASE_URL、未知租户、回归集为空、查询异常）。
+//         **空回归集不判绿**——没有基线就没有可信度，假绿比红危险。
+//         `incomparable`（截断/口径不一致）不制造红灯：它不进 pass 计数，但会汇总一行并投
+//         一条聚合 WARN 探针——「比不了」必须可见，不许当成通过（2026-12-04，#1723）。
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { emitFailure, emitProbe } from './probe-emit.mjs'
@@ -118,10 +121,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       ...(args.ids !== undefined ? { ids: args.ids } : {}),
     })
 
+    /** 不可比（截断/口径不一致）：既不进 fail 也不进 pass；单独汇总 + WARN 探针。 */
+    const incomparable = []
     for (const r of results) {
       const tail = r.diffs.length === 0 ? '' : `  — ${r.diffs.join('; ')}`
-      console.log(`${r.result.padEnd(5)} #${r.id} ${r.metricId}  ${r.question}${tail}`)
-      if (r.result !== 'pass') {
+      console.log(`${r.result.padEnd(12)} #${r.id} ${r.metricId}  ${r.question}${tail}`)
+      if (r.result === 'incomparable') {
+        incomparable.push({ metricId: r.metricId, reason: r.diffs.join('; ') })
+      } else if (r.result !== 'pass') {
         failed.push({
           metricId: r.metricId, result: r.result, diffs: r.diffs,
           ...(r.stale ? { stale: true } : {}),
@@ -130,18 +137,33 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // 非致命漂移（维度/标识列的行集指纹）：逐行明示，但不改变 pass/fail 判定。
       for (const w of r.warns) console.log(`warn   #${r.id} ${r.metricId}  ${w}`)
     }
-    const count = (/** @type {'pass'|'fail'|'error'} */ result) =>
+    const count = (/** @type {'pass'|'fail'|'error'|'incomparable'} */ result) =>
       results.filter((r) => r.result === result).length
     const warnCount = results.reduce((n, r) => n + r.warns.length, 0)
     console.log(
       `verify-regression: total=${results.length} pass=${count('pass')} `
-      + `fail=${count('fail')} error=${count('error')} warn=${warnCount}`)
+      + `fail=${count('fail')} error=${count('error')} incomparable=${count('incomparable')} warn=${warnCount}`)
+    if (count('incomparable') > 0) {
+      console.log('verify-regression: incomparable 不是通过——这些基线没有资格下结论，需重采为 basis=total 或修指标')
+    }
 
     if (results.length === 0) {
       console.error('verify-regression: 回归集为空——没有基线就没有可信度，不判绿')
       code = 2
     } else {
-      code = count('pass') === results.length ? 0 : 1
+      // fail/error 才判红；incomparable 不制造红灯（否则每天必红 = 噪声），但必须可见：
+      // 汇总行 + 聚合 WARN 探针。判据本身不因「比不了」而变绿——它不进 pass 计数。
+      code = count('fail') + count('error') === 0 ? 0 : 1
+    }
+    // 聚合 WARN（告警单出口）：一行点名全部不可比项，避免每条一个探针。
+    if (process.env.NODE_ENV !== 'test' && incomparable.length > 0) {
+      await emitProbe({
+        check: 'verify_regression:incomparable',
+        verdict: 'WARN',
+        detail: `${incomparable.length} 条基线不可比：`
+          + incomparable.map((i) => `${i.metricId}（${i.reason}）`).join('; ').slice(0, 600),
+        probe: 'verify',
+      })
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)

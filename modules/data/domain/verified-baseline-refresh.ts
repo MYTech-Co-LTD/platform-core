@@ -19,7 +19,7 @@ export interface RefreshOutcome {
   after: Baseline | null
   /** 主数值的相对漂移（|after-before| / max(|before|,1e-9)）；无法比较 = null */
   driftPct: number | null
-  reason?: 'not_found' | 'not_verified' | 'compute_failed' | 'bad_input'
+  reason?: 'not_found' | 'not_verified' | 'compute_failed' | 'bad_input' | 'incomparable'
 }
 
 /** `sum(value)` 的主数值（逐列摘要里挑 value 列；没有就取第一列的 sum）。 */
@@ -89,6 +89,12 @@ export async function refreshBaseline(
     })
   } catch {
     return { ok: false, id, before: row.baseline, after: null, driftPct: null, reason: 'compute_failed' }
+  }
+  // 不可比基线**不许落库**（2026-12-04，#1723）：截断窗口的求和不是全量，写进去等于把
+  // 「任意子集」固化成判据。compute 侧应在截断时改走显式合计（basis:'total'）；
+  // 指标不可合计时如实返回不可比，由人决定归档/改口径，而不是悄悄存一个假基线。
+  if (typeof after.incomparable === 'string' && after.incomparable !== '') {
+    return { ok: false, id, before: row.baseline, after, driftPct: null, reason: 'incomparable' }
   }
 
   const at = (deps.now ?? (() => new Date()))().toISOString()

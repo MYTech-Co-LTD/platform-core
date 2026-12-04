@@ -14,7 +14,7 @@
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
 import { runQuery } from '../modules/data/domain/query-service.ts'
-import { regressionRequester, summarize } from '../modules/data/domain/verified-regression.ts'
+import { regressionRequester, summarize, summarizeTotal } from '../modules/data/domain/verified-regression.ts'
 import { driftPctOf, primaryValueOf, refreshBaseline } from '../modules/data/domain/verified-baseline-refresh.ts'
 import { runWarehouseSql, warehousePool } from '../modules/data/domain/warehouse.ts'
 import { loadAdoptedSources } from './tenant-sources.ts'
@@ -59,6 +59,29 @@ export function parseArgs(argv) {
   return { org, ids, by, reason, write }
 }
 
+/**
+ * 指标是否允许用**显式合计**做基线：`totalable=true`（可加）或 `ratio` 非空（Σ分子/Σ分母）。
+ *
+ * 为什么必须查声明而不是「试一下」：合计路径对任何指标都返回 `sum(value)`——比率指标会
+ * 走 ratio 分支（正确），但**不可加的去重计数**会被静默求和（错数）。宁可保守标不可比，
+ * 也不把错数固化成基线。
+ * @param {{ query: (sql: string, params?: unknown[]) => Promise<{ rows: any[] }> }} pool
+ * @param {string} org
+ * @param {string} metricId
+ */
+export async function isAdditiveMetric(pool, org, metricId) {
+  const { rows } = await pool.query(
+    `select totalable, (ratio is not null) as is_ratio
+       from data.metrics
+      where id = $1 and org in ('platform', $2)
+      order by (org = $2) desc
+      limit 1`,
+    [metricId, org],
+  )
+  const r = rows[0]
+  return r !== undefined && (r.totalable === true || r.is_ratio === true)
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2))
   const dsn = process.env.DATABASE_URL?.trim()
@@ -82,18 +105,26 @@ async function main() {
           compute: async (row) => {
             const queryArgs = (row.params !== null && typeof row.params === 'object') ? /** @type {Record<string, unknown>} */ (row.params) : {}
             const slicing = (row.slicing !== null && typeof row.slicing === 'object') ? /** @type {Record<string, unknown>} */ (row.slicing) : {}
+            const queryDeps = {
+              pool,
+              adoptedSources,
+              tool: 'refresh_baseline',
+              /** @param {string} sql */
+              execute: (sql) => runWarehouseSql(warehousePool(), sql),
+            }
             const res = await runQuery(
-              {
-                pool,
-                adoptedSources,
-                tool: 'refresh_baseline',
-                /** @param {string} sql */
-                execute: (sql) => runWarehouseSql(warehousePool(), sql),
-              },
-              args.org, regressionRequester(args.org), row.metricId, queryArgs, slicing,
+              queryDeps, args.org, regressionRequester(args.org), row.metricId, queryArgs, slicing,
             )
             if (res.status !== 'ok') throw new Error(`replay ${res.status}: ${res.reason ?? ''}`)
-            return summarize(res)
+            if (!res.truncated) return summarize(res)
+            // 截断：明细基线不可信（窗口是任意子集）。只有「可加 / 比率」指标能改走显式合计。
+            if (!(await isAdditiveMetric(pool, args.org, row.metricId))) return summarize(res)
+            const total = await runQuery(
+              queryDeps, args.org, regressionRequester(args.org), row.metricId,
+              { ...queryArgs, total: true }, slicing,
+            )
+            if (total.status !== 'ok') throw new Error(`total replay ${total.status}: ${total.reason ?? ''}`)
+            return summarizeTotal(total)
           },
         },
       )

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import type { Pool } from 'pg'
 import type { QueryOk, QueryOutcome } from './query-service'
 import type { Baseline, VerifiedQuestion } from './verified-questions'
-import { compare, runRegression, summarize } from './verified-regression'
+import { compare, runRegression, summarize, summarizeTotal } from './verified-regression'
 
 const ORG = 'org-regression-t3'
 
@@ -50,6 +50,23 @@ describe('summarize', () => {
       { sum: 0, min: 0, max: 0, nulls: 1, numeric: false })
     expect(summarize(ok(['value'], [])).summary.value).toEqual(
       { sum: 0, min: 0, max: 0, nulls: 0, numeric: false })
+  })
+
+  it('截断结果 ⇒ 打 incomparable（窗口是任意子集，不是完整结果）', () => {
+    const truncated: QueryOk = { ...ok(['value'], [['1000'], ['2']]), truncated: true }
+    const s = summarize(truncated)
+    expect(s.incomparable).toContain('truncated')
+    // 摘要仍产出（诊断用），但不可比标记必须在场
+    expect(s.summary.value?.sum).toBe(1002)
+    expect(summarize(ok(['value'], [['1']])).incomparable).toBeUndefined()
+  })
+
+  it('summarizeTotal ⇒ basis:total（合计路径无截断面）', () => {
+    const s = summarizeTotal({ ...ok(['total'], [['323427']]), truncated: false })
+    expect(s.basis).toBe('total')
+    expect(s.columns).toEqual(['total'])
+    expect(s.summary.total?.sum).toBe(323427)
+    expect(s.incomparable).toBeUndefined()
   })
 })
 
@@ -158,6 +175,30 @@ describe('compare', () => {
   it('非法容差（负数/NaN）⇒ fail（异常输入不放行）', () => {
     expect(compare(baselineOf(1), baselineOf(1), -0.001).ok).toBe(false)
     expect(compare(baselineOf(1), baselineOf(1), Number.NaN).ok).toBe(false)
+  })
+
+  it('任一侧 incomparable ⇒ 不判 pass/fail，返回 incomparable（#1723）', () => {
+    const truncated: Baseline = { ...baselineOf(1000), incomparable: 'truncated: 1000 行' }
+    const r = compare(baselineOf(1000), truncated, 0.001)
+    expect(r.ok).toBe(false)
+    expect(r.incomparable).toContain('当前结果不可比')
+    expect(r.diffs).toEqual([])
+    // 基线侧不可比同理（迁移前的老基线）
+    const b = compare(truncated, baselineOf(1000), 0.001)
+    expect(b.incomparable).toContain('基线不可比')
+    // 数值完全相等也不许 pass
+    expect(compare(truncated, truncated, 0.001).incomparable).toBeDefined()
+  })
+
+  it('口径不一致（detail vs total）⇒ incomparable，不拿整月合计比截断明细', () => {
+    const totalBase: Baseline = {
+      columns: ['total'], rowCount: 1,
+      summary: { total: { sum: 323427, min: 323427, max: 323427, nulls: 0, numeric: true } },
+      basis: 'total',
+    }
+    const r = compare(totalBase, baselineOf(323427), 0.001)
+    expect(r.incomparable).toContain('口径不一致')
+    expect(r.ok).toBe(false)
   })
 
   // ── 2026-11-07（#1583）：value = 答案，其余数值列 = 行集指纹 ─────────────────────
@@ -401,6 +442,55 @@ describe('runRegression', () => {
     expect(results[0]?.result).toBe('error')
     expect(results[0]?.diffs.join('\n')).toContain('warehouse down')
     expect(updates[0]?.params).toEqual([ORG, 14, 'error'])
+  })
+
+  it('明细重放被截断 ⇒ incomparable（不判 pass，也不判 fail），并如实落库', async () => {
+    const { pool, updates } = fakePool([questionRow({ id: 41 })])
+    const results = await runRegression(depsOf(pool, async () => ({
+      ...ok(['value'], [['1000']]), truncated: true,
+    })), ORG)
+    expect(results[0]?.result).toBe('incomparable')
+    expect(results[0]?.diffs.join('\n')).toContain('truncated')
+    expect(updates[0]?.params).toEqual([ORG, 41, 'incomparable'])
+  })
+
+  it('basis:total 基线 ⇒ 用 args.total 重放（不拿明细窗口比合计），且不触发 stale 探测', async () => {
+    const totalBaseline: Baseline = {
+      columns: ['total'], rowCount: 1,
+      summary: { total: { sum: 323427, min: 323427, max: 323427, nulls: 0, numeric: true } },
+      basis: 'total',
+    }
+    const { pool, updates } = fakePool([questionRow({ id: 42, baseline: totalBaseline })])
+    const seen: Array<Record<string, unknown>> = []
+    let staleProbes = 0
+    const results = await runRegression({
+      ...depsOf(pool, async () => ok(['value'], [['1']])),
+      replay: async (_deps, _org, _req, _metricId, params) => {
+        seen.push(params as Record<string, unknown>)
+        return ok(['total'], [['323427']])
+      },
+      dataRewrittenSince: async () => { staleProbes += 1; return false },
+    }, ORG)
+    expect(results[0]?.result).toBe('pass')
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.total).toBe(true)
+    expect(staleProbes).toBe(0)
+    expect(updates[0]?.params).toEqual([ORG, 42, 'pass'])
+  })
+
+  it('basis:total 基线 + 合计值漂移 ⇒ fail（答案变了的真回归）', async () => {
+    const totalBaseline: Baseline = {
+      columns: ['total'], rowCount: 1,
+      summary: { total: { sum: 323427, min: 323427, max: 323427, nulls: 0, numeric: true } },
+      basis: 'total',
+    }
+    const { pool } = fakePool([questionRow({ id: 43, baseline: totalBaseline })])
+    const results = await runRegression({
+      ...depsOf(pool, async () => ok(['value'], [['1']])),
+      replay: async () => ok(['total'], [['300000']]),
+    }, ORG)
+    expect(results[0]?.result).toBe('fail')
+    expect(results[0]?.diffs.join('\n')).toContain('total')
   })
 
   it('ids 过滤与 limit 在重放前生效（CLI --ids / --limit）', async () => {
