@@ -13,7 +13,13 @@ select distinct on (r['submission_id']::bigint)
     r['submitted_at']::timestamptz as submitted_at,
     coalesce(nullif(json_extract_string(r['payload'], '$.level'), ''), 'store') as level,
     json_extract_string(r['payload'], '$.period') as period,
-    coalesce(nullif(json_extract_string(r['payload'], '$.system_book'), ''), '__ALL__') as system_book,
+    case
+        -- v1 目标表单没有 system_book 字段，历史提交都属于 3120（单账套期）；
+        -- 映射到 3120 才能与 v3 的同店目标按 (period, 账套, 门店) 去重，否则每店两份。
+        when coalesce(nullif(json_extract_string(r['payload'], '$.level'), ''), 'store') = 'store'
+             and nullif(json_extract_string(r['payload'], '$.system_book'), '') is null then '3120'
+        else coalesce(nullif(json_extract_string(r['payload'], '$.system_book'), ''), '__ALL__')
+    end as system_book,
     coalesce(nullif(json_extract_string(r['payload'], '$.region_l1'), ''), '__ALL__') as region_l1,
     coalesce(nullif(json_extract_string(r['payload'], '$.region_name'), ''), '__ALL__') as region_name,
     coalesce(nullif(json_extract_string(r['payload'], '$.branch_num'), ''), '__ALL__') as branch_num,
