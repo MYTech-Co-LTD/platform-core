@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.428.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.427.3...v0.428.0) - 2026-12-04
+- 【修复】goals: 考核战区改为 goals 域模型，避免 seed 选择器缺席 ([#3085](https://github.com/MYTech-Co-LTD/platform-core/pull/3085), [c96c61d](https://github.com/MYTech-Co-LTD/platform-core/commit/c96c61de9360ae70fe10ab6450004ffcdcf54fa0))
+- 【新增】data: L1 订单数补同义词（门店订单数/订单量）(#3082) ([#3083](https://github.com/MYTech-Co-LTD/platform-core/pull/3083), [bc49e61](https://github.com/MYTech-Co-LTD/platform-core/commit/bc49e6183bd174076c7c255eb3be389351211d6b))
+
+
 ## [0.427.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.427.2...v0.427.3) - 2026-12-04
 - 【修复】goals: breakdown 实际值按考核战区过滤 ([#3081](https://github.com/MYTech-Co-LTD/platform-core/pull/3081), [979ee09](https://github.com/MYTech-Co-LTD/platform-core/commit/979ee09e5642dc8540a098fd1771ad0673b343e5))
 
