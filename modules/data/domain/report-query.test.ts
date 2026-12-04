@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import type { DataPanel } from './report-query'
 import {
   chartCompareRangesOf, compareRangeOf, comparisonCovered, coverageArgsOf, coverageOfQueryResult, coverageQueryBodyOf,
-  panelArgsOf, panelQueryBodyOf,
+  hierarchyLevelBodiesOf, panelArgsOf, panelQueryBodyOf,
 } from './report-query'
 import type { KpiPanel } from './report-spec'
 
@@ -308,5 +308,29 @@ describe('交叉表多指标（W3）：查询体取首度量 + 行列维度', ()
       args: { system_book: '3120' },
       dimensions: ['branch_num', 'category_name'],
     })
+  })
+})
+
+describe('层级表（P2）：hierarchyLevelBodiesOf', () => {
+  const panel: Extract<DataPanel, { chart: 'hierarchy_table' }> = {
+    chart: 'hierarchy_table', title: '门店战区', args: {}, span: 24, timeScoped: true,
+    // 类型由 DataPanel 收口（层级/度量字段的形状与 spec 一致）
+    levels: [
+      { level: 'war_zone', dims: ['region_l1'], measures: [{ metricId: 'wz:a', label: 'A' }, { metricId: 'wz:b', label: 'B' }] },
+      { level: 'store', dims: ['region_l1', 'branch_num'], measures: [{ metricId: 'st:a', label: 'A' }, { metricId: 'st:b', label: 'B' }] },
+    ],
+  }
+  const range = { bizday: { from: '2026-12-01', to: '2026-12-04' } }
+
+  it('★ 每条 = { metricId, args, dimensions: 本层 dims }，顺序即 measures 声明序', () => {
+    expect(hierarchyLevelBodiesOf(panel, 1, range)).toEqual([
+      { body: { metricId: 'st:a', args: range, dimensions: ['region_l1', 'branch_num'] }, measure: 0 },
+      { body: { metricId: 'st:b', args: range, dimensions: ['region_l1', 'branch_num'] }, measure: 1 },
+    ])
+  })
+
+  it('层级越界 ⇒ 抛（编程错误，不静默回空）；面板级装配对自取面板同样抛', () => {
+    expect(() => hierarchyLevelBodiesOf(panel, 2, {})).toThrow(/第 2 层不存在/)
+    expect(() => panelQueryBodyOf(panel as never, {})).toThrow(/自取面板/)
   })
 })

@@ -208,6 +208,17 @@ describe('metricIdsOf（面板 → 指标 id 列表）', () => {
     expect(metricIdsOf({ chart: 'table', metricId: '' })).toEqual([])
     expect(metricIdsOf({ chart: 'kpi', metricId: 'm1', denominatorMetricId: '' })).toEqual(['m1'])
   })
+
+  it('★ 层级表（P2）：各层全部度量 id 都算面板指标（去重、保序）', () => {
+    expect(metricIdsOf({
+      chart: 'hierarchy_table',
+      levels: [
+        { measures: [{ metricId: 'wz:sale' }, { metricId: 'wz:rate' }] },
+        { measures: [{ metricId: 'rl:sale' }, { metricId: 'wz:rate' }] },
+        { measures: [{ metricId: 'st:sale' }] },
+      ],
+    })).toEqual(['wz:sale', 'wz:rate', 'rl:sale', 'st:sale'])
+  })
 })
 
 describe('多度量宽表（W1）：metricIdsOf / 页门派生 / 写侧校验', () => {

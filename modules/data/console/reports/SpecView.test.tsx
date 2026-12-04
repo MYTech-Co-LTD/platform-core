@@ -51,7 +51,7 @@ const json = (b: unknown, status = 200) =>
 
 /** 夹具形状照 domain/report-spec.ts 的白名单字段（只写用例关心的那些）。 */
 interface Panel {
-  chart: 'line' | 'bar' | 'table' | 'cross_table' | 'kpi' | 'text' | 'ai_text'
+  chart: 'line' | 'bar' | 'table' | 'cross_table' | 'kpi' | 'text' | 'ai_text' | 'hierarchy_table'
   title?: string
   /** ai_text 的生成口径（v1 只有 overview）。 */
   focus?: 'overview'
@@ -76,6 +76,13 @@ interface Panel {
   rows?: string[]
   /** 可折叠明细（R3 ⑤）。 */
   expandable?: { dimensions?: string[]; limit?: number }
+  /** 层级表（P2）；只造集成用例用得到的键。 */
+  levels?: Array<{
+    level: 'war_zone' | 'region_l2' | 'store' | 'total'
+    dims: string[]
+    measures: Array<{ metricId: string; label: string; format?: 'currency' | 'number' | 'percent'; target?: number; colorSemantics?: 'target' }>
+    sortBy?: number
+  }>
   /** 多页归属（R3）；缺省第 1 页。 */
   page?: number
   content?: string
@@ -1254,5 +1261,22 @@ describe('交叉表多指标（W3）', () => {
     }, new Set())
     renderView()
     expect(await screen.findByText('返回结果缺少维度或度量列')).toBeInTheDocument()
+  })
+})
+
+describe('层级表接入报表页（P2）', () => {
+  it('★ 层级表面板不进统一 jobs 循环：页面发出的查询体只有首层的度量', async () => {
+    stub({ panels: [{
+      chart: 'hierarchy_table', title: '门店战区', args: {}, span: 24,
+      levels: [
+        { level: 'war_zone', dims: ['region_l1'], measures: [{ metricId: 'wz:sale', label: '销售金额', format: 'currency' }] },
+        { level: 'store', dims: ['region_l1', 'branch_num'], measures: [{ metricId: 'st:sale', label: '销售金额', format: 'currency' }] },
+      ],
+    }] }, {
+      'wz:sale': { columns: ['region_l1', 'value'], rows: [['东部战区', 100]] },
+    }, new Set())
+    renderView()
+    expect(await screen.findByText('东部战区')).toBeInTheDocument()
+    expect(queryBodies().map((b) => b.metricId)).toEqual(['wz:sale'])
   })
 })

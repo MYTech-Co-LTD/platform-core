@@ -485,7 +485,8 @@ export async function buildFacts(
         : { defs: spec.filters ?? [], values: filterValues ?? {} },
     )
     // 交叉表只用于呈现，不进事实包（它与 bar/table 的拆解口径不同，混入会污染驱动项）。
-    if (p.chart === 'cross_table' || p.chart === 'waterfall' || p.chart === 'bullet' || p.chart === 'sparkline') continue
+    // 层级表（P2）同理：呈现型的多层组合，混入事实包会污染驱动项。
+    if (p.chart === 'cross_table' || p.chart === 'waterfall' || p.chart === 'bullet' || p.chart === 'sparkline' || p.chart === 'hierarchy_table') continue
     const q = queryOfPanel(p, args)
 
     if (p.chart === 'kpi') {

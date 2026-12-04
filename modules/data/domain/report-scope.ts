@@ -40,7 +40,7 @@ export type ValidateResult =
   | { ok: false; reason: 'AI_TEXT_REQUIRES_DATA_PANEL' | 'AI_TEXT_REQUIRES_PERIOD' }
 
 /** 真有数据面的图型（ai_text 不是数据面板：它读的是**别人**算出来的事实包）。 */
-const DATA_CHARTS = new Set<ReportSpec['panels'][number]['chart']>(['line', 'bar', 'table', 'cross_table', 'waterfall', 'bullet', 'sparkline', 'kpi'])
+const DATA_CHARTS = new Set<ReportSpec['panels'][number]['chart']>(['line', 'bar', 'table', 'cross_table', 'waterfall', 'bullet', 'sparkline', 'kpi', 'hierarchy_table'])
 
 /**
  * `metricIdsOf` 的最小输入形状：**故意全可选**——除了真实面板，观看面还会出现降级占位符
@@ -53,6 +53,8 @@ export interface MetricIdPanel {
   denominatorMetricId?: string
   /** 多度量宽表（W1）：结构子集，调用方传真实 table 面板即兼容。 */
   measures?: Array<{ metricId: string }>
+  /** 层级表（P2）：各层的度量列，结构子集。 */
+  levels?: Array<{ measures: Array<{ metricId: string }> }>
 }
 
 /**
@@ -73,6 +75,11 @@ export function metricIdsOf(panel: MetricIdPanel): string[] {
   // 跨度量 scope 不同会在 deriveRequiredScope 里合成 CONFLICTING_PANEL_SCOPES。
   if ((panel.chart === 'table' || panel.chart === 'cross_table') && panel.measures !== undefined) {
     return [...new Set(panel.measures.map((m) => m.metricId))]
+  }
+  // 层级表（P2）：每层每个度量都是一个真实查询 ⇒ 全部进页门派生 / 源裁剪 / 渲染闸
+  // （任一层某列不可见 ⇒ 整面板降级，与多度量宽表同语义）。
+  if (panel.chart === 'hierarchy_table' && panel.levels !== undefined) {
+    return [...new Set(panel.levels.flatMap((lv) => lv.measures.map((m) => m.metricId)))]
   }
   const metricId = panel.metricId
   // 无 metricId（降级占位符 / 陈旧形状）⇒ 没有指标可判，跳过而不是产出 undefined。

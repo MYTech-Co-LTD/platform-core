@@ -10,11 +10,15 @@
 import { z } from 'zod'
 import { tokenIssue } from './report-token-parse'
 
-export const CHART_TYPES = ['line', 'bar', 'table', 'cross_table', 'waterfall', 'bullet', 'sparkline', 'kpi', 'text', 'ai_text'] as const
+export const CHART_TYPES = ['line', 'bar', 'table', 'cross_table', 'waterfall', 'bullet', 'sparkline', 'kpi', 'text', 'ai_text', 'hierarchy_table'] as const
 export const MAX_PANELS = 24
 export const MAX_DIMS = 4
 /** 多度量宽表列上限（P1b：目标品牌表 7 列；原为 4）。 */
 export const MAX_TABLE_MEASURES = 8
+/** 层级表（P2）单层的度量列上限：13 列 = legacy 12 列 + 出库毛利，留少量余量。 */
+export const MAX_LEVEL_MEASURES = 16
+/** 层级表的层名闭集（自上而下由粗到细）。 */
+export const HIERARCHY_LEVELS = ['total', 'war_zone', 'region_l2', 'store'] as const
 export const MAX_TEXT = 2000
 /** 多页上限（R3 多页/打印）：页数过多等于把「一篇报告」变成「一个站点」，导航与打印都失真。 */
 export const MAX_PAGES = 12
@@ -235,6 +239,33 @@ const TablePanel = z.object({
   measures: z.array(TableMeasure).min(1).max(MAX_TABLE_MEASURES).optional(),
 }).strict()
 
+/**
+ * 层级表（P2，spec 2026-12-04-goal-dashboard-p2-hierarchy-design.md）：一张可折叠的树，
+ * 每层是「按本层 dims 服务端分组」的多度量宽表（N 个度量 = N 条 /query，授权/审计同链）。
+ * 树的拼装是纯展示（父层维度值相等即父子），**不做任何算术**：比率列来自本层自己的 ratio 指标。
+ */
+const HierarchyLevel = z.object({
+  level: z.enum(HIERARCHY_LEVELS),
+  /** 本层分组维（必须 ⊆ 本层指标的 grain）。子层必须包含父层的全部维度（父子按它们匹配）。 */
+  dims: z.array(z.string().min(1).max(64)).min(1).max(MAX_DIMS),
+  measures: z.array(TableMeasure).min(1).max(MAX_LEVEL_MEASURES),
+  /** 同级排序：按该度量列降序（下标；缺省保持服务端顺序）。 */
+  sortBy: z.number().int().min(0).max(MAX_LEVEL_MEASURES - 1).optional(),
+  /** 窄屏只显示的度量列下标（其余列进行详情抽屉）。 */
+  mobileMeasures: z.array(z.number().int().min(0).max(MAX_LEVEL_MEASURES - 1)).min(1).max(4).optional(),
+}).strict()
+
+const HierarchyTablePanel = z.object({
+  chart: z.literal('hierarchy_table'),
+  title: z.string().trim().min(1).max(120),
+  args: ArgsSchema,
+  span: z.number().int().min(1).max(24).default(24),
+  timeScoped: z.boolean().default(true),
+  page: z.number().int().min(1).max(MAX_PAGES).optional(),
+  /** 自上而下的树层（2–4 层，由粗到细）。 */
+  levels: z.array(HierarchyLevel).min(2).max(4),
+}).strict()
+
 const KpiPanel = z.object({
   chart: z.literal('kpi'),
   title: z.string().trim().min(1).max(120),
@@ -311,7 +342,7 @@ export const ReportSpecSchema = z.object({
   period: PeriodSchema.optional(),
   filters: z.array(ReportFilterSchema).max(20).optional(),
   pages: z.array(ReportPageSchema).min(1).max(MAX_PAGES).optional(),
-  panels: z.array(z.discriminatedUnion('chart', [LinePanel, BarPanel, TablePanel, CrossTablePanel, WaterfallPanel, BulletPanel, SparklinePanel, KpiPanel, TextPanel, AiTextPanel])).max(MAX_PANELS),
+  panels: z.array(z.discriminatedUnion('chart', [LinePanel, BarPanel, TablePanel, CrossTablePanel, WaterfallPanel, BulletPanel, SparklinePanel, KpiPanel, TextPanel, AiTextPanel, HierarchyTablePanel])).max(MAX_PANELS),
 }).strict().superRefine((spec, ctx) => {
   // 可折叠明细的分组前提：未分组 = 原子行，展开语义不存在（写侧拒绝，不留到观看时才发现）。
   spec.panels.forEach((p, i) => {
@@ -457,6 +488,11 @@ export const ReportSpecSchema = z.object({
       for (const m of p.measures) metricIds.add(m.metricId)
       continue
     }
+    // 层级表（P2）：各层每个度量列同样可被文本引用。
+    if (p.chart === 'hierarchy_table') {
+      for (const lv of p.levels) for (const m of lv.measures) metricIds.add(m.metricId)
+      continue
+    }
     if (p.metricId !== undefined) metricIds.add(p.metricId)
     if (p.chart === 'kpi' && p.denominatorMetricId !== undefined) metricIds.add(p.denominatorMetricId)
   }
@@ -469,6 +505,35 @@ export const ReportSpecSchema = z.object({
         message: `TOKEN_INVALID: ${issue}`,
       })
     }
+  })
+  // 层级表（P2）：层序 / 父子维度衔接 / 各层列形状——写侧给人话，不留到观看时才发现整棵树对不上。
+  spec.panels.forEach((p, i) => {
+    if (p.chart !== 'hierarchy_table') return
+    const issue = (tail: Array<string | number>, message: string): void => {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['panels', i, ...tail], message })
+    }
+    const order = p.levels.map((lv) => HIERARCHY_LEVELS.indexOf(lv.level))
+    if (new Set(order).size !== order.length) issue(['levels'], 'HIERARCHY_LEVEL_UNIQUE')
+    if (order.some((o, k) => k > 0 && o <= order[k - 1]!)) issue(['levels'], 'HIERARCHY_LEVEL_ORDER')
+    const shapeOf = (lv: HierarchyLevel): string =>
+      lv.measures.map((m) => `${m.label ?? ''}\u0000${m.format ?? 'number'}`).join('\u0001')
+    p.levels.forEach((lv, li) => {
+      if (new Set(lv.measures.map((m) => m.metricId)).size !== lv.measures.length) {
+        issue(['levels', li, 'measures'], 'HIERARCHY_MEASURE_UNIQUE')
+      }
+      // 树的列头取自首层声明、且各层按列下标对齐 ⇒ 列必须有稳定的 label（不拿各层不同的指标标题顶替）。
+      const unlabeled = lv.measures.findIndex((m) => m.label === undefined)
+      if (unlabeled >= 0) issue(['levels', li, 'measures', unlabeled, 'label'], 'HIERARCHY_MEASURE_LABEL_REQUIRED')
+      if (lv.sortBy !== undefined && lv.sortBy >= lv.measures.length) issue(['levels', li, 'sortBy'], 'HIERARCHY_SORT_MEASURE_RANGE')
+      for (const mi of lv.mobileMeasures ?? []) {
+        if (mi >= lv.measures.length) { issue(['levels', li, 'mobileMeasures'], 'HIERARCHY_MOBILE_MEASURE_RANGE'); break }
+      }
+      if (li === 0) return
+      const parent = p.levels[li - 1]!
+      // 父子按「父层 dims 的取值」匹配 ⇒ 子层必须带上父层的全部维度。
+      if (!parent.dims.every((d) => lv.dims.includes(d))) issue(['levels', li, 'dims'], 'HIERARCHY_DIMS_PREFIX')
+      if (shapeOf(parent) !== shapeOf(lv)) issue(['levels', li, 'measures'], 'HIERARCHY_MEASURE_SHAPE')
+    })
   })
 })
 
@@ -686,6 +751,8 @@ export function parseReportInput(input: unknown): { ok: true; spec: ReportSpec; 
 
 export type ReportSpec = z.infer<typeof ReportSpecSchema>
 export type PeriodSpec = z.infer<typeof PeriodSchema>
+export type HierarchyTablePanel = z.infer<typeof HierarchyTablePanel>
+export type HierarchyLevel = z.infer<typeof HierarchyLevel>
 export type MetricPanel = z.infer<typeof LinePanel> | z.infer<typeof BarPanel> | z.infer<typeof TablePanel>
 export type KpiPanel = z.infer<typeof KpiPanel>
 export type TextPanel = z.infer<typeof TextPanel>
