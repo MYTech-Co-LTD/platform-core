@@ -26,6 +26,10 @@ region_names as (
     from {{ ref('dim_region') }}
 ),
 
+assessed as (
+    select war_zone from {{ ref('x02_assessed_war_zones') }}
+),
+
 target_store as (
     select
         t.period,
@@ -62,6 +66,7 @@ sale_store as (
      and f.bizday >= i.valid_from and (i.valid_to is null or f.bizday < i.valid_to)
     left join region_names rn
       on rn.system_book = f.system_book and rn.region_id = i.region_id
+    where rn.region_l1 in (select war_zone from assessed)
     group by 1, 2, 3, 4, 5
 ),
 
@@ -79,6 +84,7 @@ delivery_store as (
      and f.bizday >= i.valid_from and (i.valid_to is null or f.bizday < i.valid_to)
     left join region_names rn
       on rn.system_book = f.system_book and rn.region_id = i.region_id
+    where rn.region_l1 in (select war_zone from assessed)
     group by 1, 2, 3, 4, 5
 ),
 
@@ -92,6 +98,7 @@ outbound_store as (
         sum(delivery_amount + wholesale_amount)::numeric(20,4) as outbound_amt_actual,
         sum(delivery_profit + wholesale_profit)::numeric(20,4) as outbound_profit_actual
     from {{ ref('mart_goal_outbound') }}
+    where region_l1 in (select war_zone from assessed)
     group by 1, 2, 3, 4, 5
 ),
 

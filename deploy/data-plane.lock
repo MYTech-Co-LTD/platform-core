@@ -1,4 +1,4 @@
-sha256-of-rest ad557dc73f19379fc828e2606470883c62827830afbf3264c212aa3c2017ed42
+sha256-of-rest 798f52a6b1ee41767876172d87d91ef45a7aabee091ae4ec15a22eb92b7b1501
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -55,7 +55,7 @@ f835c647338bedab4855c99e71694b8fae501be35b940ae8779735f4dbf8dbbd dbt/models/form
 46b01bfc0c0334a481ffe302fe5fd81c95135aae9f0f55316271d42037a08192 dbt/models/forms/staging/stg_forms_submission.sql ${REPO}/dbt/models/forms/staging/stg_forms_submission.sql 0644
 8f4cd7674111a9bfce940a6194c32dbac01f33be13c3c45be48bde346e079e38 dbt/models/goals/mart_goal_achievement__monthly_store_sale.sql ${REPO}/dbt/models/goals/mart_goal_achievement__monthly_store_sale.sql 0644
 6f886ba422369598e630fc73b153f621e2f66d3365cba62cefc4344655cb1610 dbt/models/goals/mart_goal_achievement__monthly_store_sale_all.sql ${REPO}/dbt/models/goals/mart_goal_achievement__monthly_store_sale_all.sql 0644
-ab3bd069de5ae741898edfcaad2b64e3c0f2a4d8e052c3308dfc542d26a71ad9 dbt/models/goals/mart_goal_breakdown.sql ${REPO}/dbt/models/goals/mart_goal_breakdown.sql 0644
+41b0b0798054d993b1a6f57798e26502ac87e8c5a91142c33eed6eba80d4f6b2 dbt/models/goals/mart_goal_breakdown.sql ${REPO}/dbt/models/goals/mart_goal_breakdown.sql 0644
 e672552f2ee18480f4735c96bdf1aa649f1a6006b13b279174e6417455910087 dbt/models/goals/mart_goal_outbound.sql ${REPO}/dbt/models/goals/mart_goal_outbound.sql 0644
 ba6c74507025887f2d96e20357c37bb830bbd11818daaf51178677a0596ff742 dbt/models/goals/stg_goal_breakdown_values.sql ${REPO}/dbt/models/goals/stg_goal_breakdown_values.sql 0644
 4aff9a2e22ccadac044778d99a93172bf3640e49d742f914cd0955b5a31289d1 dbt/models/goals/stg_goal_values__monthly_store_sale.sql ${REPO}/dbt/models/goals/stg_goal_values__monthly_store_sale.sql 0644
@@ -131,9 +131,10 @@ d4f8f1ee7cd0b9b2847ff9d060e9c3dbc14d82a37c9b24f6bc2faadc1f389ac6 dbt/seeds/dim_b
 8623f909da7b57287b4a4deae083edc133161b958b2da402757bba0e0a7491d5 dbt/seeds/dim_category_group_map.csv ${REPO}/dbt/seeds/dim_category_group_map.csv 0644
 39e4ce0ad62ceffcd67bf2fb8de8e208726cac6c6b9f87064ee7fbce722bb52f dbt/seeds/dim_region.csv ${REPO}/dbt/seeds/dim_region.csv 0644
 7115ad7eb51522c00487bf6777ddf5c991725c138a92bfd8207094538142d0ee dbt/seeds/recon_tolerances.csv ${REPO}/dbt/seeds/recon_tolerances.csv 0644
-f83e1bded003ef581327987ab2a22cca84e7a501d9310cb825b71e275822f97b dbt/seeds/schema.yml ${REPO}/dbt/seeds/schema.yml 0644
+61518081550462df79b82670be5932411e302dcb033c8b1f4c01e36f626b47ec dbt/seeds/schema.yml ${REPO}/dbt/seeds/schema.yml 0644
 d97d54e949117437636327003d1326ad79ba2488367e6dd5d7a74ee43aa49dca dbt/seeds/x01_branch_calendar.csv ${REPO}/dbt/seeds/x01_branch_calendar.csv 0644
 de9ccb666c60518df42e72c49887727c2879e75dcb0b1a08b6d988153e60136d dbt/seeds/x01_client_region_overrides.csv ${REPO}/dbt/seeds/x01_client_region_overrides.csv 0644
+619d2ba211e85c0aeda215de2fb128db136ea4dcd3f34953a9d67ff1f875907e dbt/seeds/x02_assessed_war_zones.csv ${REPO}/dbt/seeds/x02_assessed_war_zones.csv 0644
 8d039ed687c993221698878e646b6425b064157761da717e7bc84d2c39c463a3 dbt/seeds/x08_thresholds.csv ${REPO}/dbt/seeds/x08_thresholds.csv 0644
 741415c81148254c2479a4b0bf41d7ad2970aab7b711fae8ce7e8de314f49c5e dbt/semantics/dimensions.yml ${REPO}/dbt/semantics/dimensions.yml 0644
 350f518d68bb996bf44da42c22a089c44c696f43078f1d8dc59b22099d71e96a dbt/semantics/goals.yml ${REPO}/dbt/semantics/goals.yml 0644
