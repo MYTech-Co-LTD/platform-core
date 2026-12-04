@@ -40,6 +40,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import SpecView from './SpecView'
 import { ECHARTS_REGISTRY } from './ReportView'
 import { KpiCard } from './KpiCard'
+import { QUERY_BATCH_MAX } from '../../domain/report-batch'
 
 const m = vi.mocked(platformFetch)
 const mInit = vi.mocked(init)
@@ -141,8 +142,13 @@ function stub(
       if (url.endsWith(suffix)) return json(body)
     }
     if (url.endsWith('/query/batch')) {
+      // 与**真服务端**同一道参数面（routes/query-batch.ts）：超过单次上限 ⇒ 400，一条都不查。
+      // 替身必须收严到真机形状（AGENTS.md #11）：2026-12-04 的线上缺陷 #3124 正是旧桩
+      // 对任意条数都回 ok ⇒「整批 15 条被 400 顶回」在组件测试里结构性不可见。
+      const parsed = JSON.parse(String(init?.body)) as { queries: Array<{ id: string; metricId: string }> }
+      if (parsed.queries.length > QUERY_BATCH_MAX) return json({ error: 'INVALID_BODY' }, 400)
       // R4 批量取数：逐条对位 okQueries / denied（与单条 /query 同一映射）
-      const body = JSON.parse(String(init?.body)) as { queries: Array<{ id: string; metricId: string }> }
+      const body = parsed
       return json({
         results: body.queries.map((q) => {
           if (denied.has(q.metricId)) {
@@ -1136,6 +1142,38 @@ describe('多度量宽表（W1）', () => {
     renderView()
     expect(await screen.findByText('这条口径当前不可用')).toBeInTheDocument()
     expect(screen.queryAllByText('销售额')).toHaveLength(0)
+  })
+
+  it('★ 待查体超过服务端单次上限 ⇒ 按上限分片并行（7+8=15 ⇒ 12+3 两个 batch），15 列照常合并', async () => {
+    // 线上真实形状（2026-12-04 目标看板缺陷 #3124）：两张多度量表合计 15 条查询，
+    // 服务端 /query/batch 单次上限 12 条 ⇒ 整批发出去会被参数面 400 顶回、两表全红。
+    const brand = {
+      chart: 'table' as const, title: '品牌×指标', dims: ['system_book'], span: 24,
+      measures: Array.from({ length: 7 }, (_, i) => ({ metricId: `b${i + 1}`, label: `品${i + 1}` })),
+    }
+    const zone = {
+      chart: 'table' as const, title: '战区门店', dims: ['branch_num'], span: 24,
+      measures: Array.from({ length: 8 }, (_, i) => ({ metricId: `z${i + 1}`, label: `区${i + 1}` })),
+    }
+    const ok = Object.fromEntries([
+      ...Array.from({ length: 7 }, (_, i) => [`b${i + 1}`, { columns: ['system_book', 'value'], rows: [['3120', 100 + i]] }]),
+      ...Array.from({ length: 8 }, (_, i) => [`z${i + 1}`, { columns: ['branch_num', 'value'], rows: [['87', 200 + i]] }]),
+    ])
+    stub({ panels: [brand, zone] }, ok, new Set())
+    renderView()
+    // 末片（第 13–15 条）喂的列也渲染出来 ⇒ 没有被「只认第一片」丢掉
+    expect((await screen.findAllByText('区8')).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText('207')).toBeInTheDocument()
+
+    const batches = calls.filter((c) => c.url.endsWith('/query/batch'))
+    expect(batches).toHaveLength(2)
+    const bodies = batches.map((c) => JSON.parse(String(c.init?.body)) as { queries: Array<{ id: string; metricId: string }> })
+    expect(bodies.map((b) => b.queries.length)).toEqual([12, 3])
+    // id 是对位键：片内唯一、跨片不撞（15 条各不相同）
+    const ids = bodies.flatMap((b) => b.queries.map((q) => q.id))
+    expect(new Set(ids).size).toBe(15)
+    // 两张表的 15 个指标都发出了查询
+    expect(new Set(bodies.flatMap((b) => b.queries.map((q) => q.metricId))).size).toBe(15)
   })
 })
 

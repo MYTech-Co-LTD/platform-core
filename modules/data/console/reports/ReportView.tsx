@@ -46,6 +46,7 @@ import type { DateRange } from '../../domain/report-period'
 import type { DataPanel } from '../../domain/report-query'
 import { chartCompareRangesOf, compareRangeOf, panelArgsOf, panelQueryBodyOf } from '../../domain/report-query'
 import type { PeriodSpec, ReportSpec } from '../../domain/report-spec'
+import { QUERY_BATCH_MAX, chunkOf } from '../../domain/report-batch'
 import { toReportPlan, type DeniedPanel } from '../../domain/report-plan'
 import { KpiCard } from './KpiCard'
 import AiTextPanel from './AiTextPanel'
@@ -1410,30 +1411,33 @@ export default function ReportView({
         })
       return
     }
-    // 多面板：走 /query/batch（R4），一页报表 1 个请求；逐条 status 由服务端给
-    // （被拒的面板回 denied，不拖垮整页——能力与逐条 /query 等价，同一 data:query 页门）。
+    // 多面板：走 /query/batch（R4）。**按服务端单次上限分片**（QUERY_BATCH_MAX，与
+    // routes/query-batch.ts 同一个常量）：多度量宽表（W1）之后一个面板 = N 条查询，一页报表的
+    // 待查体可以远超上限（目标看板 7+8=15）⇒ 整批发出去会被参数面 400 顶回、整页数据面板全红
+    // （2026-12-04 真机缺陷 #3124）。各片并行；片内逐条 status 由服务端给，某片整体失败
+    // （网络/5xx）只塌那一片喂的格子——与「一个面板被拒不拖垮整页」同一姿态。
+    const chunks = chunkOf(entries, QUERY_BATCH_MAX)
+    // id 是对位键，**全局序号**（跨片天然不撞；≤ 上限的既有报表 id 与分片前逐字相同）。
     const idOf = new Map(entries.map(([key], i) => [key, `q${i}`]))
-    void apiSend('/query/batch', 'POST', {
-      queries: entries.map(([key, { body }]) => ({ id: idOf.get(key), ...body })),
-    })
-      .then((b) => {
+    void Promise.all(chunks.map(async (chunk): Promise<Array<[string, PanelResult]>> => {
+      try {
+        const b = await apiSend('/query/batch', 'POST', {
+          queries: chunk.map(([key, { body }]) => ({ id: idOf.get(key), ...body })),
+        })
         const results = (b as { results?: Array<Record<string, unknown>> }).results ?? []
-        const jobResults = new Map<string, PanelResult>()
-        for (const res of results) {
-          const entry = entries.find(([key]) => idOf.get(key) === res.id)
-          if (entry === undefined) continue
-          let result: PanelResult
-          if (res.status === 'ok') result = okResultOf(res)
-          else if (res.status === 'denied') result = { kind: 'denied' }
-          else result = { kind: 'error', text: `查询失败（${String(res.reason ?? 'unknown')}）` }
-          jobResults.set(entry[0], result)
-        }
-        finalize(jobResults)
-      })
-      .catch((e) => {
+        return chunk.map(([key]): [string, PanelResult] => {
+          const res = results.find((r) => r.id === idOf.get(key))
+          // 服务端每条必回；缺席按「查询缺失」显式报错，不留转圈（finalize 对缺席键不落 state）。
+          if (res === undefined) return [key, { kind: 'error', text: '查询缺失' }]
+          if (res.status === 'ok') return [key, okResultOf(res)]
+          if (res.status === 'denied') return [key, { kind: 'denied' }]
+          return [key, { kind: 'error', text: `查询失败（${String(res.reason ?? 'unknown')}）` }]
+        })
+      } catch (e) {
         const result: PanelResult = { kind: 'error', text: messageOf(e) }
-        finalize(new Map(entries.map(([key]) => [key, result])))
-      })
+        return chunk.map(([key]) => [key, result])
+      }
+    })).then((parts) => { finalize(new Map(parts.flat())) })
     // argsOf/range 都由 panels/override/period 派生 ⇒ 依赖里给这三者即可（避免每渲染重查）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panels, override, period, filterValues])
