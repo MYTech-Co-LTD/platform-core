@@ -57,7 +57,7 @@ async function loadLegacy(pool) {
   const { rows } = await pool.query(
     `select t.id, t.parent_target_id, t.target_level, t.breakdown_level,
             t.system_book_code, t.branch_num, t.war_zone, t.region_l2,
-            to_char(t.start_date, 'YYYY-MM') as period,
+            to_char(t.start_date::date, 'YYYY-MM') as period,
             tmv.metric_code, tmv.target_value
        from legacy.targets t
        join legacy.target_metric_values tmv on tmv.target_id = t.id
@@ -81,24 +81,32 @@ async function loadLegacy(pool) {
 /** @param {any} t */
 function payloadOf(t) {
   const level = mapLevel(t)
-  const systemBook = level === 'total' ? key(t.system_book_code) : key(t.system_book_code)
   const branch = level === 'store' ? key(t.branch_num) : '__ALL__'
   const regionL1 = level === 'war_zone' || level === 'region_l2' ? key(t.war_zone) : '__ALL__'
   const regionName = level === 'region_l2' ? key(t.region_l2) : '__ALL__'
-  const delivery = t.metrics.delivery ?? null
-  return {
+  const delivery = t.metrics.delivery == null ? null : Number(t.metrics.delivery)
+  /** @param {unknown} v @returns {number | null} */
+  const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v))
+  /** @type {Record<string, unknown>} */
+  const p = {
     period: t.period,
     level,
-    system_book: systemBook,
+    // v3 契约的 system_book 仍是 ^[0-9]+$：全账套/空值不写这个键（摊平模型 coalesce 成 __ALL__）
+    ...(/^\d+$/.test(key(t.system_book_code)) ? { system_book: key(t.system_book_code) } : {}),
     branch_num: branch,
     region_l1: regionL1,
     region_name: regionName,
-    target_sale: t.metrics.sale ?? null,
+  }
+  for (const [k, v] of Object.entries({
+    target_sale: num(t.metrics.sale),
     target_delivery: delivery,
     target_outbound: delivery,
-    target_outbound_amt: t.metrics.outbound_amt ?? null,
-    target_outbound_profit: t.metrics.outbound_profit ?? null,
+    target_outbound_amt: num(t.metrics.outbound_amt),
+    target_outbound_profit: num(t.metrics.outbound_profit),
+  })) {
+    if (v !== null) p[k] = v
   }
+  return p
 }
 
 async function main() {
