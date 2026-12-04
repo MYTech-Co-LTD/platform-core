@@ -1,7 +1,15 @@
 // vitest setupFiles（vite.config.ts test.setupFiles）：
 // jest-dom matchers 全 web 包生效（@testing-library/jest-dom/vitest 自带 expect 增强类型）
 import '@testing-library/jest-dom/vitest'
+import { configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
+
+// ---- 内层等待与包级预算对齐（#3076）----
+// `waitFor` / `findBy*` 用的是 testing-library 自己的默认 1000ms，**不是** vitest 的
+// `testTimeout`（vite.config.ts 已设 15s）。CI 并发跑包时组件链路（点击 → 异步取数 →
+// 渲染抽屉）超过 1s 就超时；`Roles.test.tsx` 曾单独放 5s，仍会红（2026-12-04 main `unit`
+// 红 ⇒ `deploy` 被 skip）。统一抬到与包级同一口径：等待的是真实状态更新，不是掩盖失败。
+configure({ asyncUtilTimeout: 15_000 })
 
 // ---- 残留真实 timer 收尸（issue #12）----
 // @ant-design/pro-components 的 BaseMenu 在模块内部 setTimeout → dispatchSetState；

@@ -81,7 +81,7 @@ describe('AdminStoragePage 渲染冒烟', () => {
     await screen.findByText(/本租户附件写入你自己的桶/)
     fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }))
     await waitFor(() => expect(vi.mocked(api.saveAdminStorage)).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(getSpy.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 3000 })
+    await waitFor(() => expect(getSpy.mock.calls.length).toBeGreaterThanOrEqual(2))
   })
 
   it('测试连接失败 ⇒ 把服务端给的分类显示出来（不是「操作失败」四个字）', async () => {
