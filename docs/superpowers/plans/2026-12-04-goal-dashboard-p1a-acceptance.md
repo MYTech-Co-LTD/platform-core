@@ -55,3 +55,38 @@ audit_mart_goal_breakdown_conservation          PASS
 - 用 `total_*` / `store_*` 指标组合 6 KPI + 品牌表 + 战区门店表；
 - 新模板 `goal_dashboard_p1`，旧 `goal_achievement*` 报表在 P1b 验收后停用；
 - 22 次查询/页先量 p95，超 3s 先做批量查询端点。
+
+---
+
+## 6. P1b 看板（2026-12-04）
+
+报表（`renderer=platform`，均已发布）：
+
+| 期 | 标题 | id | 版本 |
+|---|---|---|---|
+| 2026-11 | 目标看板 · 2026-11 | `a997cd98-fd98-4f48-a31e-fefacf4fb099` | v2 |
+| 2026-12 | 目标看板 · 2026-12 | `c828e2f2-04d8-400f-bba3-29abe90c4d45` | v2 |
+
+面板：6 KPI + 品牌×指标（7 列，dims `system_book`）+ 战区门店（8 列，dims
+`system_book, region_l1, region_name, branch_num`）。
+
+2026-12 KPI（`authorize` 的 total 计划直跑 mart）：
+
+| KPI | 值 |
+|---|---:|
+| 销售达成率 | 5.44% |
+| 配送达成率 | 6.92% |
+| 出库金额达成率 | 6.15% |
+| 出库毛利达成率 | 6.16% |
+| 配销比 | 72.83% |
+| 出库毛利率 | 10.41% |
+
+表核对：
+
+- 品牌表：2 行（3120 / 64188），无 `__ALL__`；
+- 战区门店表：**239 行**（= store 目标 239，含 system_book 区分两账套同店号）；
+- 无目标的门店行比率为 NULL（显示「—」），不伪造 0。
+
+真机过程中修掉的 5 个缺陷（均已合入 main）：目标指标 id 命名空间、sale 目标列名、
+mart 缺 org 主体列、历史 store 缺 system_book 导致同店两份、比率分组产生 `__ALL__` 空组、
+战区表缺 system_book 维度。
