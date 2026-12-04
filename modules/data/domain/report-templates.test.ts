@@ -107,7 +107,7 @@ describe('目标看板 P1 模板', () => {
     const zone = dash.slots.find((s) => s.key === 'zone_store')!
     expect(brand.measures).toHaveLength(7)
     expect(zone.measures).toHaveLength(8)
-    expect(zone.dims).toEqual(['region_l1', 'region_name', 'branch_num'])
+    expect(zone.dims).toEqual(['system_book', 'region_l1', 'region_name', 'branch_num'])
   })
 
   it('编译 → 合法 spec，8 个面板；KPI 指标固定到 total_*，表到 store_*', () => {

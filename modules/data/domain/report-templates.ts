@@ -126,7 +126,7 @@ function goalDashboardSlots(): TemplateSlot[] {
     },
     {
       key: 'zone_store', label: '战区门店', chart: 'table',
-      dims: ['region_l1', 'region_name', 'branch_num'], span: 24,
+      dims: ['system_book', 'region_l1', 'region_name', 'branch_num'], span: 24,
       measures: [
         { key: 'z_sale_target', label: '销售目标', format: 'currency' },
         { key: 'z_sale_actual', label: '销售金额', format: 'currency' },
