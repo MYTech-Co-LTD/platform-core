@@ -7,7 +7,9 @@
 // 语义（与 /query 单条的有意差异）：
 //   · HTTP 恒 200，逐条回 `status`（ok/denied/error）——一个面板被拒不该拖垮整页；
 //     调用方本来就能逐条调 /query 得到同样信息，批量不放大能力（同一 data:query 页门）。
-//   · 上限 12 条 = MAX_PANELS：批量是「一页报表」的形状，不是通用并行查询接口。
+//   · 上限 = QUERY_BATCH_MAX 条（domain/report-batch.ts，与渲染器**同一个常量**）：约束的是
+//     **单个请求**的仓库并发，不是通用并行查询接口。多度量宽表（W1）后一页报表的待查体可以
+//     超过它 ⇒ 由渲染器按同一常量分片（2026-12-04 #3124：此前不分片，15 条整批被这里 400 顶回）。
 //   · 逐条超过 500ms 仍打慢查询日志（与单条同一口径）。
 // 每条审计照写（writeAudit 在 runQuery 内），观察面不缺行。
 import { z } from 'zod'
@@ -15,6 +17,7 @@ import { TENANT_SOURCES } from '@platform/sdk'
 import type { ModuleHono, RouteCtx } from './context'
 import { requesterOf } from './context'
 import { runQuery } from '../domain/query-service'
+import { QUERY_BATCH_MAX } from '../domain/report-batch'
 import { slicingOf } from './query'
 
 const BatchItem = z.object({
@@ -32,7 +35,7 @@ const BatchItem = z.object({
 })
 
 const BatchBody = z.object({
-  queries: z.array(BatchItem).min(1).max(12),
+  queries: z.array(BatchItem).min(1).max(QUERY_BATCH_MAX),
 }).strict()
 
 export function registerQueryBatch(r: ModuleHono, ctx: RouteCtx): void {
