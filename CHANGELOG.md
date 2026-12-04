@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.431.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.4...v0.431.5) - 2026-12-04
+- 【修复】goals: 战区门店表补 system_book 维度 ([#3113](https://github.com/MYTech-Co-LTD/platform-core/pull/3113), [56e08c6](https://github.com/MYTech-Co-LTD/platform-core/commit/56e08c6aa0d13e6ddf4b4d5c309ff8091a8c36db))
+- 【修复】notify: 投递通道级隔离 + skipped 状态 (#3110) ([#3111](https://github.com/MYTech-Co-LTD/platform-core/pull/3111), [1fbd902](https://github.com/MYTech-Co-LTD/platform-core/commit/1fbd902efb84cc250f5c3fa4acb1a5afd6a79aa4))
+
+
 ## [0.431.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.3...v0.431.4) - 2026-12-04
 - 【修复】goals: breakdown 按层级拆视图，消除比率分组的 __ALL__ 空组 ([#3109](https://github.com/MYTech-Co-LTD/platform-core/pull/3109), [d2ade30](https://github.com/MYTech-Co-LTD/platform-core/commit/d2ade30e24302b63e44eab45a1a41c4a8f41bb41))
 
