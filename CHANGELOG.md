@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.431.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.2...v0.431.3) - 2026-12-04
+- 【修复】goals: 历史 store 提交缺 system_book 归 3120，避免同店两份 ([#3107](https://github.com/MYTech-Co-LTD/platform-core/pull/3107), [7565c9f](https://github.com/MYTech-Co-LTD/platform-core/commit/7565c9f9bc061a1195ede10373a1cbfeb22922db))
+
+
 ## [0.431.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.1...v0.431.2) - 2026-12-04
 - 【修复】goals: breakdown sale 目标引用 target_sale 列 ([#3104](https://github.com/MYTech-Co-LTD/platform-core/pull/3104), [64238f0](https://github.com/MYTech-Co-LTD/platform-core/commit/64238f05df13d74a0f8f68eb50b7688eafdb102d))
 
