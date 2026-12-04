@@ -44,7 +44,13 @@ audit_mart_goal_breakdown_conservation          PASS
 
 ## 4. 已知问题（不掩盖）
 
-1. **forms 日导出未恢复**：`platform-core-shanhai-data` 的 `forms-console` 服务 env 缺 `FORMS_TOKEN`，workspace `forms` 连接是旧密文（401）。本轮用一次性 `forms:view` PAT 手工导出后**已删除该 PAT**；日常 00:20 管线仍会失败，需协调者在控制台新建 PAT 写入服务 env 并更新连接。
+1. ~~forms 日导出未恢复~~ **（2026-12-04 订正：不成立）**。实测：`platform.api_key` 里
+   `svc-forms-collector` 的 `oa-goals-forms-collector-2026-11-23` PAT **未被删**（被 revoke 的是同名
+   重复行）；`forms-console` 卷内 `connections/forms.json`（管线的**唯一**凭据消费方，
+   `src.connectionRef=forms`）11-23 已写入该活 token，curl export 端点 200；排班
+   `forms.submission.l0` 昨晚 00:20 CST `ok`（rows=0 是键集增量无新提交，非失败），12-03 手动跑
+   239 行成功。服务 env `FORMS_TOKEN` 无代码消费，不必补写；当时「PAT 已删/连接 401」的记录有误，
+   未造成生产影响（管线期间一直 ok）。
 2. **战区归属已按裁决改为计划侧**（2026-12-04）：实际值按目标行战区归集，缺失用期末 as-of 兜底；不再按事实逐日 as-of。上表 1,145.26 仍存在，但归因是来源口径差异，不是战区归属。
 3. **outbound_profit 品类过滤未复刻**：legacy 只计水果/标品耗材，平台出库事实没有品类列（`fct_hq_outbound` 无 category）。63.16 属此；P2 接 item-level 出库时补。
 4. **legacy total 目标与门店目标之和不等**：2026-11 total target_sale 18,915,419 vs store 合计 19,215,419（legacy 原始数据如此）；平台按 total 行呈现，不重算。
