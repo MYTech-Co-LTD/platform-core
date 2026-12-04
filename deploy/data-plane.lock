@@ -1,4 +1,4 @@
-sha256-of-rest b9c37ded9246ee05a4aa8b19ec6a68bb2e65a433fc1633c1f7c56f1e09561211
+sha256-of-rest ab99530f8e7b34b3c770e64d385c4205cc4628188dd0e44e70f8485fe8d05bb8
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -495,7 +495,7 @@ c1e4977c83bbadb61efcc3a90d745754c9f15de73aedc1f6ae74d5c02d0375d8 deploy/duckle/c
 65e7fcc6049a7aca78660a7019e424fc0aa8c85c54207347b977ba6a94c6020b duckle/README.md ${REPO}/duckle/README.md 0644
 9c48a28d51a5c5d4f2232609c4312ea82fe4040edbd768b5966b49182ad6eef8 duckle/common/README.md ${REPO}/duckle/common/README.md 0644
 691d2f8416d4588f656c174cc00528e4bfa65b85ceb84758900086ca756b2e26 duckle/customers/README.md ${REPO}/duckle/customers/README.md 0644
-ebbe404fa6ee0ffbce10ecbecfb96623d3a8d40cb8de9a05d705e3fabf019f67 scripts/askdata/attribute.py /var/lib/askdata/attribute.py 0644
+dc80853384fdb7ebe06c80ae4cf5eabd91b6f380dca5eb832057c77a9bd5c606 scripts/askdata/attribute.py /var/lib/askdata/attribute.py 0644
 c8a96a26e2187422a98e824ec45235b3cf127cd6e274cb28bf9f174264d608cb scripts/askdata/export-transcript.py /var/lib/askdata/export-transcript.py 0644
 58a47f5115c0b85c683bff32e8988bf8f1a7e7b8dbebe22a008968ad445d61f6 scripts/askdata/self-update.py /var/lib/askdata/self-update.py 0644
 e00720ca3eee1b950246eeb39f2b55a7984ff7563604e10a171c781d9681add4 scripts/askdata/sync-and-run.sh /var/lib/askdata/sync-and-run.sh 0755

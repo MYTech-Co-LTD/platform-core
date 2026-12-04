@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# 2026-12-04（#3118）：本文件由 self-update.py 按 main 的 data-plane.lock 自动投递到宿主；不要再人工 curl 覆盖。
 """askdata 撞墙判据：读**本机会话库** → 三条结构型规则 → 写 OO 的 askdata_stuck。
 
 ⚠️ 为什么不从 OO 读：宿主那份凭据是 **ingestion token（只写）**，打 `_search` 会 401（实测）。
