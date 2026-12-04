@@ -11,6 +11,12 @@
 
 ## [Unreleased]
 
+## [0.434.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.433.0...v0.434.0) - 2026-12-04
+- 【修复】data: 多度量宽表声明 dims 即下推服务端分组 (#3127) ([#3129](https://github.com/MYTech-Co-LTD/platform-core/pull/3129), [d106ac5](https://github.com/MYTech-Co-LTD/platform-core/commit/d106ac562e528532e4b151b332bdd9d69249e7d6))
+- 【新增】ops: askdata 宿主脚本自更新——按 main 当前提交的 lock 自动投递 (#3118) ([#3126](https://github.com/MYTech-Co-LTD/platform-core/pull/3126), [25aa381](https://github.com/MYTech-Co-LTD/platform-core/commit/25aa381dbeea3f50ca4f8fe50ff7878ff50e7976))
+- 【修复】data: 报表批量取数按服务端单次上限分片 (#3124) ([#3125](https://github.com/MYTech-Co-LTD/platform-core/pull/3125), [dfc0886](https://github.com/MYTech-Co-LTD/platform-core/commit/dfc08868c144a9fdc6b6060d050c374bc8a34605))
+
+
 ## [0.433.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.432.0...v0.433.0) - 2026-12-04
 - 【新增】notify: dead 投递的处置（ack/close）——健康面不再靠 7 天窗口「熬过去」(#3105) ([#3121](https://github.com/MYTech-Co-LTD/platform-core/pull/3121), [872b597](https://github.com/MYTech-Co-LTD/platform-core/commit/872b597d4b51dd07df6179d088f494304cae33ea))
 
