@@ -92,7 +92,7 @@ describe('AdminUsersPage 创建后刷新（回归：issue #46 浏览器实测发
     fireEvent.click(Array.from(dialog.querySelectorAll('button')).find(b => /确\s*定|OK/i.test(b.textContent!))!)
     // 等 async 链跑完
     await waitFor(() => expect(vi.mocked(createAdminUser)).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2), { timeout: 3000 })
+    await waitFor(() => expect(spy.mock.calls.length).toBeGreaterThanOrEqual(2))
   })
 })
 

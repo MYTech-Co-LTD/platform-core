@@ -112,7 +112,6 @@ async function waitForLocation(pathname: string): Promise<void> {
         throw new Error(`location 未跳转到 ${pathname}（当前 ${window.location.pathname}）`)
       }
     },
-    { timeout: 3000 },
   )
 }
 
