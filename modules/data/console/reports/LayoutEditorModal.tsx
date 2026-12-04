@@ -34,7 +34,7 @@ interface Props {
 
 const CHART_LABEL: Record<string, string> = {
   line: '折线', bar: '柱状', table: '表格', cross_table: '交叉表', waterfall: '瀑布',
-  bullet: '目标对比', sparkline: '迷你趋势', kpi: 'KPI', text: '文本', ai_text: 'AI 文本',
+  bullet: '目标对比', sparkline: '迷你趋势', kpi: 'KPI', text: '文本', ai_text: 'AI 文本', hierarchy_table: '层级表',
 }
 
 /** 同页内把 `from` 移到 `to` 之前（下标是当前 items 顺序）。 */

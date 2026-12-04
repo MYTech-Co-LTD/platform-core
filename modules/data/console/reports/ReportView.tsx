@@ -50,6 +50,7 @@ import { QUERY_BATCH_MAX, chunkOf } from '../../domain/report-batch'
 import { toReportPlan, type DeniedPanel } from '../../domain/report-plan'
 import { batchResultOf, mergeMeasureResults, okResultOf, type OkResult, type PanelResult } from '../../domain/report-view-result'
 import { KpiCard } from './KpiCard'
+import { HierarchyTable } from './HierarchyTable'
 import AiTextPanel from './AiTextPanel'
 import { formatValue } from '../../domain/report-format'
 import { pivotOf } from './cross-table'
@@ -1248,7 +1249,8 @@ export default function ReportView({
     panels.forEach((p, i) => {
       // 降级占位符 / text / ai_text 无数据面；kpi 的取数在 KpiCard 内部（显式合计），都不进这条循环
       if (isDeniedPanel(p)) return
-      if (p.chart === 'text' || p.chart === 'kpi' || p.chart === 'ai_text') return
+      // 层级表（P2）自取：首屏只查第 1 层、展开才查下一层 ⇒ 不进统一 jobs 循环。
+      if (p.chart === 'text' || p.chart === 'kpi' || p.chart === 'ai_text' || p.chart === 'hierarchy_table') return
       const bodies: Array<{ body: Record<string, unknown>; measure: number }> =
         (p.chart === 'table' || p.chart === 'cross_table') && p.measures !== undefined
           // 宽表的切片形状（dimensions/orderBy/limit）由**面板**决定，与度量无关 ⇒ 只装配一次
@@ -1353,7 +1355,7 @@ export default function ReportView({
     const selfFetchIdx: number[] = []
     panels.forEach((p, i) => {
       if (isDeniedPanel(p) || p.chart === 'text') return
-      if (p.chart === 'kpi' || p.chart === 'ai_text') selfFetchIdx.push(i)
+      if (p.chart === 'kpi' || p.chart === 'ai_text' || p.chart === 'hierarchy_table') selfFetchIdx.push(i)
       else dataIdx.push(i)
     })
     const dataReady = dataIdx.every((i) => results[i] !== undefined)
@@ -1522,6 +1524,17 @@ export default function ReportView({
             branchNum={aiBranchNum}
             filters={Object.keys(filterValues).length === 0 ? undefined : filterValues}
             version={pinnedVersion ?? undefined}
+            onSettled={() => markSettled(i)}
+          />
+        </Card>
+      ) : p.chart === 'hierarchy_table' ? (
+        // 层级表（P2）自取：首屏只查第 1 层，展开才查下一层；args 与页面查询同源（panelArgsOf）。
+        // 监控按钮暂不挂：监控求值按「单指标面板」建模，多层多度量的面板不在其语义内。
+        <Card size="small" title={p.title}>
+          <HierarchyTable
+            key={`${i}:${JSON.stringify(period)}:${JSON.stringify(filterValues)}`}
+            panel={p}
+            args={argsOf(p)}
             onSettled={() => markSettled(i)}
           />
         </Card>

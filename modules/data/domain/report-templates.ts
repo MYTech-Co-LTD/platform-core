@@ -5,9 +5,9 @@
 // 改模板走 PR、可评审、可回滚；租户差异用「选哪条指标」表达，而不是各自一份模板。
 //
 // 边界：模板只产出 **spec**，不落库、不发布（创建仍走 `POST /reports` 的既有校验/权限链）。
-import { parseReportSpec, type PeriodSpec, type ReportSpec } from './report-spec'
+import { parseReportSpec, type HierarchyLevel, type PeriodSpec, type ReportSpec } from './report-spec'
 
-export type TemplateChart = 'kpi' | 'line' | 'bar' | 'table' | 'ai_text'
+export type TemplateChart = 'kpi' | 'line' | 'bar' | 'table' | 'ai_text' | 'hierarchy_table'
 
 export interface TemplateMeasure {
   /** 槽位键：调用方按它传 metricId。 */
@@ -51,6 +51,22 @@ export interface TemplateSlot {
    * 槽自身的 key/required 不参与（列的必填性由每个 measure 声明）。
    */
   measures?: TemplateMeasure[]
+  /**
+   * 层级槽（P2，仅 chart='hierarchy_table'）：自上而下的树层，每层每个度量列按 key 取 metricId。
+   * 槽自身的 key 不取值（列的必填性由每个 measure 声明）。
+   */
+  levels?: TemplateLevel[]
+}
+
+/** 层级槽的一层（P2）：与 spec 的 `HierarchyLevel` 同字段，度量列用槽位键引用指标。 */
+export interface TemplateLevel {
+  level: HierarchyLevel['level']
+  dims: string[]
+  measures: TemplateMeasure[]
+  /** 同级排序的度量列下标（缺省保持服务端顺序）。 */
+  sortBy?: number
+  /** 窄屏只显示的度量列下标。 */
+  mobileMeasures?: number[]
 }
 
 export interface ReportTemplate {
@@ -89,13 +105,59 @@ function goalAchievementSlots(byStoreDims: string[]): TemplateSlot[] {
 }
 
 
-/** 目标看板 P1b 的指标 id（约定：breakdown 的 total_* / store_* 指标）。 */
+/** 目标看板 P1b 的指标 id（约定：breakdown 的各层指标；目标值在独立命名空间 goal_target）。 */
 const GOAL_DASH = {
   total: (m: string) => `lemeng:goal:monthly_store_breakdown_total_${m}`,
   store: (m: string) => `lemeng:goal:monthly_store_breakdown_store_${m}`,
   // 目标值是独立命名空间 `goal_target`（不是 goal 的 <metric>_target）
   storeTarget: (m: string) => `lemeng:goal_target:monthly_store_breakdown_store_${m}`,
+  warZone: (m: string) => `lemeng:goal:monthly_store_breakdown_war_zone_${m}`,
+  warZoneTarget: (m: string) => `lemeng:goal_target:monthly_store_breakdown_war_zone_${m}`,
+  regionL2: (m: string) => `lemeng:goal:monthly_store_breakdown_region_l2_${m}`,
+  regionL2Target: (m: string) => `lemeng:goal_target:monthly_store_breakdown_region_l2_${m}`,
 }
+
+/**
+ * 层级树的一层（P2）：13 个度量列 = legacy 的 12 列 + 出库毛利（平台保留）。
+ * 同时产出该层的槽位（键）与槽位默认值（键 → 指标 id），两者不可能漂移。
+ * 各层列头/格式必须一致（写侧 HIERARCHY_MEASURE_SHAPE）⇒ 列定义只写这一份。
+ */
+function goalTreeLevel(
+  level: HierarchyLevel['level'], dims: string[], prefix: string,
+  actual: (m: string) => string, target: (m: string) => string,
+): { level: TemplateLevel; values: Record<string, string> } {
+  const values: Record<string, string> = {}
+  const col = (
+    key: string, label: string, format: 'currency' | 'number' | 'percent', id: string,
+    more: { required?: boolean; target?: number; colorSemantics?: 'target' } = {},
+  ): TemplateMeasure => {
+    values[`${prefix}_${key}`] = id
+    return { key: `${prefix}_${key}`, label, format, ...more }
+  }
+  const measures = [
+    col('sale_target', '销售目标', 'currency', target('sale'), { required: true }),
+    col('sale_actual', '销售金额', 'currency', actual('sale_actual')),
+    col('sale_rate', '销售完成率', 'percent', actual('sale_rate'), { target: 1, colorSemantics: 'target' }),
+    col('delivery_target', '配送目标', 'currency', target('delivery')),
+    col('delivery_actual', '配送金额', 'currency', actual('delivery_actual')),
+    col('delivery_rate', '配送完成率', 'percent', actual('delivery_rate'), { target: 1, colorSemantics: 'target' }),
+    col('daily_sale', '当日销售金额', 'currency', actual('daily_sale_actual')),
+    col('daily_delivery', '当日配送金额', 'currency', actual('daily_delivery_actual')),
+    col('remaining_daily_sale_target', '剩余日均销售目标', 'currency', actual('remaining_daily_sale_target')),
+    col('remaining_daily_delivery_target', '剩余日均配送目标', 'currency', actual('remaining_daily_delivery_target')),
+    col('delivery_sale_ratio_target', '配销比目标', 'percent', actual('delivery_sale_ratio_target')),
+    col('delivery_sale_ratio', '配销比', 'percent', actual('delivery_sale_ratio')),
+    col('outbound_profit', '出库毛利', 'currency', actual('outbound_profit_actual')),
+  ]
+  // sortBy=2（销售完成率降序）；窄屏 3 列：销售完成率 / 配送完成率 / 当日销售金额。
+  return { level: { level, dims, measures, sortBy: 2, mobileMeasures: [2, 5, 6] }, values }
+}
+
+const GOAL_TREE = [
+  goalTreeLevel('war_zone', ['region_l1'], 't_wz', GOAL_DASH.warZone, GOAL_DASH.warZoneTarget),
+  goalTreeLevel('region_l2', ['region_l1', 'region_name'], 't_rl', GOAL_DASH.regionL2, GOAL_DASH.regionL2Target),
+  goalTreeLevel('store', ['region_l1', 'region_name', 'system_book', 'branch_num'], 't_st', GOAL_DASH.store, GOAL_DASH.storeTarget),
+]
 
 /**
  * 目标看板（P1b）：6 KPI + 品牌×指标 + 战区门店表。
@@ -125,18 +187,8 @@ function goalDashboardSlots(): TemplateSlot[] {
       ],
     },
     {
-      key: 'zone_store', label: '战区门店', chart: 'table',
-      dims: ['system_book', 'region_l1', 'region_name', 'branch_num'], span: 24,
-      measures: [
-        { key: 'z_sale_target', label: '销售目标', format: 'currency' },
-        { key: 'z_sale_actual', label: '销售金额', format: 'currency' },
-        { key: 'z_sale_rate', label: '销售完成率', format: 'percent' },
-        { key: 'z_delivery_target', label: '配送目标', format: 'currency' },
-        { key: 'z_delivery_actual', label: '配送金额', format: 'currency' },
-        { key: 'z_delivery_rate', label: '配送完成率', format: 'percent' },
-        { key: 'z_outbound_profit', label: '出库毛利', format: 'currency' },
-        { key: 'z_pace', label: '时间进度', format: 'percent' },
-      ],
+      key: 'tree', label: '门店战区', chart: 'hierarchy_table', title: '门店战区', span: 24,
+      levels: GOAL_TREE.map((lv) => lv.level),
     },
   ]
 }
@@ -156,14 +208,8 @@ export const GOAL_DASHBOARD_VALUES: Readonly<Record<string, string>> = {
   brand_delivery_sale_ratio: GOAL_DASH.store('delivery_sale_ratio'),
   brand_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
   brand_outbound_margin: GOAL_DASH.store('outbound_margin'),
-  z_sale_target: GOAL_DASH.storeTarget('sale'),
-  z_sale_actual: GOAL_DASH.store('sale_actual'),
-  z_sale_rate: GOAL_DASH.store('sale_rate'),
-  z_delivery_target: GOAL_DASH.storeTarget('delivery'),
-  z_delivery_actual: GOAL_DASH.store('delivery_actual'),
-  z_delivery_rate: GOAL_DASH.store('delivery_rate'),
-  z_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
-  z_pace: GOAL_DASH.store('pace'),
+  // 层级树三层（战区 / 小区 / 门店）的 39 个槽位键
+  ...Object.assign({}, ...GOAL_TREE.map((lv) => lv.values)),
 }
 
 export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
@@ -247,7 +293,7 @@ export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
   {
     id: 'goal_dashboard_p1',
     title: '目标看板（P1）',
-    description: '6 张达成率 KPI + 品牌×指标 + 战区门店表；对齐 data-analysis 目标看板的第一切片。',
+    description: '6 张达成率 KPI + 品牌×指标 + 门店战区层级树（战区 → 小区 → 门店）；对齐 data-analysis 目标看板。',
     slots: goalDashboardSlots(),
   },
 ]
@@ -272,6 +318,7 @@ export function compileTemplate(
   const known = new Set<string>()
   for (const slot of template.slots) {
     if (slot.chart === 'ai_text') continue
+    if (slot.levels !== undefined) { for (const lv of slot.levels) for (const m of lv.measures) known.add(m.key); continue }
     if (slot.measures !== undefined) { for (const m of slot.measures) known.add(m.key); continue }
     known.add(slot.key)
   }
@@ -282,6 +329,9 @@ export function compileTemplate(
     .filter((s) => s.chart !== 'ai_text' && s.measures === undefined && s.required === true && (values[s.key] ?? '') === '')
     .map((s) => s.key)
   for (const slot of template.slots) {
+    for (const lv of slot.levels ?? []) {
+      missing.push(...lv.measures.filter((m) => m.required === true && (values[m.key] ?? '') === '').map((m) => m.key))
+    }
     if (slot.measures === undefined) continue
     missing.push(...slot.measures.filter((m) => m.required === true && (values[m.key] ?? '') === '').map((m) => m.key))
   }
@@ -291,6 +341,25 @@ export function compileTemplate(
   for (const slot of template.slots) {
     if (slot.chart === 'ai_text') {
       panels.push({ chart: 'ai_text', title: slot.title ?? slot.label, focus: slot.focus ?? 'overview', span: slot.span })
+      continue
+    }
+    // 层级槽（P2）：每层每列按 key 取指标；任一层一列都解析不出 ⇒ 省略整个面板（不给一棵缺层的树）。
+    if (slot.chart === 'hierarchy_table' && slot.levels !== undefined) {
+      const levels = slot.levels.map((lv) => ({
+        level: lv.level, dims: lv.dims,
+        measures: lv.measures
+          .filter((m) => (values[m.key] ?? '') !== '')
+          .map((m) => ({
+            metricId: values[m.key]!, label: m.label,
+            ...(m.format === undefined ? {} : { format: m.format }),
+            ...(m.target === undefined ? {} : { target: m.target }),
+            ...(m.colorSemantics === undefined ? {} : { colorSemantics: m.colorSemantics }),
+          })),
+        ...(lv.sortBy === undefined ? {} : { sortBy: lv.sortBy }),
+        ...(lv.mobileMeasures === undefined ? {} : { mobileMeasures: lv.mobileMeasures }),
+      }))
+      if (levels.some((lv) => lv.measures.length === 0)) continue
+      panels.push({ chart: 'hierarchy_table', title: slot.title ?? slot.label, levels, span: slot.span })
       continue
     }
     // 多度量宽表（W1）：列按声明顺序组装；非必填列留空即省略；全列留空 ⇒ 省略整个面板。

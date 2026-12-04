@@ -1,7 +1,8 @@
 // report-templates.test.ts — 模板槽位（R2）：必填/可选/未知槽与 schema 收口。
 import { describe, expect, it } from 'vitest'
 import { GOAL_DASHBOARD_VALUES, compileTemplate, REPORT_TEMPLATES, templateById } from './report-templates'
-import { panelQueryBodyOf } from './report-query'
+import { hierarchyLevelBodiesOf, panelQueryBodyOf } from './report-query'
+import type { HierarchyTablePanel } from './report-spec'
 import { lintReportSpec } from './report-lint'
 import { ReportSpecSchema } from './report-spec'
 
@@ -47,6 +48,8 @@ describe('compileTemplate', () => {
       const values = Object.fromEntries(
         t.slots.flatMap((s) => {
           if (s.chart === 'ai_text') return []
+          // 层级槽：每层每列各填一条不同指标（同层同 id 会撞 HIERARCHY_MEASURE_UNIQUE）
+          if (s.levels !== undefined) return s.levels.flatMap((lv) => lv.measures.map((m) => [m.key, `m:${m.key}`]))
           // 宽表槽：列键各填一条不同指标（同 id 会撞 DUPLICATE_MEASURE）
           if (s.measures !== undefined) return s.measures.map((m) => [m.key, `m:${m.key}`])
           return [[s.key, 'm:x']]
@@ -100,15 +103,25 @@ describe('目标达成模板（件② #2708 / C2）', () => {
 describe('目标看板 P1 模板', () => {
   const dash = templateById('goal_dashboard_p1')!
 
-  it('6 KPI + 品牌表 + 战区门店表；宽表 7/8 列', () => {
+  it('6 KPI + 品牌表 + 层级树；树 = 战区/小区/门店三层 × 13 列', () => {
     expect(dash.slots.map((s) => s.chart)).toEqual([
-      'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'table', 'table',
+      'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'table', 'hierarchy_table',
     ])
-    const brand = dash.slots.find((s) => s.key === 'brand')!
-    const zone = dash.slots.find((s) => s.key === 'zone_store')!
-    expect(brand.measures).toHaveLength(7)
-    expect(zone.measures).toHaveLength(8)
-    expect(zone.dims).toEqual(['system_book', 'region_l1', 'region_name', 'branch_num'])
+    expect(dash.slots.find((s) => s.key === 'brand')!.measures).toHaveLength(7)
+    const tree = dash.slots.find((s) => s.key === 'tree')!
+    expect(tree.levels!.map((lv) => [lv.level, lv.dims])).toEqual([
+      ['war_zone', ['region_l1']],
+      ['region_l2', ['region_l1', 'region_name']],
+      ['store', ['region_l1', 'region_name', 'system_book', 'branch_num']],
+    ])
+    for (const lv of tree.levels!) {
+      expect(lv.measures.map((m) => m.label)).toEqual([
+        '销售目标', '销售金额', '销售完成率', '配送目标', '配送金额', '配送完成率', '当日销售金额', '当日配送金额',
+        '剩余日均销售目标', '剩余日均配送目标', '配销比目标', '配销比', '出库毛利',
+      ])
+      expect(lv.sortBy).toBe(2)
+      expect(lv.mobileMeasures).toEqual([2, 5, 6])
+    }
   })
 
   it('编译 → 合法 spec，8 个面板；KPI 指标固定到 total_*，表到 store_*', () => {
@@ -123,6 +136,19 @@ describe('目标看板 P1 模板', () => {
     expect(kpi.metricId).toBe('lemeng:goal:monthly_store_breakdown_total_sale_rate')
     const table = out.spec.panels.find((p) => p.chart === 'table' && 'measures' in p && p.measures !== undefined) as { measures: Array<{ metricId: string }> }
     expect(table.measures[0]!.metricId).toBe('lemeng:goal_target:monthly_store_breakdown_store_sale')
+    const tree = out.spec.panels.find((p) => p.chart === 'hierarchy_table') as HierarchyTablePanel
+    expect(tree.levels.map((lv) => lv.measures.length)).toEqual([13, 13, 13])
+    const idsOf = (li: number): string[] => hierarchyLevelBodiesOf(tree, li, {}).map(({ body }) => String(body.metricId))
+    expect(idsOf(0).slice(0, 3)).toEqual([
+      'lemeng:goal_target:monthly_store_breakdown_war_zone_sale',
+      'lemeng:goal:monthly_store_breakdown_war_zone_sale_actual',
+      'lemeng:goal:monthly_store_breakdown_war_zone_sale_rate',
+    ])
+    expect(idsOf(1)[0]).toBe('lemeng:goal_target:monthly_store_breakdown_region_l2_sale')
+    expect(idsOf(2)[0]).toBe('lemeng:goal_target:monthly_store_breakdown_store_sale')
+    for (const li of [0, 1, 2]) {
+      for (const { body } of hierarchyLevelBodiesOf(tree, li, {})) expect(body.dimensions).toEqual(tree.levels[li]!.dims)
+    }
   })
 
   it('★ 品牌表/战区门店表的每条度量查询都下推 dimensions（服务端分组；#3127 真机缺陷）', () => {
@@ -138,6 +164,5 @@ describe('目标看板 P1 模板', () => {
         return Array.isArray(base.dimensions) ? (base.dimensions as string[]) : []
       })
     expect(dimsByTitle('品牌×指标')).toEqual([['system_book']])
-    expect(dimsByTitle('战区门店')).toEqual([['system_book', 'region_l1', 'region_name', 'branch_num']])
   })
 })
