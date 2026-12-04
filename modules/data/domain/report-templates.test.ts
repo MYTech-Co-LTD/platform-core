@@ -1,7 +1,8 @@
 // report-templates.test.ts — 模板槽位（R2）：必填/可选/未知槽与 schema 收口。
 import { describe, expect, it } from 'vitest'
-import { compileTemplate, REPORT_TEMPLATES, templateById } from './report-templates'
+import { GOAL_DASHBOARD_VALUES, compileTemplate, REPORT_TEMPLATES, templateById } from './report-templates'
 import { lintReportSpec } from './report-lint'
+import { ReportSpecSchema } from './report-spec'
 
 const daily = templateById('daily_ops')!
 
@@ -91,5 +92,35 @@ describe('目标达成模板（件② #2708 / C2）', () => {
     expect(out.ok).toBe(false)
     if (out.ok) return
     expect(out.reason).toBe('MISSING_REQUIRED_SLOT')
+  })
+})
+
+
+describe('目标看板 P1 模板', () => {
+  const dash = templateById('goal_dashboard_p1')!
+
+  it('6 KPI + 品牌表 + 战区门店表；宽表 7/8 列', () => {
+    expect(dash.slots.map((s) => s.chart)).toEqual([
+      'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'table', 'table',
+    ])
+    const brand = dash.slots.find((s) => s.key === 'brand')!
+    const zone = dash.slots.find((s) => s.key === 'zone_store')!
+    expect(brand.measures).toHaveLength(7)
+    expect(zone.measures).toHaveLength(8)
+    expect(zone.dims).toEqual(['region_l1', 'region_name', 'branch_num'])
+  })
+
+  it('编译 → 合法 spec，8 个面板；KPI 指标固定到 total_*，表到 store_*', () => {
+    const out = compileTemplate(dash, GOAL_DASHBOARD_VALUES)
+    expect(out.ok).toBe(true)
+    if (!out.ok) return
+    const parsed = ReportSpecSchema.safeParse({ ...out.spec, period: { mode: 'month', month: '2026-12' } })
+    expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
+    expect(out.spec.panels).toHaveLength(8)
+    const kpi = out.spec.panels[0] as { metricId: string; chart: string }
+    expect(kpi.chart).toBe('kpi')
+    expect(kpi.metricId).toBe('lemeng:goal:monthly_store_breakdown_total_sale_rate')
+    const table = out.spec.panels.find((p) => p.chart === 'table' && 'measures' in p && p.measures !== undefined) as { measures: Array<{ metricId: string }> }
+    expect(table.measures[0]!.metricId).toBe('lemeng:goal:monthly_store_breakdown_store_sale_target')
   })
 })
