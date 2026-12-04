@@ -557,7 +557,11 @@ export type InsertDeliveryInput = {
   templateKey: string
   revision: number
   rendered: unknown
-  status: 'pending' | 'suppressed' | 'dead'
+  /**
+   * `skipped` = 该通道不适用（无地址 / 模板无该通道内容 / 渲染失败）——终态但**不是失败**，
+   * 不参与健康判红、不重试；「谁收不到、为什么」由 `delivery-stats` 的 skipped 清单回答。
+   */
+  status: 'pending' | 'suppressed' | 'dead' | 'skipped'
   isTest?: boolean
   lastError?: string
   /** 非空 = 该 agent namespace 所有；null/缺省 = 平台/租户人管 */
@@ -750,6 +754,8 @@ export type NamespaceStat = {
   sent: number
   failed: number
   dead: number
+  /** 通道级跳过（无地址/无内容）：终态但不是失败，不计健康红。 */
+  skipped: number
   /** pending 超过 10 分钟（与 health 的 stale 同口径） */
   stalePending: number
 }
@@ -781,6 +787,7 @@ export async function namespaceStats(
               count(*) filter (where status='sent')::int as sent,
               count(*) filter (where status='failed')::int as failed,
               count(*) filter (where status='dead')::int as dead,
+              count(*) filter (where status='skipped')::int as skipped,
               count(*) filter (where status='pending' and created_at < now()-interval '10 minutes')::int
                 as stale_pending
          from notify.delivery
@@ -799,6 +806,7 @@ export async function namespaceStats(
             coalesce(dv.sent,0)::int as sent,
             coalesce(dv.failed,0)::int as failed,
             coalesce(dv.dead,0)::int as dead,
+            coalesce(dv.skipped,0)::int as skipped,
             coalesce(dv.stale_pending,0)::int as "stalePending"
        from ns_keys
        left join ev using (namespace)
@@ -910,7 +918,7 @@ export async function purgeOldNotifications(
     `-- org-exempt: 保留策略（运维 job）：按创建时间清全租户已终态投递
      delete from notify.delivery
       where created_at < now() - ($1 || ' days')::interval
-        and status in ('sent','suppressed','dead')`,
+        and status in ('sent','suppressed','dead','skipped')`,
     [String(opts.deliveryDays)])
   // 只删终态事件：`new` 是未处理（含延迟未到期）的事件，保留期不能替 worker 做丢弃决定。
   const events = await pool.query(

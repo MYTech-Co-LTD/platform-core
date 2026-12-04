@@ -202,6 +202,12 @@ export type EventStatus =
   | 'no_recipients'
   | 'no_channel'
   | 'invalid'
+  /**
+   * 规则的所有通道都被 `skipped`（无地址 / 无内容）⇒ 这个事件**一条都没发出去**。
+   * 与 `no_channel`（规则没配通道）不同：这里是通道配了、收件人也有，但没有一条能落到
+   * 具体地址/模板上——是真配置错误，健康面按红处理（2026-12-04，通道级隔离）。
+   */
+  | 'undeliverable'
 
 /** 严重度：越靠前越该先修（模板坏了什么都发不出去；通道停了比没人更接近「能修好」） */
 const SEVERITY: Record<Blocked, number> = {
@@ -222,6 +228,8 @@ const SEVERITY: Record<Blocked, number> = {
 export function aggregateEventStatus(
   perRule: Array<Blocked | null>,
   producedDeliveries: boolean,
+  /** 本事件产生的 `skipped` 投递数（通道级隔离后新增；缺省 0 = 旧行为）。 */
+  skippedDeliveries = 0,
 ): EventStatus {
   if (producedDeliveries) return 'matched'
   if (perRule.length === 0) return 'no_rules'
@@ -239,7 +247,10 @@ export function aggregateEventStatus(
   // `dept_resolver_unavailable`（预检面要能区分「部署没配」与「这个部门真没人」）。
   if (worst === 'dept_resolver_unavailable') return 'no_recipients'
   if (worst === 'no_recipient') return 'no_recipients'
-  // 全部规则都拿到 null（可送达）但没有任何 delivery 产出（全被判冷却/渲染失败）：
+  // 规则可送达、但产出的投递全被 skipped（无地址 / 无内容）⇒ 这个事件一条都没发出去。
+  // 与「全被判冷却」不同：冷却是有意的节流（保持 matched），skipped 是配置/数据缺口（undeliverable）。
+  if (skippedDeliveries > 0) return 'undeliverable'
+  // 全部规则都拿到 null（可送达）但没有任何 delivery 产出（全被判冷却）：
   // 这不是「发不出去」的配置问题 ⇒ 保持 matched（与旧行为一致）。
   return 'matched'
 }

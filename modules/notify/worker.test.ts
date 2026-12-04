@@ -106,13 +106,34 @@ describe('runOnce', () => {
     expect(cool.inserted[0]).toMatchObject({ status: 'suppressed', recipient: 'u1' })
   })
 
-  it('映射不到渠道地址 ⇒ dead（不假装成功）', async () => {
+  it('映射不到渠道地址 ⇒ 该通道 skipped（不是 dead）；事件级 undeliverable', async () => {
     const f = makeDeps({ resolveAddress: async () => null })
     const stats = await runOnce(f.deps)
     expect(stats.deliveries).toBe(0)
-    expect(f.inserted[0]).toMatchObject({
-      status: 'dead', address: '', lastError: 'missing_channel_address',
+    expect(stats.skipped).toBe(1)
+    // 缺地址是正常形态（没绑公众号），不是投递失败：不重试、不计 dead。
+    expect(f.inserted[0]).toMatchObject({ status: 'skipped', address: '', lastError: 'no_address' })
+    // 全通道 skipped = 这个人一条都没收到 ⇒ 事件级 undeliverable（健康面判红）。
+    expect(f.marks).toEqual([{ status: 'undeliverable' }])
+  })
+
+  it('通道级隔离：某通道缺模板内容只跳过该通道，其它照发（decided 场景）', async () => {
+    const f = makeDeps({
+      listRules: async () => [rule({ channels: ['wecom_default', 'inapp_default'] })],
+      getChannel: async (_org, id) => (id === 'inapp_default'
+        ? { provider: 'in_app', enabled: true, config: {} }
+        : { provider: 'wecom_chat', enabled: true, config: {} }),
     })
+    const stats = await runOnce(f.deps)
+    // 旧实现会因 in_app 缺内容把整条投递判死（连 wecom 一起）；现在只有 in_app 被跳过。
+    expect(stats.deliveries).toBe(1)
+    expect(stats.skipped).toBe(1)
+    const byChannel = Object.fromEntries(f.inserted.map((d) => [d.channel, d]))
+    expect(byChannel.wecom_default).toMatchObject({ status: 'pending', recipient: 'u1' })
+    expect(byChannel.inapp_default).toMatchObject({
+      status: 'skipped', recipient: '<render>', lastError: 'no_content:in_app',
+    })
+    expect(f.marks).toEqual([{ status: 'matched' }])
   })
 
   it('scope_holders 解析出的收件人也走同一管道', async () => {

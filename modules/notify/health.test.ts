@@ -11,7 +11,7 @@ const ORG = 'org-health2'
 const clean = (over: Partial<Health> = {}): Health => ({
   dead: 0, deadPermanent: 0, deadConfig: 0, stale: 0, workers: 1,
   oldestPendingSeconds: 0, failedLastHour: 0, channelErrors: 0,
-  eventsNoRecipients: 0, eventsNoChannel: 0, eventsInvalid: 0,
+  eventsNoRecipients: 0, eventsNoChannel: 0, eventsInvalid: 0, eventsUndeliverable: 0,
   ...over,
 })
 
@@ -42,6 +42,12 @@ describe('healthVerdict', () => {
     // 配置缺口成规模 ⇒ 系统性配置问题，判红。
     expect(healthVerdict(clean({ dead: DEAD_CONFIG_LIMIT, deadConfig: DEAD_CONFIG_LIMIT }))).toBe(0)
     expect(healthVerdict(clean({ dead: DEAD_CONFIG_LIMIT + 1, deadConfig: DEAD_CONFIG_LIMIT + 1 }))).toBe(1)
+  })
+
+  it('全通道 skipped（事件级 undeliverable）⇒ 一个也算红（2026-12-04，通道级隔离）', () => {
+    // 单通道 skipped 是正常形态（不计健康）；全通道 skipped = 这个人一条都没收到 ⇒ 配置错误。
+    expect(healthVerdict(clean({ eventsUndeliverable: 1 }))).toBe(1)
+    expect(healthVerdict(clean({ eventsUndeliverable: 0 }))).toBe(0)
   })
 
   it('近 1 小时失败超阈值 ⇒ 1；等于阈值 ⇒ 0', () => {

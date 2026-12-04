@@ -22,6 +22,11 @@ export type Health = {
   eventsNoChannel: number
   /** 最近 1 小时：事件声明或模板缺失（阈值判红，模板轮换期可能短暂出现） */
   eventsInvalid: number
+  /**
+   * 最近 1 小时：规则的所有通道都被 skipped（无地址 / 无内容）⇒ **这个事件一条都没发出去**。
+   * 与 `no_channel`（没配通道）不同，这是「配了但落不到具体地址/模板」的真配置错误 ⇒ 判红。
+   */
+  eventsUndeliverable: number
 }
 
 /** 近 1 小时失败条数超过它 ⇒ 判不健康（与 dead/积压/心跳并列） */
@@ -79,6 +84,8 @@ export function healthVerdict(h: Health): 0 | 1 {
   if (h.failedLastHour > FAILED_LAST_HOUR_LIMIT) return 1
   // 零收件人 / 零通道是**配置错误**，不是流量波动 ⇒ 一个也算红（不给阈值）
   if (h.eventsNoRecipients > 0 || h.eventsNoChannel > 0) return 1
+  // 全通道 skipped = 这个人一条都没收到，是真配置错误（缺地址/缺模板内容）⇒ 一个也算红。
+  if (h.eventsUndeliverable > 0) return 1
   if (h.eventsInvalid > EVENTS_INVALID_LIMIT) return 1
   return 0
 }
@@ -108,6 +115,8 @@ export async function checkHealth(pool: Pool): Promise<Health> {
       (select count(*)::int from notify.event
         where status='no_channel' and created_at > now()-interval '1 hour') as "eventsNoChannel",
       (select count(*)::int from notify.event
-        where status='invalid' and created_at > now()-interval '1 hour') as "eventsInvalid"`)
+        where status='invalid' and created_at > now()-interval '1 hour') as "eventsInvalid",
+      (select count(*)::int from notify.event
+        where status='undeliverable' and created_at > now()-interval '1 hour') as "eventsUndeliverable"`)
   return rows[0] as Health
 }

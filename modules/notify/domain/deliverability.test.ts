@@ -160,8 +160,16 @@ describe('aggregateEventStatus', () => {
     expect(aggregateEventStatus([], false)).toBe('no_rules')
   })
 
-  it('全 null 但没产出投递（如全被冷却/渲染失败）⇒ matched（不是阻塞）', () => {
+  it('全 null 但没产出投递（如全被冷却）⇒ matched（不是阻塞）', () => {
     expect(aggregateEventStatus([null], false)).toBe('matched')
+  })
+
+  it('规则可送达但产出的投递全被 skipped ⇒ undeliverable（真配置错误，不是冷却）', () => {
+    expect(aggregateEventStatus([null], false, 1)).toBe('undeliverable')
+    // 只要有任一通道产出 pending，就是 matched（通道级隔离：部分成功算通）
+    expect(aggregateEventStatus([null], true, 3)).toBe('matched')
+    // 规则级阻塞优先于 skipped（模板缺失/没通道更该先修）
+    expect(aggregateEventStatus(['no_channel'], false, 1)).toBe('no_channel')
   })
 })
 
