@@ -1,12 +1,24 @@
 {
   "form_def_id": "goal-monthly-store",
   "org": "shanhaiyiguo-org",
-  "version": 2,
+  "version": 3,
   "relationSlug": "goal_monthly_store",
   "columns": [
     {
+      "field": "level",
+      "column": "f_level",
+      "kind": "enum",
+      "sql_type": "varchar"
+    },
+    {
       "field": "period",
       "column": "f_period",
+      "kind": "string",
+      "sql_type": "varchar"
+    },
+    {
+      "field": "region_l1",
+      "column": "f_region_l1",
       "kind": "string",
       "sql_type": "varchar"
     },
@@ -23,6 +35,12 @@
       "sql_type": "varchar"
     },
     {
+      "field": "region_name",
+      "column": "f_region_name",
+      "kind": "string",
+      "sql_type": "varchar"
+    },
+    {
       "field": "system_book",
       "column": "f_system_book",
       "kind": "string",
@@ -35,8 +53,26 @@
       "sql_type": "decimal(18,4)"
     },
     {
+      "field": "target_delivery",
+      "column": "f_target_delivery",
+      "kind": "number",
+      "sql_type": "decimal(18,4)"
+    },
+    {
       "field": "target_outbound",
       "column": "f_target_outbound",
+      "kind": "number",
+      "sql_type": "decimal(18,4)"
+    },
+    {
+      "field": "target_outbound_amt",
+      "column": "f_target_outbound_amt",
+      "kind": "number",
+      "sql_type": "decimal(18,4)"
+    },
+    {
+      "field": "target_outbound_profit",
+      "column": "f_target_outbound_profit",
       "kind": "number",
       "sql_type": "decimal(18,4)"
     }
