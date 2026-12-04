@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.430.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.429.0...v0.430.0) - 2026-12-04
+- 【新增】goals: 目标战区归属改为计划侧 ([#3092](https://github.com/MYTech-Co-LTD/platform-core/pull/3092), [4ba2826](https://github.com/MYTech-Co-LTD/platform-core/commit/4ba2826d088e57bc1f6ea1855e7f88e21a70c321))
+
+
 ## [0.429.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.428.0...v0.429.0) - 2026-12-04
 - 【新增】data: 问数路由认证优先 + list_metrics 透出可信度/同义词 (#3086) ([#3089](https://github.com/MYTech-Co-LTD/platform-core/pull/3089), [fb51a60](https://github.com/MYTech-Co-LTD/platform-core/commit/fb51a60a02c5919ea40f3a364deb74ddfd93367c))
 - 【修复】goals: 出库金额直接取门店配送实际（含两账套） ([#3087](https://github.com/MYTech-Co-LTD/platform-core/pull/3087), [f901e9e](https://github.com/MYTech-Co-LTD/platform-core/commit/f901e9ed425882ce30c1f0607020a59794a80493))
