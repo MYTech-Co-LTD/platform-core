@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.427.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.427.1...v0.427.2) - 2026-12-04
+- 【修复】goals: breakdown 实际值改为事实全量聚合，不再只覆盖有目标门店 ([#3079](https://github.com/MYTech-Co-LTD/platform-core/pull/3079), [fc73866](https://github.com/MYTech-Co-LTD/platform-core/commit/fc738661da40eb5699cfe45afe6b572f33d605a2))
+- 【修复】data: 回归基线不得建立在截断结果上 + 明细截断补确定性次序 (#3074) ([#3075](https://github.com/MYTech-Co-LTD/platform-core/pull/3075), [78fb33d](https://github.com/MYTech-Co-LTD/platform-core/commit/78fb33def7c459bd910bd3039a5a11ac352fafff))
+
+
 ## [0.427.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.427.0...v0.427.1) - 2026-12-04
 - 【修复】goals: breakdown target_store 的 branch_num 类型对齐 ([#3070](https://github.com/MYTech-Co-LTD/platform-core/pull/3070), [a6dedc8](https://github.com/MYTech-Co-LTD/platform-core/commit/a6dedc818d4632665f41dd50700f58df3feb1cd9))
 
