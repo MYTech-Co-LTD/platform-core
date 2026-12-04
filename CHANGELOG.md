@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.429.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.428.0...v0.429.0) - 2026-12-04
+- 【新增】data: 问数路由认证优先 + list_metrics 透出可信度/同义词 (#3086) ([#3089](https://github.com/MYTech-Co-LTD/platform-core/pull/3089), [fb51a60](https://github.com/MYTech-Co-LTD/platform-core/commit/fb51a60a02c5919ea40f3a364deb74ddfd93367c))
+- 【修复】goals: 出库金额直接取门店配送实际（含两账套） ([#3087](https://github.com/MYTech-Co-LTD/platform-core/pull/3087), [f901e9e](https://github.com/MYTech-Co-LTD/platform-core/commit/f901e9ed425882ce30c1f0607020a59794a80493))
+
+
 ## [0.428.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.427.3...v0.428.0) - 2026-12-04
 - 【修复】goals: 考核战区改为 goals 域模型，避免 seed 选择器缺席 ([#3085](https://github.com/MYTech-Co-LTD/platform-core/pull/3085), [c96c61d](https://github.com/MYTech-Co-LTD/platform-core/commit/c96c61de9360ae70fe10ab6450004ffcdcf54fa0))
 - 【新增】data: L1 订单数补同义词（门店订单数/订单量）(#3082) ([#3083](https://github.com/MYTech-Co-LTD/platform-core/pull/3083), [bc49e61](https://github.com/MYTech-Co-LTD/platform-core/commit/bc49e6183bd174076c7c255eb3be389351211d6b))
