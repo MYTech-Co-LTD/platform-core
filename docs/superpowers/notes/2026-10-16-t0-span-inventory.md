@@ -343,18 +343,34 @@ T0 那条现成的撞墙轨迹（CLI 轮里模型对同一 `query_data` 试了�
   （两个 py + 会话库 + 凭据文件）→ 依次跑导出与归因；**任一步失败即整体退出 1（fail-fast）**。
 - **openship job**：`custom:chw9WVKDdITzgGya`（label `askdata-loop-p1`），
   `cron 23 * * * *`（**非整点、非 `*/5` 分钟**，避开 tick 与其它 job 同分钟点火），
-  `serverId=8281d598-…`（**显式钉在 openclaw 宿主**），`timeoutMs=300000`，
+  `serverId=f225d818-…`（**钉在 openclaw 所在的应用机**；2026-12-04 订正——服务此前已从数据机
+  `8281d598` 迁走而 job 没跟，导致 `askdata_trace` 静默停摆 15 天，见 #3102），`timeoutMs=300000`，
   `notifyConfig={states:["failed"], channels:["nch_XBUs425hd_KsA_lt"]}`（照抄既有 job 的失败告警面）。
 - **手动触发验证**：`jrun_yyDLn74pm2c1zScW` → `status=success` · `exitCode=0` · `attempt=1` · 182ms；
   输出与本地跑逐字一致。**两处判据都对**：job 记录绿 **且** OO 三个流有新行。
 - **幂等性**：job 每轮重投归因结果 ⇒ `askdata_stuck`/`askdata_stuck_attr` **会累积**（消费方按 `rule_ver` + `_timestamp` 取最新）。
   **P2 应加 run_id 并去重。**
 
-### 6.4 已知交付缺口（如实带走）
+### 6.4 仓库 → 宿主的交付通路（2026-12-04 落地，#3118）
 
-`sync-and-run.sh` **故意不内嵌**那两个 py（内嵌会把脚本撑到 18.6KB，且**跨 exec 推送时易被粘贴弄坏**——本轮实撞过一次）。
-⇒ **宿主重建后需重新推送两个 py**（方式：与 T1/T2 相同的 base64 推送；脚本自身会把「缺文件」判成 `SYNC_FAIL` 并退出 1，**响亮而非静默**）。
-**P2 应做正式的仓库→宿主交付通路。**
+**此前的缺口**：`sync-and-run.sh` 与三个 py 靠人工 base64/curl 推到宿主，仓里改了脚本、机器上还是旧版，
+且没有任何判据能发现（同族事故：openclaw 搬家后 job 仍读冻结卷，job 却一直绿）。
+
+**现行做法**：`scripts/askdata/self-update.py` 在**每轮导出前**自更新——
+
+1. `git ls-remote` 解析 `main` 的**完整 SHA**（不用分支名取文件）；
+2. 取该 SHA 的 `deploy/data-plane.lock`，校验首行自校验（`sha256-of-rest`）；
+3. 只管白名单落地路径：`/var/lib/askdata/*` 与 `/opt/lemeng-emit-probe.py`。sha256 相同跳过；
+   不同则「同目录临时文件 → 校验 → chmod → **rename**」（rename 换 inode，不撕裂正在执行的脚本）；
+4. 失败 ⇒ 投 `askdata_scripts_stale` ERR 探针 + 退出 1；`sync-and-run.sh` **照常导出**（数据流不断，落后可见）。
+
+- **首次安装**（宿主重建 / 换机时）仍需人工投递一次 `self-update.py`（它自己也在锁里，之后随每轮自更新）：
+  在 openclaw 所在的机器上
+  `curl -x http://113.250.177.229:4878 -o /var/lib/askdata/self-update.py https://raw.githubusercontent.com/MYTech-Co-LTD/platform-core/<main 全SHA>/scripts/askdata/self-update.py`。
+- **应急**：`ASK_SELF_UPDATE=0`（或 `--no-self-update`）关掉自更新。
+- **改脚本后的验收**：合并后无需登录宿主；看下一轮 job 输出的 `SELF_UPDATE_OK revision=<sha> updated=N`，
+  或在宿主上 `sha256sum /var/lib/askdata/<file>` 与 `main` 的 lock 比对。
+- 信任模型同 `lemeng-sync.sh`：锁的 sha256 防截断/损坏，不防仓库本身被攻破。
 
 ---
 
