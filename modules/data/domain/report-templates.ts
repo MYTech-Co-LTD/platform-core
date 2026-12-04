@@ -88,6 +88,82 @@ function goalAchievementSlots(byStoreDims: string[]): TemplateSlot[] {
   ]
 }
 
+
+/** 目标看板 P1b 的指标 id（约定：breakdown 的 total_* / store_* 指标）。 */
+const GOAL_DASH = {
+  total: (m: string) => `lemeng:goal:monthly_store_breakdown_total_${m}`,
+  store: (m: string) => `lemeng:goal:monthly_store_breakdown_store_${m}`,
+}
+
+/**
+ * 目标看板（P1b）：6 KPI + 品牌×指标 + 战区门店表。
+ * 与 data-analysis 的 KPI/品牌/战区三块对齐；完整层级树与抽屉在 P2。
+ */
+function goalDashboardSlots(): TemplateSlot[] {
+  const kpi = (key: string, label: string, metric: string, required: boolean): TemplateSlot => ({
+    key, label, chart: 'kpi', format: 'percent', required, compare: 'none', span: 4,
+  })
+  return [
+    kpi('sale_rate', '销售达成率', GOAL_DASH.total('sale_rate'), true),
+    kpi('delivery_rate', '配送达成率', GOAL_DASH.total('delivery_rate'), false),
+    kpi('outbound_amt_rate', '出库金额达成率', GOAL_DASH.total('outbound_amt_rate'), false),
+    kpi('outbound_profit_rate', '出库毛利达成率', GOAL_DASH.total('outbound_profit_rate'), false),
+    kpi('delivery_sale_ratio', '配销比', GOAL_DASH.total('delivery_sale_ratio'), false),
+    kpi('outbound_margin', '出库毛利率', GOAL_DASH.total('outbound_margin'), false),
+    {
+      key: 'brand', label: '品牌×指标', chart: 'table', dims: ['system_book'], span: 24,
+      measures: [
+        { key: 'brand_sale_target', label: '销售目标', format: 'currency', required: true },
+        { key: 'brand_sale_actual', label: '销售金额', format: 'currency' },
+        { key: 'brand_sale_rate', label: '销售完成率', format: 'percent' },
+        { key: 'brand_delivery_actual', label: '配送金额', format: 'currency' },
+        { key: 'brand_delivery_sale_ratio', label: '配销比', format: 'percent' },
+        { key: 'brand_outbound_profit', label: '出库毛利', format: 'currency' },
+        { key: 'brand_outbound_margin', label: '出库毛利率', format: 'percent' },
+      ],
+    },
+    {
+      key: 'zone_store', label: '战区门店', chart: 'table',
+      dims: ['region_l1', 'region_name', 'branch_num'], span: 24,
+      measures: [
+        { key: 'z_sale_target', label: '销售目标', format: 'currency' },
+        { key: 'z_sale_actual', label: '销售金额', format: 'currency' },
+        { key: 'z_sale_rate', label: '销售完成率', format: 'percent' },
+        { key: 'z_delivery_target', label: '配送目标', format: 'currency' },
+        { key: 'z_delivery_actual', label: '配送金额', format: 'currency' },
+        { key: 'z_delivery_rate', label: '配送完成率', format: 'percent' },
+        { key: 'z_outbound_profit', label: '出库毛利', format: 'currency' },
+        { key: 'z_pace', label: '时间进度', format: 'percent' },
+      ],
+    },
+  ]
+}
+
+/** 目标看板槽位默认值（period 无指标，全部固定指标 id）。 */
+export const GOAL_DASHBOARD_VALUES: Readonly<Record<string, string>> = {
+  sale_rate: GOAL_DASH.total('sale_rate'),
+  delivery_rate: GOAL_DASH.total('delivery_rate'),
+  outbound_amt_rate: GOAL_DASH.total('outbound_amt_rate'),
+  outbound_profit_rate: GOAL_DASH.total('outbound_profit_rate'),
+  delivery_sale_ratio: GOAL_DASH.total('delivery_sale_ratio'),
+  outbound_margin: GOAL_DASH.total('outbound_margin'),
+  brand_sale_target: GOAL_DASH.store('sale_target'),
+  brand_sale_actual: GOAL_DASH.store('sale_actual'),
+  brand_sale_rate: GOAL_DASH.store('sale_rate'),
+  brand_delivery_actual: GOAL_DASH.store('delivery_actual'),
+  brand_delivery_sale_ratio: GOAL_DASH.store('delivery_sale_ratio'),
+  brand_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
+  brand_outbound_margin: GOAL_DASH.store('outbound_margin'),
+  z_sale_target: GOAL_DASH.store('sale_target'),
+  z_sale_actual: GOAL_DASH.store('sale_actual'),
+  z_sale_rate: GOAL_DASH.store('sale_rate'),
+  z_delivery_target: GOAL_DASH.store('delivery_target'),
+  z_delivery_actual: GOAL_DASH.store('delivery_actual'),
+  z_delivery_rate: GOAL_DASH.store('delivery_rate'),
+  z_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
+  z_pace: GOAL_DASH.store('pace'),
+}
+
 export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
   {
     id: 'daily_ops',
@@ -165,6 +241,12 @@ export const REPORT_TEMPLATES: readonly ReportTemplate[] = [
       { key: 'gross', label: '毛利', chart: 'bar', required: false, dims: ['category_name'], span: 12 },
       { key: 'detail', label: '品类明细', chart: 'table', required: true, dims: ['category_name'], span: 24 },
     ],
+  },
+  {
+    id: 'goal_dashboard_p1',
+    title: '目标看板（P1）',
+    description: '6 张达成率 KPI + 品牌×指标 + 战区门店表；对齐 data-analysis 目标看板的第一切片。',
+    slots: goalDashboardSlots(),
   },
 ]
 

@@ -13,6 +13,8 @@ import { tokenIssue } from './report-token-parse'
 export const CHART_TYPES = ['line', 'bar', 'table', 'cross_table', 'waterfall', 'bullet', 'sparkline', 'kpi', 'text', 'ai_text'] as const
 export const MAX_PANELS = 24
 export const MAX_DIMS = 4
+/** 多度量宽表列上限（P1b：目标品牌表 7 列；原为 4）。 */
+export const MAX_TABLE_MEASURES = 8
 export const MAX_TEXT = 2000
 /** 多页上限（R3 多页/打印）：页数过多等于把「一篇报告」变成「一个站点」，导航与打印都失真。 */
 export const MAX_PAGES = 12
@@ -146,8 +148,8 @@ const CrossTablePanel = z.object({
   page: z.number().int().min(1).max(MAX_PAGES).optional(),
   span: z.number().int().min(1).max(24).default(24),
   timeScoped: z.boolean().default(true),
-  /** 多度量形态（W3）：1–4 个度量，单元格按指标分组并排。 */
-  measures: z.array(TableMeasure).min(1).max(4).optional(),
+  /** 多度量形态（W3）：1–8 个度量，单元格按指标分组并排。 */
+  measures: z.array(TableMeasure).min(1).max(MAX_TABLE_MEASURES).optional(),
 }).strict()
 
 /**
@@ -229,8 +231,8 @@ const TablePanel = z.object({
   slice: SliceSchema.optional(),
   columns: TableColumnsSchema.optional(),
   expandable: TableExpand.optional(),
-  /** 多度量形态（W1）：1–4 个度量列，按声明顺序并排。 */
-  measures: z.array(TableMeasure).min(1).max(4).optional(),
+  /** 多度量形态（W1）：1–8 个度量列，按声明顺序并排。 */
+  measures: z.array(TableMeasure).min(1).max(MAX_TABLE_MEASURES).optional(),
 }).strict()
 
 const KpiPanel = z.object({
@@ -526,7 +528,7 @@ const V2TableBlock = z.object({
     format: z.enum(['currency', 'number', 'percent']).optional(),
     target: z.number().finite().optional(),
     colorSemantics: z.enum(['target']).optional(),
-  }).strict()).min(1).max(4).optional(),
+  }).strict()).min(1).max(MAX_TABLE_MEASURES).optional(),
   page: z.number().int().min(1).max(MAX_PAGES).optional(),
   span: z.number().int().min(1).max(24).default(12),
 }).strict()

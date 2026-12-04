@@ -516,7 +516,7 @@ describe('交叉表多指标（W3）', () => {
     measures: [{ metricId: 'm1', label: '销售额' }, { metricId: 'm2', label: '订单数' }],
   }
 
-  it('measures 合法（1–4 列）', () => {
+  it('measures 合法（1–8 列）', () => {
     expect(parse(base).ok).toBe(true)
   })
 
