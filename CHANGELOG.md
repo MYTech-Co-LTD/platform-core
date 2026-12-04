@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.427.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.427.0...v0.427.1) - 2026-12-04
+- 【修复】goals: breakdown target_store 的 branch_num 类型对齐 ([#3070](https://github.com/MYTech-Co-LTD/platform-core/pull/3070), [a6dedc8](https://github.com/MYTech-Co-LTD/platform-core/commit/a6dedc818d4632665f41dd50700f58df3feb1cd9))
+
+
 ## [0.427.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.426.0...v0.427.0) - 2026-12-04
 - 【新增】goals: 目标看板 P1a——4×4 目标模型、mart_goal_outbound/breakdown 与 L1 ([#3069](https://github.com/MYTech-Co-LTD/platform-core/pull/3069), [8a33586](https://github.com/MYTech-Co-LTD/platform-core/commit/8a33586f4c434dda8f1933c64f058dfa37200dc6))
 
