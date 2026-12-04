@@ -11,6 +11,12 @@
 
 ## [Unreleased]
 
+## [0.435.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.434.0...v0.435.0) - 2026-12-04
+- 【修复】ops: /opt 投递发现即修，并堵住 plane_sync 假绿 ([#3134](https://github.com/MYTech-Co-LTD/platform-core/pull/3134), [b78bf6e](https://github.com/MYTech-Co-LTD/platform-core/commit/b78bf6eb82b10429f5354db0ca405ae05c88c310))
+- 【新增】data: hierarchy_table 层级表面板与目标看板三级树 ([#3135](https://github.com/MYTech-Co-LTD/platform-core/pull/3135), [379099f](https://github.com/MYTech-Co-LTD/platform-core/commit/379099f5d9e9d2930aca46a06834f1167de53535))
+- 【新增】goals: breakdown 当日/剩余日均列、level 表与层级树 L1 指标 ([#3131](https://github.com/MYTech-Co-LTD/platform-core/pull/3131), [80ec5d8](https://github.com/MYTech-Co-LTD/platform-core/commit/80ec5d8dd83584e3c04e2db45201bdbd884ba29c))
+
+
 ## [0.434.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.433.0...v0.434.0) - 2026-12-04
 - 【修复】data: 多度量宽表声明 dims 即下推服务端分组 (#3127) ([#3129](https://github.com/MYTech-Co-LTD/platform-core/pull/3129), [d106ac5](https://github.com/MYTech-Co-LTD/platform-core/commit/d106ac562e528532e4b151b332bdd9d69249e7d6))
 - 【新增】ops: askdata 宿主脚本自更新——按 main 当前提交的 lock 自动投递 (#3118) ([#3126](https://github.com/MYTech-Co-LTD/platform-core/pull/3126), [25aa381](https://github.com/MYTech-Co-LTD/platform-core/commit/25aa381dbeea3f50ca4f8fe50ff7878ff50e7976))
