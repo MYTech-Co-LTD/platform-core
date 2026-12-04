@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.431.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.1...v0.431.2) - 2026-12-04
+- 【修复】goals: breakdown sale 目标引用 target_sale 列 ([#3104](https://github.com/MYTech-Co-LTD/platform-core/pull/3104), [64238f0](https://github.com/MYTech-Co-LTD/platform-core/commit/64238f05df13d74a0f8f68eb50b7688eafdb102d))
+
+
 ## [0.431.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.431.0...v0.431.1) - 2026-12-04
 - 【修复】goals: 看板模板目标指标 id 改用 goal_target 命名空间 ([#3099](https://github.com/MYTech-Co-LTD/platform-core/pull/3099), [8908d8d](https://github.com/MYTech-Co-LTD/platform-core/commit/8908d8dd83da357145a2e1271269c98dc714f33f))
 - 【修复】notify: 规则通道按模板能力派生 + 健康判据拆出配置缺口 (#3100) ([#3101](https://github.com/MYTech-Co-LTD/platform-core/pull/3101), [5a6c96f](https://github.com/MYTech-Co-LTD/platform-core/commit/5a6c96f3a9194a92bdcc8c19828490fdfc7bea8a))
