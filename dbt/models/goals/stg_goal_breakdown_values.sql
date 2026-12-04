@@ -1,0 +1,30 @@
+{{ config(materialized='table') }}
+
+-- stg_goal_values__monthly_store_breakdown.sql — 目标 breakdown 段①（P1a，2026-12-04）。
+-- 只碰 forms 提交湖 parquet（无 join，B1）；payload 逐字段 schema-on-read 提取。
+-- 兼容：v1/v2 提交缺 level ⇒ 按 store；缺 target_delivery ⇒ 回落 target_outbound；
+-- 空维度键统一落 __ALL__（total/区域行的哨兵）。
+
+select
+    r['batch_id']::varchar as batch_id,
+    {{ subject_org() }} as org,
+    r['bizday']::date as bizday,
+    r['submission_id']::bigint as submission_id,
+    r['submitted_at']::timestamptz as submitted_at,
+    coalesce(nullif(json_extract_string(r['payload'], '$.level'), ''), 'store') as level,
+    json_extract_string(r['payload'], '$.period') as period,
+    coalesce(nullif(json_extract_string(r['payload'], '$.system_book'), ''), '__ALL__') as system_book,
+    coalesce(nullif(json_extract_string(r['payload'], '$.region_l1'), ''), '__ALL__') as region_l1,
+    coalesce(nullif(json_extract_string(r['payload'], '$.region_name'), ''), '__ALL__') as region_name,
+    coalesce(nullif(json_extract_string(r['payload'], '$.branch_num'), ''), '__ALL__') as branch_num,
+    cast(json_extract_string(r['payload'], '$.target_sale') as decimal(18,4)) as target_sale,
+    coalesce(
+        cast(json_extract_string(r['payload'], '$.target_delivery') as decimal(18,4)),
+        cast(json_extract_string(r['payload'], '$.target_outbound') as decimal(18,4))
+    ) as target_delivery,
+    cast(json_extract_string(r['payload'], '$.target_outbound_amt') as decimal(18,4)) as target_outbound_amt,
+    cast(json_extract_string(r['payload'], '$.target_outbound_profit') as decimal(18,4)) as target_outbound_profit
+from read_parquet(
+    's3://{{ var("zos_bucket") }}/{{ var("forms_submission_prefix") }}/bizday=*/batch_id=*/all.parquet'
+) r
+where r['form_def_id'] = 'goal-monthly-store'

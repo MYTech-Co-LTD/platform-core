@@ -1840,3 +1840,392 @@ metrics:
     tier: experimental
     source: lemeng
     freshness_sla_days: 2
+
+  # ── 目标 breakdown（P1a，2026-12-04）：4 指标 × total/store，level 用 case 钉死防双计 ──
+  - name: 'lemeng:goal:monthly_store_breakdown_total_sale_actual'
+    label: 销售实际（total）
+    unit: 元
+    definition: >-
+      目标看板 total 级销售实际值；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_total_sale'
+    label: 销售目标（total）
+    unit: 元
+    definition: >-
+      目标看板 total 级销售计划值（不是实际）；按 level 钉级。
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_sale_rate'
+    label: 销售完成率（total）
+    unit: '%'
+    definition: >-
+      total 级销售完成率 = Σ实际 / Σ目标；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_delivery_actual'
+    label: 配送实际（total）
+    unit: 元
+    definition: >-
+      目标看板 total 级配送实际值；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_total_delivery'
+    label: 配送目标（total）
+    unit: 元
+    definition: >-
+      目标看板 total 级配送计划值（不是实际）；按 level 钉级。
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_delivery_rate'
+    label: 配送完成率（total）
+    unit: '%'
+    definition: >-
+      total 级配送完成率 = Σ实际 / Σ目标；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_outbound_amt_actual'
+    label: 供应链出库金额实际（total）
+    unit: 元
+    definition: >-
+      目标看板 total 级供应链出库金额实际值；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_total_outbound_amt'
+    label: 供应链出库金额目标（total）
+    unit: 元
+    definition: >-
+      目标看板 total 级供应链出库金额计划值（不是实际）；按 level 钉级。
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_outbound_amt_rate'
+    label: 供应链出库金额完成率（total）
+    unit: '%'
+    definition: >-
+      total 级供应链出库金额完成率 = Σ实际 / Σ目标；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_outbound_profit_actual'
+    label: 供应链出库毛利实际（total）
+    unit: 元
+    definition: >-
+      目标看板 total 级供应链出库毛利实际值；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_total_outbound_profit'
+    label: 供应链出库毛利目标（total）
+    unit: 元
+    definition: >-
+      目标看板 total 级供应链出库毛利计划值（不是实际）；按 level 钉级。
+    expression: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_outbound_profit_rate'
+    label: 供应链出库毛利完成率（total）
+    unit: '%'
+    definition: >-
+      total 级供应链出库毛利完成率 = Σ实际 / Σ目标；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_delivery_sale_ratio'
+    label: 配销比（total）
+    unit: '%'
+    definition: >-
+      total 级配销比 = Σ配送实际 / Σ销售实际；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.delivery_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.sale_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_outbound_margin'
+    label: 出库毛利率（total）
+    unit: '%'
+    definition: >-
+      total 级出库毛利率 = Σ出库毛利 / Σ出库金额；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_profit_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.outbound_amt_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_total_pace'
+    label: 时间进度（total）
+    unit: '%'
+    definition: >-
+      total 级时间进度 = Σ已过天数 / Σ总天数；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.days_elapsed::numeric end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''total'' then mart_goal_breakdown.total_days end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_sale_actual'
+    label: 销售实际（store）
+    unit: 元
+    definition: >-
+      目标看板 store 级销售实际值；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_store_sale'
+    label: 销售目标（store）
+    unit: 元
+    definition: >-
+      目标看板 store 级销售计划值（不是实际）；按 level 钉级。
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_sale_rate'
+    label: 销售完成率（store）
+    unit: '%'
+    definition: >-
+      store 级销售完成率 = Σ实际 / Σ目标；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_delivery_actual'
+    label: 配送实际（store）
+    unit: 元
+    definition: >-
+      目标看板 store 级配送实际值；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_store_delivery'
+    label: 配送目标（store）
+    unit: 元
+    definition: >-
+      目标看板 store 级配送计划值（不是实际）；按 level 钉级。
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_delivery_rate'
+    label: 配送完成率（store）
+    unit: '%'
+    definition: >-
+      store 级配送完成率 = Σ实际 / Σ目标；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_outbound_amt_actual'
+    label: 供应链出库金额实际（store）
+    unit: 元
+    definition: >-
+      目标看板 store 级供应链出库金额实际值；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_store_outbound_amt'
+    label: 供应链出库金额目标（store）
+    unit: 元
+    definition: >-
+      目标看板 store 级供应链出库金额计划值（不是实际）；按 level 钉级。
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_outbound_amt_rate'
+    label: 供应链出库金额完成率（store）
+    unit: '%'
+    definition: >-
+      store 级供应链出库金额完成率 = Σ实际 / Σ目标；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_outbound_profit_actual'
+    label: 供应链出库毛利实际（store）
+    unit: 元
+    definition: >-
+      目标看板 store 级供应链出库毛利实际值；按 level 钉级，跨级求和不会双计。
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal_target:monthly_store_breakdown_store_outbound_profit'
+    label: 供应链出库毛利目标（store）
+    unit: 元
+    definition: >-
+      目标看板 store 级供应链出库毛利计划值（不是实际）；按 level 钉级。
+    expression: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_outbound_profit_rate'
+    label: 供应链出库毛利完成率（store）
+    unit: '%'
+    definition: >-
+      store 级供应链出库毛利完成率 = Σ实际 / Σ目标；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_target end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_delivery_sale_ratio'
+    label: 配销比（store）
+    unit: '%'
+    definition: >-
+      store 级配销比 = Σ配送实际 / Σ销售实际；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.delivery_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.sale_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_outbound_margin'
+    label: 出库毛利率（store）
+    unit: '%'
+    definition: >-
+      store 级出库毛利率 = Σ出库毛利 / Σ出库金额；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_profit_actual end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.outbound_amt_actual end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:monthly_store_breakdown_store_pace'
+    label: 时间进度（store）
+    unit: '%'
+    definition: >-
+      store 级时间进度 = Σ已过天数 / Σ总天数；按 level 钉级。
+    ratio:
+      numerator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.days_elapsed::numeric end)'
+      denominator: 'sum(case when mart_goal_breakdown.level = ''store'' then mart_goal_breakdown.total_days end)'
+    grain: [period, bizday, level, system_book, region_l1, region_name, branch_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
