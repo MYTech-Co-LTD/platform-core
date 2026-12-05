@@ -32,7 +32,7 @@ describe('reconcilePlan', () => {
 describe('FROZEN_TABLES 清单', () => {
   it('覆盖看板依赖的三张活 mart，且每张都有期表达式与粒度键', () => {
     expect(FROZEN_TABLES.map((t) => t.live).sort()).toEqual([
-      'mart_goal_breakdown', 'mart_outbound_breakdown', 'mart_wholesale_external_daily',
+      'mart_goal_breakdown', 'mart_goal_category', 'mart_outbound_breakdown', 'mart_wholesale_external_daily',
     ])
     for (const t of FROZEN_TABLES) {
       expect(t.frozen).toMatch(/^goal_frozen_/)

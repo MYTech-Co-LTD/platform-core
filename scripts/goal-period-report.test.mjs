@@ -85,7 +85,7 @@ describe('目标期报表指标推导（F1.2）', () => {
       const spec = { ...c.spec, period: periodSpec('2026-12') }
       const parsed = ReportSpecSchema.safeParse(spec)
       expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
-      expect(spec.panels).toHaveLength(12)
+      expect(spec.panels).toHaveLength(13)
     }
   })
 })

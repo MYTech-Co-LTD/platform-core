@@ -33,6 +33,11 @@ export const FROZEN_TABLES = [
     keys: ['system_book', 'bizday', 'region_l1', 'region_name', 'branch_num'],
   },
   {
+    live: 'mart_goal_category', frozen: 'goal_frozen_goal_category',
+    periodExpr: 'period',
+    keys: ['period', 'category'],
+  },
+  {
     live: 'mart_wholesale_external_daily', frozen: 'goal_frozen_wholesale_daily',
     periodExpr: "to_char(bizday, 'YYYY-MM')",
     keys: ['system_book', 'bizday'],

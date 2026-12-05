@@ -105,7 +105,7 @@ describe('目标看板 P1 模板', () => {
 
   it('6 KPI + 品牌表 + 层级树；树 = 战区/小区/门店三层 × 13 列', () => {
     expect(dash.slots.map((s) => s.chart)).toEqual([
-      'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'table', 'hierarchy_table', 'table', 'table', 'table', 'hierarchy_table',
+      'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'table', 'hierarchy_table', 'table', 'table', 'table', 'hierarchy_table', 'table',
     ])
     expect(dash.slots.find((s) => s.key === 'brand')!.measures).toHaveLength(7)
     const tree = dash.slots.find((s) => s.key === 'tree')!
@@ -124,13 +124,13 @@ describe('目标看板 P1 模板', () => {
     }
   })
 
-  it('编译 → 合法 spec，12 个面板；KPI 指标固定到 total_*，表到 store_*', () => {
+  it('编译 → 合法 spec，13 个面板；KPI 指标固定到 total_*，表到 store_*', () => {
     const out = compileTemplate(dash, GOAL_DASHBOARD_VALUES)
     expect(out.ok).toBe(true)
     if (!out.ok) return
     const parsed = ReportSpecSchema.safeParse({ ...out.spec, period: { mode: 'month', month: '2026-12' } })
     expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
-    expect(out.spec.panels).toHaveLength(12)
+    expect(out.spec.panels).toHaveLength(13)
     const kpi = out.spec.panels[0] as { metricId: string; chart: string }
     expect(kpi.chart).toBe('kpi')
     expect(kpi.metricId).toBe('lemeng:goal:monthly_store_breakdown_total_sale_rate')
@@ -142,6 +142,15 @@ describe('目标看板 P1 模板', () => {
     expect(itemTop.measures?.map((m) => m.metricId)).toEqual(['lemeng:retail:item_net_amount', 'lemeng:retail:item_profit'])
     const itemOut = out.spec.panels.find((p) => p.chart === 'table' && p.title === '商品出库 TOP') as Extract<typeof out.spec.panels[number], { chart: 'table' }>
     expect(itemOut.measures?.map((m) => m.metricId)).toEqual(['lemeng:outbound:item_amount', 'lemeng:outbound:item_profit'])
+    const category = out.spec.panels.find((p) => p.chart === 'table' && p.title === '类别出库') as Extract<typeof out.spec.panels[number], { chart: 'table' }>
+    expect(category.dims).toEqual(['category'])
+    expect(category.measures?.map((m) => m.metricId)).toEqual([
+      'lemeng:goal_target:category_outbound_amt', 'lemeng:goal:category_outbound_amount',
+      'lemeng:goal:category_outbound_rate', 'lemeng:goal_target:category_outbound_profit',
+      'lemeng:goal:category_outbound_profit', 'lemeng:goal:category_outbound_margin', 'lemeng:goal:category_pace',
+    ])
+    expect(category.measures?.map((m) => m.label)).toEqual(['出库目标', '出库金额', '完成率', '毛利目标', '出库毛利', '毛利率', '时间进度'])
+    expect(panelQueryBodyOf(category, {}).dimensions).toEqual(['category'])
     const wholesale = out.spec.panels.find((p) => p.chart === 'table' && p.title === '外部批发') as Extract<typeof out.spec.panels[number], { chart: 'table' }>
     expect(wholesale.dims).toEqual(['bizday'])
     expect(wholesale.slice?.orderBy).toEqual([{ column: 'bizday', dir: 'asc' }])

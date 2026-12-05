@@ -251,6 +251,21 @@ function goalDashboardSlots(): TemplateSlot[] {
         },
       ],
     },
+    {
+      // 类别出库（P3 S4）：出库口径的品类分组 × 目标（管理员按月在表单 level=category 录入）。
+      // 4 行 = 水果 / 标品 / 耗材 / 合计（mart 已含合计行）；按类别名升序（合计在前）。
+      key: 'category', label: '类别出库', chart: 'table', title: '类别出库', span: 24,
+      dims: ['category'], slice: { dimensions: ['category'], orderBy: [{ column: 'category', dir: 'asc' }] },
+      measures: [
+        { key: 'cat_target_amt', label: '出库目标', format: 'currency', required: true },
+        { key: 'cat_amount', label: '出库金额', format: 'currency' },
+        { key: 'cat_rate', label: '完成率', format: 'percent', target: 1, colorSemantics: 'target' },
+        { key: 'cat_target_profit', label: '毛利目标', format: 'currency' },
+        { key: 'cat_profit', label: '出库毛利', format: 'currency' },
+        { key: 'cat_margin', label: '毛利率', format: 'percent' },
+        { key: 'cat_pace', label: '时间进度', format: 'percent' },
+      ],
+    },
   ]
 }
 
@@ -274,6 +289,14 @@ export const GOAL_DASHBOARD_VALUES: Readonly<Record<string, string>> = {
   it_sale_profit: 'lemeng:retail:item_profit',
   it_out_amount: 'lemeng:outbound:item_amount',
   it_out_profit: 'lemeng:outbound:item_profit',
+  // 类别出库（P3 S4）
+  cat_target_amt: 'lemeng:goal_target:category_outbound_amt',
+  cat_amount: 'lemeng:goal:category_outbound_amount',
+  cat_rate: 'lemeng:goal:category_outbound_rate',
+  cat_target_profit: 'lemeng:goal_target:category_outbound_profit',
+  cat_profit: 'lemeng:goal:category_outbound_profit',
+  cat_margin: 'lemeng:goal:category_outbound_margin',
+  cat_pace: 'lemeng:goal:category_pace',
   // 外部批发（P3 S3）
   ws_amount: 'lemeng:wholesale:external_daily_amount',
   ws_profit: 'lemeng:wholesale:external_daily_profit',
