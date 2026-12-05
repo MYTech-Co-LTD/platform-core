@@ -11,6 +11,13 @@
 
 ## [Unreleased]
 
+## [0.437.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.436.1...v0.437.0) - 2026-12-05
+- 【新增】goals: 新期看板实例继承「谁能看」 ([#3148](https://github.com/MYTech-Co-LTD/platform-core/pull/3148), [cf55f56](https://github.com/MYTech-Co-LTD/platform-core/commit/cf55f5632dd3677aad2cc9782fd5ae454e1f62d8))
+- 【修复】goals: 供应链出口径订正为两腿合计 + 跨板块不变量 (#3145) ([#3146](https://github.com/MYTech-Co-LTD/platform-core/pull/3146), [f51b700](https://github.com/MYTech-Co-LTD/platform-core/commit/f51b7007aa0aec6ad0e9fb032b61e21c390ad99e))
+- 【修复】data: 回归「基线过期」判据的参照点改取 verified_at 与重绑时间的较晚者 ([#3144](https://github.com/MYTech-Co-LTD/platform-core/pull/3144), [ac0b545](https://github.com/MYTech-Co-LTD/platform-core/commit/ac0b545021e8633845c6bb549aeebef6afdae98f))
+- 【新增】goals: P3 S3 外部批发日报（mart + 3 指标 + 看板面板）(#3141) ([#3142](https://github.com/MYTech-Co-LTD/platform-core/pull/3142), [a26b5c6](https://github.com/MYTech-Co-LTD/platform-core/commit/a26b5c6485faa82ebd415f0850538db55abfff87))
+
+
 ## [0.436.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.436.0...v0.436.1) - 2026-12-04
 - 【修复】goals: 供应链对账只比考核战区（基线口径订正）(#3137) ([#3139](https://github.com/MYTech-Co-LTD/platform-core/pull/3139), [f824eaf](https://github.com/MYTech-Co-LTD/platform-core/commit/f824eaf90ee6823a901505412cd5a497dc1a7c76))
 
