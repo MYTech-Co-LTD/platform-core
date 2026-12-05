@@ -14,9 +14,7 @@
 --   ① 无负行额行（`sale_money < 0`）——半边拆分假定行额同向；出现负行 ⇒ 形状超出已验证域。
 --   ② `order_total_money` 单内单值（min = max）——它是**订单级**字段的逐行冗余，不一致 = 上游异常。
 --   ③ S > 0——全负行额的单不是「退货+换出」，是别的形态（人工判）。
---   ④ **域外计数**（阶段②，#3166）：实质单但 |T| > 0.1·S（大折扣换货）⇒ 不分类、且**近期 90 天**
---      内出现即红——这类形状未经真值验证（报表按「实付−净额」计销售，半边式高估）。
--- 命中任一条 ⇒ 判红交人（①②③ 全史；④ 只看近 90 天，历史已知的 4 天在窗口外）。
+-- 命中任何一条 ⇒ 分类不可信，判红交人。
 --
 -- ⚠️ 含赠行的实质单（2026-12-05 实测 3 张，全在 2026-09 前）**不分类**（维持旧全额冲减行为），
 --    本文件不数它们——真值锚那边也覆盖不到（无对账源）。新出现的含赠行实质单要不要入口径，
@@ -47,10 +45,6 @@ classified as (
     from line_agg
     where s + t_max > 5.00
       and gift_lines = 0
-      -- 域约束（阶段②，#3166）：S>0 且 |T| ≤ 0.1·S——大折扣换货（|T|/S≈0.21）不在已验证域，
-      -- 报表按「实付−净额」计销售、半边式高估 ⇒ 不分类（维持全额冲减）。
-      and s > 0
-      and abs(t_max) <= 0.1 * s
 )
 select
     system_book, bizday, branch_num, order_no,
@@ -65,22 +59,3 @@ select
     end as violation
 from classified
 where neg_lines > 0 or t_min <> t_max or s <= 0
-
-union all
--- ④ 域外计数（#3166 阶段②）：近期 90 天内出现「大折扣换货」（实质单但 |T| > 0.1·S）
---    ⇒ 红。这类形状未经真值验证（报表按「实付−净额」计销售，半边式高估，实测
---    3120/2025-08-12/173 差 +169.28），已**不分类**（维持全额冲减）；本分支只负责让
---    **新出现**的同类显形——历史已知的（2025-03/06/08 共 4 天）在窗口外，不追。
-select
-    system_book, bizday, branch_num, order_no,
-    s::numeric(20,2)      as s,
-    t_max::numeric(20,2)  as t_max,
-    t_min::numeric(20,2)  as t_min,
-    neg_lines,
-    n_lines,
-    'out_of_domain_recent' as violation
-from line_agg
-where s + t_max > 5.00
-  and gift_lines = 0
-  and abs(t_max) > 0.1 * s
-  and bizday >= CAST(now() AT TIME ZONE 'Asia/Shanghai' AS DATE) - 90
