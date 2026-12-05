@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.441.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.3...v0.441.4) - 2026-12-05
+- 【修复】data: 目标族对账修 9 条并整体纳入调度（audit_goal 选择器改 path:models/goals+） ([#3171](https://github.com/MYTech-Co-LTD/platform-core/pull/3171), [03e4b88](https://github.com/MYTech-Co-LTD/platform-core/commit/03e4b88f96797d98d5f029640a4e55158810a128))
+
+
 ## [0.441.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.2...v0.441.3) - 2026-12-05
 - 【修复】data: 换货判别式收紧为 S+T>5（排除负换出）+ 四件套第四件（drill 内联 compose 同步） ([#3172](https://github.com/MYTech-Co-LTD/platform-core/pull/3172), [9e5fb71](https://github.com/MYTech-Co-LTD/platform-core/commit/9e5fb710208bd52b22e9f4f251482fad74994a5f))
 
