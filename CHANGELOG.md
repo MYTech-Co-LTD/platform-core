@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.440.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.439.2...v0.440.0) - 2026-12-05
+- 【新增】goals: 类别目标表单 v4 + 契约/摊平 + legacy 回填 (#3162) ([#3163](https://github.com/MYTech-Co-LTD/platform-core/pull/3163), [8c56c10](https://github.com/MYTech-Co-LTD/platform-core/commit/8c56c10a77ddbbcd2cd134da34456942322fdc8b))
+
+
 ## [0.439.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.439.1...v0.439.2) - 2026-12-05
 - 【修复】data: 商品 TOP 表加账套维度（商品名歧义）(#3158) ([#3159](https://github.com/MYTech-Co-LTD/platform-core/pull/3159), [c1b9898](https://github.com/MYTech-Co-LTD/platform-core/commit/c1b989864dc4d05e1e80aae5ea65705bbead8193))
 
