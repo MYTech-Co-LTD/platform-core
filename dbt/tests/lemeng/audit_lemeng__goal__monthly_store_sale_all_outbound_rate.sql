@@ -22,14 +22,16 @@ with recheck_goal as (
       and json_extract_string(r['payload'], '$.period') < {{ sealed_period_cutoff() }}
 ),
 goal_latest as (
-    -- 取每 (period, 门店) 最新一次提交。**不能写 DISTINCT ON**：本文件整条路由进 DuckDB
+    -- 取每 (period, 账套, 门店) 最新一次提交。**不能写 DISTINCT ON**：本文件整条路由进 DuckDB
     -- （含 read_parquet），DuckDB 没有 DISTINCT ON（#2750 真机）；row_number 两引擎都支持。
-    select period, branch_num, target_outbound
+    -- 键必须带 system_book：_all 族两本账套的门店号有重叠，且下方 recheck 用
+    -- using (period, system_book, branch_num) 关联（漏了它 = USING 列不存在，2026-12-05 真机）。
+    select period, system_book, branch_num, target_outbound
     from (
         select
-            period, branch_num, target_outbound,
+            period, system_book, branch_num, target_outbound,
             row_number() over (
-                partition by period, branch_num
+                partition by period, system_book, branch_num
                 order by submitted_at desc nulls last, submission_id desc
             ) as rn
         from recheck_goal
