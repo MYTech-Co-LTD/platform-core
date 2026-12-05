@@ -137,7 +137,7 @@ describe('目标看板 P1 模板', () => {
     const table = out.spec.panels.find((p) => p.chart === 'table' && 'measures' in p && p.measures !== undefined) as { measures: Array<{ metricId: string }> }
     expect(table.measures[0]!.metricId).toBe('lemeng:goal_target:monthly_store_breakdown_store_sale')
     const itemTop = out.spec.panels.find((p) => p.chart === 'table' && p.title === '商品销售 TOP') as Extract<typeof out.spec.panels[number], { chart: 'table' }>
-    expect(itemTop.dims).toEqual(['item_num'])
+    expect(itemTop.dims).toEqual(['system_book', 'item_num'])
     expect(itemTop.topN).toBe(20)
     expect(itemTop.measures?.map((m) => m.metricId)).toEqual(['lemeng:retail:item_net_amount', 'lemeng:retail:item_profit'])
     const itemOut = out.spec.panels.find((p) => p.chart === 'table' && p.title === '商品出库 TOP') as Extract<typeof out.spec.panels[number], { chart: 'table' }>

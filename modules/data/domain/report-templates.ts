@@ -195,7 +195,7 @@ function goalDashboardSlots(): TemplateSlot[] {
     {
       // 商品销售 TOP（P3 S2）：商品粒度、按金额降序取前 20；名称由展示层贴（item_num → item_name）。
       key: 'item_sale_top', label: '商品销售 TOP', chart: 'table', title: '商品销售 TOP', span: 24,
-      dims: ['item_num'], topN: 20,
+      dims: ['system_book', 'item_num'], topN: 20,
       measures: [
         { key: 'it_sale_amount', label: '销售额', format: 'currency', required: true },
         { key: 'it_sale_profit', label: '毛利', format: 'currency' },
@@ -204,7 +204,7 @@ function goalDashboardSlots(): TemplateSlot[] {
     {
       // 商品出库 TOP（P3 S2）：总仓配送出库的商品粒度（无门店维），按金额降序取前 20。
       key: 'item_out_top', label: '商品出库 TOP', chart: 'table', title: '商品出库 TOP', span: 24,
-      dims: ['item_num'], topN: 20,
+      dims: ['system_book', 'item_num'], topN: 20,
       measures: [
         { key: 'it_out_amount', label: '出库金额', format: 'currency', required: true },
         { key: 'it_out_profit', label: '出库毛利', format: 'currency' },
