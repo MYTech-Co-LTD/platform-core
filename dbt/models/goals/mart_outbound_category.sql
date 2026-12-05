@@ -26,7 +26,7 @@ with item_dim as (
 
 delivery as (
     select
-        to_char(date_trunc('month', f.bizday), 'YYYY-MM') as period,
+        {{ month_key('f.bizday') }} as period,
         coalesce(di.category_group, '其他')            as category,
         sum(f.r_net)::numeric(20,4)                    as delivery_amount,
         sum(f.g_gross)::numeric(20,4)                  as delivery_profit
@@ -40,7 +40,7 @@ delivery as (
 
 wholesale_returns as (
     select
-        to_char(date_trunc('month', r.bizday), 'YYYY-MM') as period,
+        {{ month_key('r.bizday') }} as period,
         coalesce(di.category_group, '其他')               as category,
         sum(r.return_detail_money)::numeric(20,4)        as amount,
         sum(r.return_detail_cost_money)::numeric(20,4)   as cost
@@ -60,7 +60,7 @@ wholesale_returns as (
 -- （2026-12-05 实测 Out of Range）⇒ 先把数量放大到 decimal(20,6)，乘积落 numeric(20,4)。
 wholesale as (
     select
-        to_char(date_trunc('month', w.bizday), 'YYYY-MM') as period,
+        {{ month_key('w.bizday') }} as period,
         coalesce(di.category_group, '其他')              as category,
         sum(w.money)::numeric(20,4)                      as gross_amount,
         sum(cast(cast(w.quantity as decimal(20,6)) * cast(w.cost as decimal(18,8)) as numeric(20,4))) as gross_cost

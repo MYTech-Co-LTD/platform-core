@@ -7,23 +7,23 @@ with cat as (
            sum(delivery_amount)::numeric(20,2) d_cat,
            sum(wholesale_amount)::numeric(20,2)  w_cat
     from {{ ref('mart_outbound_category') }}
-    where period < to_char({{ shanghai_today() }}, 'YYYY-MM')
+    where period < {{ month_key(shanghai_today()) }}
     group by 1
 ),
 dlv as (
-    select to_char(date_trunc('month', bizday), 'YYYY-MM') as period, sum(r_net)::numeric(20,2) d_src
+    select {{ month_key('bizday') }} as period, sum(r_net)::numeric(20,2) d_src
     from {{ ref('fct_transfer_item') }}
     where system_book::text = '3120'
-      and to_char(date_trunc('month', bizday), 'YYYY-MM') < to_char({{ shanghai_today() }}, 'YYYY-MM')
+      and {{ month_key('bizday') }} < {{ month_key(shanghai_today()) }}
     group by 1
 ),
 ws as (
-    select to_char(date_trunc('month', w.bizday), 'YYYY-MM') as period, sum(w.money)::numeric(20,2) w_src
+    select {{ month_key('w.bizday') }} as period, sum(w.money)::numeric(20,2) w_src
     from {{ ref('stg_lemeng_wholesale_out') }} w
     join {{ ref('dim_lemeng_client') }} dc
       on dc.system_book = w.system_book and dc.client_fid = w.client_fid
     where w.state_code = 3 and w.system_book::text = '3120' and dc.client_kind = '体系内门店'
-      and to_char(date_trunc('month', w.bizday), 'YYYY-MM') < to_char({{ shanghai_today() }}, 'YYYY-MM')
+      and {{ month_key('w.bizday') }} < {{ month_key(shanghai_today()) }}
     group by 1
 )
 select c.period, c.d_cat, d.d_src, c.w_cat, s.w_src
