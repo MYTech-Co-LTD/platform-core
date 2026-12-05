@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.441.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.1...v0.441.2) - 2026-12-05
+- 【修复】goals: 类别出库物化修复——month_key 宏替代 to_char + 两条审计订正 ([#3169](https://github.com/MYTech-Co-LTD/platform-core/pull/3169), [d8772b7](https://github.com/MYTech-Co-LTD/platform-core/commit/d8772b7be58b59fc15ce541e2f841bab7ae37226))
+
+
 ## [0.441.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.0...v0.441.1) - 2026-12-05
 - 【修复】data: NO_ORDER_RETURN 换货单按半边拆分——净额系统性低估修正 ([#3167](https://github.com/MYTech-Co-LTD/platform-core/pull/3167), [7d15267](https://github.com/MYTech-Co-LTD/platform-core/commit/7d15267c28e1d8eaa3e8c93110f5fc037497959b))
 
