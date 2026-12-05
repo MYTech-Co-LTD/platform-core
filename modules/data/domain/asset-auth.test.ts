@@ -5,7 +5,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest'
 import { Pool } from 'pg'
 import { applyMigrations } from '../test-util'
 import {
-  applyPanelRenderGate, canEditAsset, canViewAsset, ensureOwner, factsSpecOf, isAdminOverride, isOwner,
+  applyPanelRenderGate, canEditAsset, canViewAsset, copyAssetAccess, ensureOwner, factsSpecOf, isAdminOverride, isOwner, ownerOf,
   loadAssetAcl, replaceViewers, writeAssetAudit,
   type AclRow, type RenderGateMetric,
 } from './asset-auth'
@@ -119,6 +119,29 @@ describePg('asset-auth 存储', () => {
     ])
     // owner 不受 viewer 覆盖影响
     expect(acl.some((a) => a.relation === 'owner')).toBe(true)
+  })
+
+  it('★ copyAssetAccess：新期实例继承「谁能看」——可见性 + owner + viewer 全量复制，审计可查', async () => {
+    const FROM = 'asset-from', TO = 'asset-to'
+    await ensureOwner(pool, ORG, FROM, 'alice')
+    await replaceViewers(pool, ORG, FROM, [viewer('user', 'bob'), viewer('scope', 'data:query')], 'alice')
+    const out = await copyAssetAccess(
+      pool, ORG, { id: FROM, visibility: 'restricted' }, TO, 'goal-period-report',
+    )
+    expect(out).toEqual({ visibility: 'restricted', owner: 'alice', viewers: 2 })
+    expect(await loadAssetAcl(pool, ORG, TO)).toEqual([
+      { subjectType: 'user', subjectId: 'alice', relation: 'owner' },
+      { subjectType: 'user', subjectId: 'bob', relation: 'viewer' },
+      { subjectType: 'scope', subjectId: 'data:query', relation: 'viewer' },
+    ])
+    // TO 已有 owner 时不抢所有权（新实例只继承「可见面」，所有权转移是独立动作）
+    await ensureOwner(pool, ORG, 'asset-to2', 'carol')
+    await copyAssetAccess(pool, ORG, { id: FROM, visibility: 'restricted' }, 'asset-to2', 'goal-period-report')
+    expect(ownerOf(await loadAssetAcl(pool, ORG, 'asset-to2'))).toBe('carol')
+    const { rows } = await pool.query(
+      "select detail from data.asset_audit where org=$1 and asset_id=$2 and action='acl.inherit'", [ORG, TO],
+    )
+    expect(rows[0]?.detail).toMatchObject({ from: FROM })
   })
 
   it('审计落库：by_admin 标记可查', async () => {

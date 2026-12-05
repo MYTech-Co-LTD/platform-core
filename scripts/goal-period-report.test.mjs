@@ -5,6 +5,7 @@ import {
   DASHBOARD_TEMPLATE_ID,
   dashboardTitle,
   ensurePeriodReport,
+  latestPriorPeriod,
   linkPeriodReport,
   metricIdsForScheme,
   periodSpec,
@@ -125,5 +126,15 @@ describe('report_id 回写', () => {
     )
     expect(r.status).toBe('skipped-exists-published')
     expect(calls.some((c) => c.sql.includes('set report_id') && c.params[3] === 'rep-1')).toBe(true)
+  })
+})
+
+describe('新期看板继承「谁能看」（D8，2026-12-05 业务裁决：毛利面板指定成员可见）', () => {
+  it('★ 取严格早于本期的最近一期；没有更早的期 ⇒ null（首期不继承）', () => {
+    expect(latestPriorPeriod(['2026-10', '2026-11', '2026-12'], '2026-12')).toBe('2026-11')
+    expect(latestPriorPeriod(['2026-11', '2026-12'], '2026-12')).toBe('2026-11')
+    expect(latestPriorPeriod(['2026-12'], '2026-12')).toBeNull()
+    expect(latestPriorPeriod([], '2026-12')).toBeNull()
+    expect(latestPriorPeriod(['2026-11', '2026-12'], '2026-10')).toBeNull()
   })
 })
