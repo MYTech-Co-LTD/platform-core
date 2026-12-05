@@ -101,8 +101,8 @@ sale_amount__gen as (
  and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' and
   (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
    abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
- and abs(sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
-   + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) > 5.00
+ and (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+   + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end) > 5.00
 then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
   + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
 when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1 then 0 when sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' then 1 else 0 end) = 0 then 0 else (sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' and
@@ -125,8 +125,8 @@ return_amount__gen as (
  and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' and
   (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
    abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
- and abs(sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
-   + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) > 5.00
+ and (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+   + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end) > 5.00
 then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
   - max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
 else sum(case when order_transaction_type like '%RETURN%' and state = 'FINISHED' and

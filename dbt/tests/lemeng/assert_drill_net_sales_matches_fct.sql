@@ -6,7 +6,10 @@
 -- net_amount 必恒红（退货冲减缺席）。⚠️ 两个组件都必须保持**聚合形态**（sum/max 在 order 粒度
 -- 的 GROUP BY 内求值，即 YAML 组件体的原样 body）——裸列引用 = GROUP BY 编译错（42803）。
 -- 判别式逐字取自 fct_retail_sale.sql（销售正形态 l.85-86 /
--- 退货绝对值形态 l.129-130，#908），漂移 = 本测试红。⚠️ 对账用 **full join** 缺一侧按 0 计
+-- 退货绝对值形态 l.129-130，#908），漂移 = 本测试红。
+-- 【2026-12-05，#3166】两侧同步加入 NO_ORDER_RETURN 实质换货半边分支（判别 S+T > 5.00
+-- 且无赠行；换出计入 sale、退回计入 return，净贡献 = order_total_money）——声明
+-- （l1_metrics.yml measures/compose）、生成区（fct 生成块）与本文件三处同源，单侧漂移即红。⚠️ 对账用 **full join** 缺一侧按 0 计
 --（与 audit_lemeng__retail__net_sales 同型）——inner join 对「单侧局部丢分区」结构性失明。
 -- 只测**闭窗日**（bizday < 上海今天）：
 -- 当日分区被 tick 持续重写，两侧时点不同不可比。
@@ -15,7 +18,17 @@ with drill as (
     select system_book, bizday, branch_num, sum(atomic_value) as v
     from (
         select system_book, bizday, branch_num, order_no,
-               ((case when sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' then 1 else 0 end) = 0 then 0
+               ((case
+                      when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1
+                       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' and
+                        (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
+                         abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
+                       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+                         + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end) > 5.00
+                      then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+                        + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
+                      when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1 then 0
+                      when sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' then 1 else 0 end) = 0 then 0
                       else (sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' and
                            (order_detail_std_price > 0 and sale_money > 0 and quantity > 0 and
                             abs(discount_money - order_detail_std_price * quantity) <= 0.02) then 0 else sale_money end)
@@ -23,11 +36,29 @@ with drill as (
                            - sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' then order_detail_share_discount else 0 end)
                  end)
                 -
-                sum(case when order_transaction_type like '%RETURN%' and state = 'FINISHED' and
+                (case
+                      when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1
+                       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' and
+                        (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
+                         abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
+                       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+                         + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end) > 5.00
+                      then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+                        - max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
+                      else
+                      sum(case when order_transaction_type like '%RETURN%' and state = 'FINISHED' and
                       (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
                        abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 0
                       when order_transaction_type like '%RETURN%' and state = 'FINISHED' then sale_money + order_detail_share_discount
-                      else 0 end)) as atomic_value
+                      else 0 end)
+                      + (case when count(distinct order_detail_num) >= 2 then 1 else 0 end)
+                        * sum(case when order_transaction_type = 'SALE_ORDER' and state = 'FINISHED' and order_total_money = 0 and
+                            (order_detail_std_price > 0 and sale_money > 0 and quantity > 0 and
+                             abs(discount_money - order_detail_std_price * quantity) <= 0.02) then 0
+                          when order_transaction_type = 'SALE_ORDER' and state = 'FINISHED' and order_total_money = 0
+                            then sale_money + order_detail_share_discount
+                          else 0 end) / 2
+                 end)) as atomic_value
         from {{ ref('vw_lemeng_retail_order_line') }}
         where state = 'FINISHED'
         group by system_book, bizday, branch_num, order_no

@@ -7,7 +7,7 @@
 -- 判别式（**逐字镜像** `l1_metrics.yml` `sale_amount@order` / `return_amount@order` 的
 -- NO_ORDER_RETURN 分支——镜像即测试：两处不同步会在这里红，这正是目的。唯一事实源是声明）：
 --   一张 FINISHED 的 NO_ORDER_RETURN 单，S = Σ(sale_money + order_detail_share_discount)，
---   T = order_total_money；**实质换货** ⇔ |S + T| > 5.00 且 **无赠品行**
+--   T = order_total_money；**实质换货** ⇔ S + T > 5.00 且 **无赠品行**（S+T 为负 = 退款主导，维持全额冲减）
 --   （赠品判别式同 #908 的绝对值形态）。
 --
 -- 本文件钉三条（2026-12-05 全史实测：209 张实质换货单全满足）：
@@ -40,10 +40,10 @@ with line_agg as (
     group by 1, 2, 3, 4
 ),
 classified as (
-    -- 判别式镜像（见头注）：实质换货 = |S+T| > 5.00 且无赠品行
+    -- 判别式镜像（见头注）：实质换货 = S+T > 5.00 且无赠品行
     select *
     from line_agg
-    where abs(s + t_max) > 5.00
+    where s + t_max > 5.00
       and gift_lines = 0
 )
 select
