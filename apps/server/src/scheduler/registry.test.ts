@@ -286,7 +286,7 @@ describe('registry · dbt hourly/tables（Wave 8 P1 / A3 拆车道）', () => {
 
 describe('registry · dbt 对账分族（full / window / month，#2428 / #3038）', () => {
   const FULL = [
-    { scope: 'platform', key: 'data.dbt_audit_a1', cron: '30 22 * * *', n: 5 },
+    { scope: 'platform', key: 'data.dbt_audit_a1', cron: '30 22 * * *', n: 7 },
     { scope: 'platform', key: 'data.dbt_audit_a2a', cron: '30 21 * * *', n: 8 },
     { scope: 'platform', key: 'data.dbt_audit_a2b', cron: '0 22 * * *', n: 6 },
   ] as const
