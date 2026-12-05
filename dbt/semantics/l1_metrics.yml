@@ -2775,3 +2775,97 @@ metrics:
     tier: experimental
     source: lemeng
     freshness_sla_days: 2
+
+  # ── 类别出库板块（P3 S4，2026-12-05）：期 × 类别（水果/标品/耗材/合计）──
+  # 出库口径的品类分组（不是零售品类）；实际 = 配送 + 发往体系内门店的批发，按商品类别拆。
+  - name: 'lemeng:goal_target:category_outbound_amt'
+    label: 类别出库目标
+    unit: 元
+    definition: >-
+      类别出库目标（计划值，不是实际）：管理员按月在表单 goal-monthly-store（level=category）录入。
+    expression: 'sum(mart_goal_category.target_outbound_amt)'
+    grain: [period, bizday, system_book, category]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal_target:category_outbound_profit'
+    label: 类别出库毛利目标
+    unit: 元
+    definition: >-
+      类别出库毛利目标（计划值，不是实际）：管理员按月录入。
+    expression: 'sum(mart_goal_category.target_outbound_profit)'
+    grain: [period, bizday, system_book, category]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:category_outbound_amount'
+    label: 类别出库金额
+    unit: 元
+    definition: >-
+      类别出库金额 = 配送（3120 transfer 域）+ 发往体系内门店的批发，按商品类别（水果/标品/耗材）拆分；
+      行级金额与单头总额逐分相等（2026-11 实测）。
+    expression: 'sum(mart_goal_category.actual_amount)'
+    grain: [period, bizday, system_book, category]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:category_outbound_profit'
+    label: 类别出库毛利
+    unit: 元
+    definition: >-
+      类别出库毛利 = 配送毛利 + 批发毛利，按商品类别拆分；批发成本取**行级自身成本**
+      （quantity × cost，不是单头成本分摊），与单头成本合计差 0.018%（容差测试钉住）。
+    expression: 'sum(mart_goal_category.actual_profit)'
+    grain: [period, bizday, system_book, category]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:category_outbound_rate'
+    label: 类别出库完成率
+    unit: '%'
+    definition: >-
+      类别出库完成率 = Σ类别出库金额 / Σ类别出库目标；服务端按 Σ分子/Σ分母 聚合。
+    ratio:
+      numerator: 'sum(mart_goal_category.actual_amount)'
+      denominator: 'sum(mart_goal_category.target_outbound_amt)'
+    grain: [period, bizday, system_book, category]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:category_outbound_margin'
+    label: 类别出库毛利率
+    unit: '%'
+    definition: >-
+      类别出库毛利率 = Σ类别出库毛利 / Σ类别出库金额；服务端按 Σ分子/Σ分母 聚合。
+    ratio:
+      numerator: 'sum(mart_goal_category.actual_profit)'
+      denominator: 'sum(mart_goal_category.actual_amount)'
+    grain: [period, bizday, system_book, category]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:goal:category_pace'
+    label: 类别时间进度
+    unit: '%'
+    definition: >-
+      类别板块的时间进度 = Σ已过天数 / Σ总天数（与期同源，四个类别的值相同）。
+    ratio:
+      numerator: 'sum(mart_goal_category.days_elapsed::numeric)'
+      denominator: 'sum(mart_goal_category.total_days)'
+    grain: [period, bizday, system_book, category]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2

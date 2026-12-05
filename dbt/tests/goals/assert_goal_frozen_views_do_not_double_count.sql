@@ -14,3 +14,8 @@ select 'mart_wholesale_external_daily', b.period, b.n, f.n
 from (select to_char(bizday, 'YYYY-MM') as period, count(*) as n from {{ ref('mart_wholesale_external_daily') }} group by 1) b
 join (select to_char(bizday, 'YYYY-MM') as period, count(*) as n from goal_frozen_wholesale_daily group by 1) f on f.period = b.period
 where b.n <> f.n
+union all
+select 'mart_goal_category', b.period, b.n, f.n
+from (select period, count(*) as n from {{ ref('mart_goal_category') }} group by 1) b
+join (select period, count(*) as n from goal_frozen_goal_category group by 1) f on f.period = b.period
+where b.n <> f.n

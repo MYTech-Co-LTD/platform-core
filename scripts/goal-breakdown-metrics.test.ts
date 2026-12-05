@@ -143,3 +143,33 @@ describe('商品 TOP 板块指标（P3 S2）', () => {
     }
   })
 })
+
+describe('类别出库板块指标（P3 S4）', () => {
+  const GRAIN = ['period', 'bizday', 'system_book', 'category']
+  const exprs: ReadonlyArray<readonly [string, string, string]> = [
+    ['lemeng:goal_target:category_outbound_amt', 'sum(mart_goal_category.target_outbound_amt)', ''],
+    ['lemeng:goal_target:category_outbound_profit', 'sum(mart_goal_category.target_outbound_profit)', ''],
+    ['lemeng:goal:category_outbound_amount', 'sum(mart_goal_category.actual_amount)', ''],
+    ['lemeng:goal:category_outbound_profit', 'sum(mart_goal_category.actual_profit)', ''],
+  ]
+  const ratios: ReadonlyArray<readonly [string, string, string]> = [
+    ['lemeng:goal:category_outbound_rate', 'sum(mart_goal_category.actual_amount)', 'sum(mart_goal_category.target_outbound_amt)'],
+    ['lemeng:goal:category_outbound_margin', 'sum(mart_goal_category.actual_profit)', 'sum(mart_goal_category.actual_amount)'],
+    ['lemeng:goal:category_pace', 'sum(mart_goal_category.days_elapsed::numeric)', 'sum(mart_goal_category.total_days)'],
+  ]
+  it('七条指标都指向 mart_goal_category，grain = 期 × 日 × 账套 × 类别', () => {
+    for (const [id, e] of exprs) {
+      const m = byId.get(id)
+      expect(m, `缺指标 ${id}`).toBeDefined()
+      expect(m?.expression).toBe(e)
+      expect(m?.grain).toEqual(GRAIN)
+    }
+    for (const [id, n, d] of ratios) {
+      const m = byId.get(id)
+      expect(m, `缺指标 ${id}`).toBeDefined()
+      expect(m?.ratio?.numerator).toBe(n)
+      expect(m?.ratio?.denominator).toBe(d)
+      expect(m?.grain).toEqual(GRAIN)
+    }
+  })
+})
