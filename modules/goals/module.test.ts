@@ -33,7 +33,7 @@ describe('goals 模块声明（D13 / F0.0）', () => {
     const unregistered = [...declared].filter((x) => !registered.has(x))
     expect(undeclared, '注册了但未声明（装载即挂）').toEqual([])
     expect(unregistered, '声明了但未注册（永不可达）').toEqual([])
-    expect(declared.size).toBe(8)
+    expect(declared.size).toBe(9)
   })
 
   it('写侧端点一律 goals:manage（发布也是人 gate，不开新码）', () => {

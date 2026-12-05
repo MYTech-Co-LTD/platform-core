@@ -32,6 +32,6 @@ describePg('迁移（需要 DATABASE_URL）', () => {
       `select table_name from information_schema.tables
         where table_schema = 'goals' order by table_name`,
     )
-    expect(t.rows.map((r) => r.table_name)).toEqual(['goal_period', 'goal_scheme', 'v_goal_scheme'])
+    expect(t.rows.map((r) => r.table_name)).toEqual(['goal_period', 'goal_scheme', 'period_freeze_audit', 'v_goal_scheme'])
   })
 })

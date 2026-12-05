@@ -19,6 +19,7 @@ api:
     - { method: GET,  path: /periods,                              scope: goals:view }
     - { method: POST, path: /periods,                              scope: goals:manage }
     - { method: POST, path: /periods/:schemeKey/:period/close,     scope: goals:manage }
+    - { method: POST, path: /periods/:schemeKey/:period/reopen,    scope: goals:manage }
 migrations: { dir: ./migrations }
 
 frontend:
