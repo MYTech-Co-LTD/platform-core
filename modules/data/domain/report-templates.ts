@@ -201,30 +201,31 @@ function goalDashboardSlots(): TemplateSlot[] {
       ],
     },
     {
-      // 供应链出库（P3 S1）：transfer 域的金额/毛利/毛利率，三层由同一组指标按不同 dims 聚合。
+      // 供应链出库（P3 S1，口径订正 2026-12-05）：门店配送 + 发往体系内门店的批发（与主树配送同源），
+      // 三层由同一组指标按不同 dims 聚合。
       key: 'supply', label: '供应链出库', chart: 'hierarchy_table', title: '供应链出库', span: 24,
       levels: [
         {
           level: 'war_zone', dims: ['region_l1'], sortBy: 0, mobileMeasures: [0, 2],
           measures: [
-            { key: 'sc_amount', label: '配送金额', format: 'currency', required: true },
-            { key: 'sc_profit', label: '配送毛利', format: 'currency' },
+            { key: 'sc_amount', label: '出库金额', format: 'currency', required: true },
+            { key: 'sc_profit', label: '出库毛利', format: 'currency' },
             { key: 'sc_margin', label: '毛利率', format: 'percent' },
           ],
         },
         {
           level: 'region_l2', dims: ['region_l1', 'region_name'], sortBy: 0, mobileMeasures: [0, 2],
           measures: [
-            { key: 'sc_amount', label: '配送金额', format: 'currency', required: true },
-            { key: 'sc_profit', label: '配送毛利', format: 'currency' },
+            { key: 'sc_amount', label: '出库金额', format: 'currency', required: true },
+            { key: 'sc_profit', label: '出库毛利', format: 'currency' },
             { key: 'sc_margin', label: '毛利率', format: 'percent' },
           ],
         },
         {
           level: 'store', dims: ['region_l1', 'region_name', 'system_book', 'branch_num'], sortBy: 0, mobileMeasures: [0, 2],
           measures: [
-            { key: 'sc_amount', label: '配送金额', format: 'currency', required: true },
-            { key: 'sc_profit', label: '配送毛利', format: 'currency' },
+            { key: 'sc_amount', label: '出库金额', format: 'currency', required: true },
+            { key: 'sc_profit', label: '出库毛利', format: 'currency' },
             { key: 'sc_margin', label: '毛利率', format: 'percent' },
           ],
         },

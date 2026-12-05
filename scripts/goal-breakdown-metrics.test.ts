@@ -93,9 +93,9 @@ describe('目标层级树 L1 指标命名契约', () => {
 
 describe('供应链出库板块指标（P3 S1）', () => {
   const CASES: ReadonlyArray<readonly [string, 'expr' | 'ratio', string, string]> = [
-    ['lemeng:outbound:breakdown_amount', 'expr', 'sum(mart_outbound_breakdown.delivery_amount)', ''],
-    ['lemeng:outbound:breakdown_profit', 'expr', 'sum(mart_outbound_breakdown.delivery_profit)', ''],
-    ['lemeng:outbound:breakdown_margin', 'ratio', 'sum(mart_outbound_breakdown.delivery_profit)', 'sum(mart_outbound_breakdown.delivery_amount)'],
+    ['lemeng:outbound:breakdown_amount', 'expr', 'sum(mart_outbound_breakdown.delivery_amount + mart_outbound_breakdown.internal_amount)', ''],
+    ['lemeng:outbound:breakdown_profit', 'expr', 'sum(mart_outbound_breakdown.delivery_profit + mart_outbound_breakdown.internal_profit)', ''],
+    ['lemeng:outbound:breakdown_margin', 'ratio', 'sum(mart_outbound_breakdown.delivery_profit + mart_outbound_breakdown.internal_profit)', 'sum(mart_outbound_breakdown.delivery_amount + mart_outbound_breakdown.internal_amount)'],
   ]
   it('三条指标指向 mart_outbound_breakdown，grain 含三层维度', () => {
     for (const [id, kind, a, b] of CASES) {
