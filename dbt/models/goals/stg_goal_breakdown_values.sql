@@ -12,6 +12,7 @@ select distinct on (r['submission_id']::bigint)
     r['submission_id']::bigint as submission_id,
     r['submitted_at']::timestamptz as submitted_at,
     coalesce(nullif(json_extract_string(r['payload'], '$.level'), ''), 'store') as level,
+    coalesce(nullif(json_extract_string(r['payload'], '$.category'), ''), '__ALL__') as category,
     json_extract_string(r['payload'], '$.period') as period,
     case
         -- v1 目标表单没有 system_book 字段，历史提交都属于 3120（单账套期）；

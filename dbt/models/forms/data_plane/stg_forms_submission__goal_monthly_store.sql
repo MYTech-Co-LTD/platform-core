@@ -13,6 +13,7 @@ select
   r['submitted_at']::timestamptz as submitted_at,
   json_extract_string(r['payload'], '$.level') as f_level,
   json_extract_string(r['payload'], '$.period') as f_period,
+  json_extract_string(r['payload'], '$.category') as f_category,
   json_extract_string(r['payload'], '$.region_l1') as f_region_l1,
   json_extract_string(r['payload'], '$.branch_num') as f_branch_num,
   json_extract_string(r['payload'], '$.store_name') as f_store_name,
