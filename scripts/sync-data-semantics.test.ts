@@ -342,6 +342,8 @@ describe('deriveTotalable —— 可加判定（spec §8.4：表达式形状的�
       'lemeng:goal:monthly_store_breakdown_store_delivery_sale_ratio_target',
       // 供应链出库（P3 S1）：毛利率是 ratio'，跨店/跨级不可加
       'lemeng:outbound:breakdown_margin',
+      // 外部批发（P3 S3）：毛利率是 ratio
+      'lemeng:wholesale:external_daily_margin',
     ])
     for (const row of rows) {
       expect(row.totalable, `${row.id} 的 totalable 与 expression 形状不符`).toBe(!NOT_TOTALABLE.has(row.id))
@@ -881,6 +883,10 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:outbound:breakdown_amount',
       'lemeng:outbound:breakdown_profit',
       'lemeng:outbound:breakdown_margin',
+      // 外部批发（P3 S3）：读 mart_wholesale_external_daily，不是单一湖资产
+      'lemeng:wholesale:external_daily_amount',
+      'lemeng:wholesale:external_daily_profit',
+      'lemeng:wholesale:external_daily_margin',
     ])
     expect(rows.filter((r) => (r.freshnessRelations ?? []).length > 0).length)
       .toBe(rows.length - KNOWN_NO_SOURCES.size)

@@ -110,3 +110,20 @@ describe('供应链出库板块指标（P3 S1）', () => {
     }
   })
 })
+
+describe('外部批发板块指标（P3 S3）', () => {
+  it('三条按日指标指向 mart_wholesale_external_daily，grain = 账套×日', () => {
+    const cases: ReadonlyArray<readonly [string, 'expr' | 'ratio', string, string]> = [
+      ['lemeng:wholesale:external_daily_amount', 'expr', 'sum(mart_wholesale_external_daily.wholesale_amount)', ''],
+      ['lemeng:wholesale:external_daily_profit', 'expr', 'sum(mart_wholesale_external_daily.wholesale_profit)', ''],
+      ['lemeng:wholesale:external_daily_margin', 'ratio', 'sum(mart_wholesale_external_daily.wholesale_profit)', 'sum(mart_wholesale_external_daily.wholesale_amount)'],
+    ]
+    for (const [id, kind, a, b] of cases) {
+      const m = byId.get(id)
+      expect(m, `缺指标 ${id}`).toBeDefined()
+      if (kind === 'expr') expect(m?.expression).toBe(a)
+      else { expect(m?.ratio?.numerator).toBe(a); expect(m?.ratio?.denominator).toBe(b) }
+      expect(m?.grain).toEqual(['system_book', 'bizday'])
+    }
+  })
+})

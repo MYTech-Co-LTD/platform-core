@@ -191,6 +191,16 @@ function goalDashboardSlots(): TemplateSlot[] {
       levels: GOAL_TREE.map((lv) => lv.level),
     },
     {
+      // 外部批发（P3 S3）：3120 批发域、客户非体系内门店，按日；日期升序。
+      key: 'wholesale', label: '外部批发', chart: 'table', title: '外部批发', span: 24,
+      dims: ['bizday'], slice: { dimensions: ['bizday'], orderBy: [{ column: 'bizday', dir: 'asc' }] },
+      measures: [
+        { key: 'ws_amount', label: '出库金额', format: 'currency', required: true },
+        { key: 'ws_profit', label: '出库毛利', format: 'currency' },
+        { key: 'ws_margin', label: '毛利率', format: 'percent' },
+      ],
+    },
+    {
       // 供应链出库（P3 S1）：transfer 域的金额/毛利/毛利率，三层由同一组指标按不同 dims 聚合。
       key: 'supply', label: '供应链出库', chart: 'hierarchy_table', title: '供应链出库', span: 24,
       levels: [
@@ -238,6 +248,10 @@ export const GOAL_DASHBOARD_VALUES: Readonly<Record<string, string>> = {
   brand_delivery_sale_ratio: GOAL_DASH.store('delivery_sale_ratio'),
   brand_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
   brand_outbound_margin: GOAL_DASH.store('outbound_margin'),
+  // 外部批发（P3 S3）
+  ws_amount: 'lemeng:wholesale:external_daily_amount',
+  ws_profit: 'lemeng:wholesale:external_daily_profit',
+  ws_margin: 'lemeng:wholesale:external_daily_margin',
   // 供应链出库（P3 S1）：三层共用同一组指标（按 dims 聚合出三层）
   sc_amount: 'lemeng:outbound:breakdown_amount',
   sc_profit: 'lemeng:outbound:breakdown_profit',
@@ -411,6 +425,8 @@ export function compileTemplate(
       panels.push({
         chart: 'table', title: slot.title ?? slot.label, dims: slot.dims ?? [],
         measures, span: slot.span,
+        // 宽表也可以声明服务端排序（如按日升序）：切片键与单度量同形，渲染端照常下推。
+        ...(slot.slice === undefined ? {} : { slice: slot.slice }),
       })
       continue
     }
