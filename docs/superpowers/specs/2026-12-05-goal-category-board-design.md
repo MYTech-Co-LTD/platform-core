@@ -55,3 +55,25 @@ staging；回填：legacy `targets` 里 `category is not null` 的 18 行（3 �
 - 类别只做出库口径（与 legacy 一致），不做零售品类分析；
 - 合计行的「时间进度」与主树同源（期天数），不是三类相加；
 - 若某期没有类别目标 ⇒ 完成率显示 `-`（不伪造 0）。
+
+## 7. as-built 订正（2026-12-05，验收后回写）
+
+设计与实现不一致之处以本节为准；验收记录见 `../plans/2026-12-05-goal-dashboard-p3-s4-acceptance.md`。
+
+1. **`mart_outbound_category` 的腿与粒度**（§3 写的是「`fct_hq_outbound` 两腿、按 `(period, system_book, category)`」）：
+   `fct_hq_outbound` 没有商品维，按品类拆不动 ⇒ 实现改用**商品粒度**的两条源——
+   - 配送腿 = `fct_transfer_item`（与 `fct_hq_outbound` transfer 域同一基面、同一套过滤，实测逐日相等）；
+   - 批发腿 = `stg_lemeng_wholesale_out` 行级（3120 · 审核态 · 客户为体系内门店）− `stg_lemeng_wholesale_return`；
+   - 粒度 `(period, category)`，`system_book` 恒 `'__ALL__'`：类别是**全公司口径**，不按考核战区过滤
+     （供应链板块只出考核战区，所以它的行相加与类别合计差的就是非考核门店的净额）。
+2. **成本**：`stg_lemeng_wholesale_out.cost_money` 是单头金额随行冗余，行级相加会放大；实现用**行级自身成本**
+   `quantity × cost`（不分摊单头），与单头成本合计的残差 0.018%（判据 ≤ 0.1%，`audit_mart_outbound_category_profit_residual`）。
+3. **商品维关联**：按**流水账套**（3120）关联 `dim_item_latest`，不是按客户主账套。
+4. **「只保留三类」改为「三类 + 其他」**：商品不在最新商品主数据里（已退役）时落「其他」，mart 如实保留
+   （守恒测试要用），看板只出三类 + 合计；`audit_mart_outbound_category_only_three_groups` 只判**有目标行的期**
+   （全史里 2024-11..2025-03 有已退役商品落「其他」，2025-04 起恰好三类）。
+5. **L1 是 7 条**（§4 写 6 条）：目标金额 / 毛利 2 + 实际金额 / 毛利 2 + 比率 3（完成率、毛利率、时间进度）。
+6. **月键**用宏 `month_key(expr)`（PG / DuckDB 双引擎），不用 `to_char`——只引用 DuckDB 表的查询整条被
+   路由进 DuckDB，建表即红（#3169）。
+7. **面板序号**：第 13 面板（S1–S3 落地后顺延）。
+8. **legacy 回填实际 15 行**（2026-07、08、10、11、12 各 3 类），不是 18 行——9 月没有类别目标。
