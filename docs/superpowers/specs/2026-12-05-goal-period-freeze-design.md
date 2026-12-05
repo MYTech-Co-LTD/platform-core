@@ -1,7 +1,7 @@
 # 目标期封版不可变（定格）设计
 
 > 2026-12-05。业务裁决：**封版必须不可变**（已关闭的目标期，看板数字不随提交更正/事实重述而变）。
-> 状态：**提案，待人确认后实施**。前置：`goals.goal_period.state/closed_at`、
+> 状态：**已确认（方案 C），实施 PR #3152**（2026-12-05 业务裁决）。前置：`goals.goal_period.state/closed_at`、
 > `POST /periods/:schemeKey/:period/close`（goals:manage）已存在；没有重开路由。
 
 ## 1. 问题
