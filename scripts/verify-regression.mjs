@@ -100,19 +100,21 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // QueryDeps.adoptedSources 必填：不装配就会把本租户所有源都裁掉（全量假红），故先解析。
     const adoptedSources = await loadAdoptedSources(pool, args.org)
     // 基线过期探测（#2632）：只在 fail 时才被调用一次。判据 = 该问题窗口内的日子
-    // **在基线验证之后被重新封过版**（`data.lemeng_daily_sealed.sealed_at > verified_at`）
+    // **在基线最近一次确立之后被重新封过版**（`data.lemeng_daily_sealed.sealed_at > 参照点`）
     // ⇒ 数据被重写（回填/heal/双算修复）⇒ 先重验基线，再说是不是真回归。
+    // 参照点由 domain 的 `baselineEstablishedAt` 给（`verified_at` 与 `baseline_refreshed_at`
+    // 取较晚，#3143）：重绑基线已吸收的重写不算数，否则重绑过的题任何 fail 都被标 stale。
     // 读**仓库库**（封版表在 pg_duckdb 里），平台池读不到。
     const dataRewrittenSince = async (
       /** @type {{from:string,to:string}|null} */ window,
-      /** @type {string} */ verifiedAt,
+      /** @type {string} */ since,
     ) => {
       if (!window) return false // 无窗口 ⇒ 无法判定「哪段数据变了」，保守返回 false（不冒充过期）
       const { analystPool } = await import('../modules/data/domain/warehouse.ts')
       const r = await analystPool().query(
         `select count(*)::int as n from data.lemeng_daily_sealed
           where bizday between $1::date and $2::date and sealed_at > $3::timestamptz`,
-        [window.from, window.to, verifiedAt],
+        [window.from, window.to, since],
       )
       return Number(r.rows[0]?.n ?? 0) > 0
     }

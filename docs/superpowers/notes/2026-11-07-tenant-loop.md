@@ -65,6 +65,11 @@ pnpm exec tsx scripts/refresh-baseline.mjs --org <org> --id <N>
 pnpm exec tsx scripts/refresh-baseline.mjs --org <org> --id <N> --by <人> --reason <原因> --write
 ```
 
+> **受控刷新会移动「基线过期」判据的参照点**（#3143）：`verify_regression` 给 fail 打 `stale` 标记的判据是
+> 「问题窗口内是否有 `sealed_at` 晚于**基线最近一次确立**的日子」，而「最近一次确立」= `verified_at` 与
+> `baseline_refreshed_at` 取较晚。⇒ 刷新**之前**已被吸收的重写，不再让之后的 fail 被标成「建议重验基线」
+> （否则任何真回归都会被这句 WARN 盖住，照着提示去刷新恰好把错值固化）。
+
 ## 3. 7 / 30 天观察 SQL
 
 ```sql

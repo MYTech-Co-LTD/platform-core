@@ -8,7 +8,9 @@ import { describe, expect, it } from 'vitest'
 import type { Pool } from 'pg'
 import type { QueryOk, QueryOutcome } from './query-service'
 import type { Baseline, VerifiedQuestion } from './verified-questions'
-import { compare, runRegression, summarize, summarizeTotal } from './verified-regression'
+import {
+  baselineEstablishedAt, compare, runRegression, summarize, summarizeTotal,
+} from './verified-regression'
 
 const ORG = 'org-regression-t3'
 
@@ -391,6 +393,85 @@ describe('runRegression', () => {
     expect(probes[0]?.window).toEqual({ from: '2026-10-01', to: '2026-10-31' })
     expect(probes[0]?.verifiedAt).toBe('2026-11-01T00:00:00.000Z')
     expect(updates[0]?.params).toEqual([ORG, 21, 'fail']) // 台账口径不变
+  })
+
+  // ── 参照点（#3143）：重绑基线只写 baseline_refreshed_at、不动 verified_at ──────────
+  // 真机形状：#1712 等 4 题 verified_at=11-06，窗口 62 个封版行全在 11-10，基线 12-04 重绑。
+  // 判据若只认 verified_at ⇒ 今后任何 fail 都被标 stale（WARN），照提示「重验」会把真回归刷掉。
+  it('基线在验证之后被重绑过 ⇒ stale 探测的参照点是重绑时间，不是原 verified_at', async () => {
+    const { pool } = fakePool([
+      questionRow({
+        id: 31, params: { bizday: { from: '2026-10-01', to: '2026-10-31' } },
+        baseline_refreshed_at: '2026-12-04T03:16:24.000Z',
+      }),
+    ])
+    const probes: string[] = []
+    const results = await runRegression({
+      ...depsOf(pool, async () => ok(['value'], [['1002']])),
+      dataRewrittenSince: async (_window, at) => { probes.push(at); return false },
+    }, ORG)
+    expect(results[0]?.result).toBe('fail')
+    expect(probes).toEqual(['2026-12-04T03:16:24.000Z'])
+  })
+
+  it('★ 窗口在「验证之后、重绑之前」被重写 ⇒ 不标 stale（真回归不许被伪装成基线过期）', async () => {
+    const { pool } = fakePool([
+      questionRow({
+        id: 32, params: { bizday: { from: '2026-10-01', to: '2026-10-31' } },
+        baseline_refreshed_at: '2026-12-04T03:16:24.000Z',
+      }),
+    ])
+    const results = await runRegression({
+      ...depsOf(pool, async () => ok(['value'], [['1002']])),
+      // 真机形状：只有 11-10 那次重写；晚于 11-01（verified_at）、早于 12-04（重绑）
+      dataRewrittenSince: async (_window, at) => at < '2026-11-10T13:56:31.000Z',
+    }, ORG)
+    expect(results[0]?.result).toBe('fail') // 判定不变：真回归就是 fail
+    expect(results[0]?.stale).toBeUndefined()
+  })
+
+  it('重绑之后又重写 ⇒ 仍标 stale（语义不变）', async () => {
+    const { pool } = fakePool([
+      questionRow({
+        id: 33, params: { bizday: { from: '2026-10-01', to: '2026-10-31' } },
+        baseline_refreshed_at: '2026-12-04T03:16:24.000Z',
+      }),
+    ])
+    const results = await runRegression({
+      ...depsOf(pool, async () => ok(['value'], [['1002']])),
+      dataRewrittenSince: async (_window, at) => at < '2026-12-06T00:00:00.000Z',
+    }, ORG)
+    expect(results[0]?.result).toBe('fail')
+    expect(results[0]?.stale).toBe(true)
+  })
+
+  it('从未重绑 / 重绑早于验证 ⇒ 参照点仍是 verified_at', async () => {
+    for (const refreshed of [null, '2026-10-20T00:00:00.000Z']) {
+      const probes: string[] = []
+      const { pool } = fakePool([
+        questionRow({
+          id: 34, params: { bizday: { from: '2026-10-01', to: '2026-10-31' } },
+          baseline_refreshed_at: refreshed,
+        }),
+      ])
+      await runRegression({
+        ...depsOf(pool, async () => ok(['value'], [['1002']])),
+        dataRewrittenSince: async (_window, at) => { probes.push(at); return false },
+      }, ORG)
+      expect(probes).toEqual(['2026-11-01T00:00:00.000Z'])
+    }
+  })
+
+  it('baselineEstablishedAt：取较晚者；坏值不参与、也不让判据整体失效', () => {
+    const verified = '2026-11-06T08:33:15.000Z'
+    const refreshed = '2026-12-04T03:16:24.000Z'
+    expect(baselineEstablishedAt({ verifiedAt: verified, baselineRefreshedAt: refreshed })).toBe(refreshed)
+    expect(baselineEstablishedAt({ verifiedAt: verified, baselineRefreshedAt: null })).toBe(verified)
+    expect(baselineEstablishedAt({ verifiedAt: verified, baselineRefreshedAt: '2026-10-20T00:00:00.000Z' })).toBe(verified)
+    // 重绑时间坏了 ⇒ 退回 verified_at。若返回 null，这道题将**永远不**被标 stale（判据静默失效）。
+    expect(baselineEstablishedAt({ verifiedAt: verified, baselineRefreshedAt: 'garbage' })).toBe(verified)
+    expect(baselineEstablishedAt({ verifiedAt: null, baselineRefreshedAt: 'garbage' })).toBeNull()
+    expect(baselineEstablishedAt({ verifiedAt: null, baselineRefreshedAt: null })).toBeNull()
   })
 
   it('pass 不触发 stale 探测（探测只在 fail 时做，省一次仓库查询）', async () => {

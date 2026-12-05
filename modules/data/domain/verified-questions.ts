@@ -117,6 +117,10 @@ export interface VerifiedQuestion {
   /** 人工确认人，或 `auto:strong`；未确认 = null。 */
   verifiedBy: string | null
   verifiedAt: string | null
+  /** 基线最近一次被**重绑**的时间（`refreshBaseline`）；从未重绑 = null。
+   *  与 `verifiedAt` 是两件事：确认说的是「这道题的口径对」，重绑说的是「基线数值换成当前数据」。
+   *  回归判「基线是否过期」时参照点是两者中**较晚**的那个（#3143）——重绑不改 `verifiedAt`。 */
+  baselineRefreshedAt: string | null
   /** 最近一次人工决策（确认**或**拒绝）的操作人；自动信号 = null。
    *  与 `verifiedBy` 分开：`verifiedBy` 只记「谁确认过」（拒绝不会清掉它）；本列只保留
    *  **最近一次**决策——同一行被拒绝后又确认时，之前的拒绝人不再保留（审计要全历史请查
@@ -194,6 +198,7 @@ function toVerifiedQuestion(row: Row): VerifiedQuestion {
     status: row.status as VerifiedQuestionStatus,
     verifiedBy: row.verified_by === null || row.verified_by === undefined ? null : String(row.verified_by),
     verifiedAt: iso(row.verified_at),
+    baselineRefreshedAt: iso(row.baseline_refreshed_at),
     decidedBy: row.decided_by === null || row.decided_by === undefined ? null : String(row.decided_by),
     decidedAt: iso(row.decided_at),
     lastCheckedAt: iso(row.last_checked_at),
