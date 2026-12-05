@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.437.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.437.0...v0.437.1) - 2026-12-05
+- 【修复】goals: 跨板块不变量分两层判据（期合计 0.1% / 战区 1%）(#3145) ([#3149](https://github.com/MYTech-Co-LTD/platform-core/pull/3149), [2bfa4ef](https://github.com/MYTech-Co-LTD/platform-core/commit/2bfa4ef186472f10e4f82bfe5b4296d09358f3b5))
+
+
 ## [0.437.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.436.1...v0.437.0) - 2026-12-05
 - 【新增】goals: 新期看板实例继承「谁能看」 ([#3148](https://github.com/MYTech-Co-LTD/platform-core/pull/3148), [cf55f56](https://github.com/MYTech-Co-LTD/platform-core/commit/cf55f5632dd3677aad2cc9782fd5ae454e1f62d8))
 - 【修复】goals: 供应链出口径订正为两腿合计 + 跨板块不变量 (#3145) ([#3146](https://github.com/MYTech-Co-LTD/platform-core/pull/3146), [f51b700](https://github.com/MYTech-Co-LTD/platform-core/commit/f51b7007aa0aec6ad0e9fb032b61e21c390ad99e))
