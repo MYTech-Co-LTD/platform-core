@@ -363,6 +363,35 @@ export async function replaceViewers(
 }
 
 /**
+ * 新实例**继承**另一条资产的「谁能看」（目标看板按期出实例，2026-12-05）：
+ * 可见性 + owner + viewer 全量复制；TO 已有 owner 时**不抢**所有权（所有权转移是独立动作）。
+ * 为什么需要：期实例由调度器生成（没有「创建人」），若每期都落默认可见面，业务裁决的
+ * 「指定成员可见」在下个月就会静默失效。审计记 `acl.inherit`（带来源资产）。
+ * @param source 来源资产：id 只进审计，可见性由调用方读好传入（避免本函数反向依赖 reports 表）
+ */
+export async function copyAssetAccess(
+  pool: Pool,
+  org: string,
+  source: { id: string; visibility: 'tenant' | 'restricted' },
+  toId: string,
+  actor: string,
+): Promise<{ visibility: 'tenant' | 'restricted'; owner: string | null; viewers: number }> {
+  const acl = await loadAssetAcl(pool, org, source.id)
+  const owner = ownerOf(acl)
+  const viewers = acl.filter((a) => a.relation === 'viewer')
+  await pool.query('update data.reports set visibility = $3, updated_at = now() where org = $1 and id = $2', [
+    org, toId, source.visibility,
+  ])
+  if (owner !== null) await ensureOwner(pool, org, toId, owner)
+  await replaceViewers(pool, org, toId, viewers, actor)
+  await writeAssetAudit(pool, {
+    org, assetId: toId, actor, action: 'acl.inherit',
+    detail: { from: source.id, visibility: source.visibility, owner, viewers: viewers.length },
+  })
+  return { visibility: source.visibility, owner, viewers: viewers.length }
+}
+
+/**
  * 转移所有权（spec §4.4）：`owner` 行整体换人（旧 owner 不再保留任何特权）。
  *
  * 为什么单独一个动作而不是"再加一个 owner 行"：多个 owner 会让「谁负责」失去单一答案；

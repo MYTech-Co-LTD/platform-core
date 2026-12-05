@@ -24,6 +24,7 @@ import { GOAL_DASHBOARD_VALUES, compileTemplate, templateById } from '../modules
 import { getReport, upsertReport } from '../modules/data/domain/report-store.ts'
 import { publishVersion } from '../modules/data/domain/report-version.ts'
 import { loadAdoptedSources } from './tenant-sources.ts'
+import { copyAssetAccess } from '../modules/data/domain/asset-auth.ts'
 
 export const TEMPLATE_ID = 'goal_achievement'
 export const ALL_TEMPLATE_ID = 'goal_achievement_all'
@@ -84,6 +85,18 @@ export function templateValuesForScheme(scheme) {
 /** @param {{ label: string }} scheme @param {string} period */
 export function reportTitle(scheme, period) {
   return `目标达成 · ${scheme.label} · ${period}`
+}
+
+/**
+ * 严格早于 `period` 的最近一期（新期看板继承「谁能看」的来源）；没有更早的期 ⇒ null。
+ * @param {readonly string[]} periods
+ * @param {string} period
+ * @returns {string | null}
+ */
+export function latestPriorPeriod(periods, period) {
+  let best = null
+  for (const p of periods) if (p < period && (best === null || p > best)) best = p
+  return best
 }
 
 /** 目标看板实例标题（方案无关，按期一张）。 @param {string} period */
@@ -193,6 +206,8 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources,
     spec,
   }
   let id = existing?.id ?? null
+  /** 本轮是否**新建**了登记行——只有新建的实例才继承「谁能看」（既有实例的授权是人管过的，不覆盖）。 */
+  const createdNew = id === null
   if (id === null) {
     id = await upsertReport(pool, scheme.org, input, 'create-only')
     if (id === null) return { title, status: 'skipped-exists-published' }
@@ -207,8 +222,35 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources,
     pool, scheme.org, id, row.version, PUBLISHER,
     `目标期报表自动生成（${period}）`, sources ?? new Set(),
   )
-  if (out.ok) await linkPeriodReport(pool, scheme.org, scheme.key, period, id)
-  return { title, status: out.ok ? 'published' : `publish-failed:${out.reason}`, id, ...(out.ok ? {} : { detail: 'detail' in out ? out.detail : undefined }) }
+  if (!out.ok) {
+    return { title, status: `publish-failed:${out.reason}`, id, ...('detail' in out ? { detail: out.detail } : {}) }
+  }
+  await linkPeriodReport(pool, scheme.org, scheme.key, period, id)
+  // 新建的看板实例继承「谁能看」（2026-12-05 业务裁决：毛利面板指定成员可见）：
+  // 来源 = 本租户里**最近一期**已挂看板的期；没有任何更早的期（首个实例）⇒ 保持创建时的可见面，
+  // 并在结果里显式标出 `access:first-instance`（由管理员收口一次，之后各期自动继承）。
+  let access = 'kept'
+  if (createdNew && instance.templateId === DASHBOARD_TEMPLATE_ID) {
+    const prior = await pool.query(
+      `select p.report_id, p.period from goals.goal_period p
+        where p.org = $1 and p.report_id is not null and p.period < $2
+        order by p.period desc limit 1`,
+      [scheme.org, period],
+    )
+    const source = prior.rows[0]
+    if (source === undefined) {
+      access = 'first-instance'
+    } else {
+      const src = await getReport(pool, scheme.org, String(source.report_id))
+      if (src !== null) {
+        const copied = await copyAssetAccess(
+          pool, scheme.org, { id: src.id, visibility: src.visibility }, id, PUBLISHER,
+        )
+        access = `inherited:${copied.visibility}:${String(source.period)}`
+      }
+    }
+  }
+  return { title, status: 'published', id, ...(access === 'kept' ? {} : { access }) }
 }
 
 /**
