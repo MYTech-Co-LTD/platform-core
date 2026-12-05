@@ -249,6 +249,21 @@ export function createGoalsRouter({ pool, goalRefs }: GoalsRouterDeps) {
     }
   })
 
+  // 重开（2026-12-05，D9）：解冻由数据面收敛器按 state 执行（下个周期清掉冻结行）；
+  // 本接口只把状态打回 open 并清 closed_at，台账保留。
+  r.post('/periods/:schemeKey/:period/reopen', async (c) => {
+    const org = c.get('identity').orgId
+    const { rows } = await pool.query<PeriodDbRow>(
+      `update goals.goal_period
+          set state = 'open', closed_at = null
+        where org = $1 and scheme_key = $2 and period = $3
+        returning org, scheme_key, period, round_id, report_id, state, closed_at, created_at`,
+      [org, c.req.param('schemeKey'), c.req.param('period')],
+    )
+    if (rows[0] === undefined) return fail(c, 404, 'PERIOD_NOT_FOUND')
+    return c.json({ period: periodJson(rows[0]) })
+  })
+
   r.post('/periods/:schemeKey/:period/close', async (c) => {
     const org = c.get('identity').orgId
     const { rows } = await pool.query<PeriodDbRow>(

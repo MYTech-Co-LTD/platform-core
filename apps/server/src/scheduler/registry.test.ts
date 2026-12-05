@@ -703,6 +703,8 @@ describe('registry · 子进程参数（W6-P4b）', () => {
       ['aftersales.attachment_gc', '脚本默认 dry-run，排班必须 --apply'],
       // F1.2：期报表生成默认 dry-run（安全缺省），排班必须 --apply 才真写 data.reports。
       ['goal.period_report', '脚本默认 dry-run，排班必须 --apply'],
+      // D9：封版收敛器默认 dry-run（安全缺省），排班必须 --apply 才真写冻结表/台账。
+      ['data.goal_period_freeze', '脚本默认 dry-run，排班必须 --apply'],
     ])
     for (const d of JOB_REGISTRY) {
       if (allow.has(d.key)) continue
