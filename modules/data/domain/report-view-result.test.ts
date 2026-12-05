@@ -1,6 +1,6 @@
 // report-view-result.test.ts — 渲染结局的纯函数（从 ReportView 抽出后首次有直接单测，P2）。
 import { describe, expect, it } from 'vitest'
-import { batchResultOf, mergeMeasureResults } from './report-view-result'
+import { applyTopN, batchResultOf, mergeMeasureResults, topRowsOf } from './report-view-result'
 
 const ok = (columns: string[], rows: unknown[][], extra: Record<string, unknown> = {}) =>
   ({ kind: 'ok' as const, columns, rows, truncated: false, ...extra })
@@ -37,5 +37,22 @@ describe('batchResultOf', () => {
     expect(batchResultOf({ status: 'denied', reason: 'metric_not_declared' })).toEqual({ kind: 'denied' })
     expect(batchResultOf({ status: 'error', reason: 'warehouse_error' })).toEqual({ kind: 'error', text: '查询失败（warehouse_error）' })
     expect(batchResultOf(undefined)).toEqual({ kind: 'error', text: '查询缺失' })
+  })
+})
+
+describe('排行榜（P3 S2）：topRowsOf / applyTopN', () => {
+  it('★ 按首度量列降序取前 N；缺值排末；不改原数组', () => {
+    const rows = [['a', 10], ['b', null], ['c', 30], ['d', 20]]
+    expect(topRowsOf(rows, 1, 2)).toEqual([['c', 30], ['d', 20]])
+    expect(rows[0]).toEqual(['a', 10])
+  })
+
+  it('★ applyTopN 用首度量的 label 定位列；非多度量/未声明 ⇒ 原样', () => {
+    const panel = { topN: 1, measures: [{ metricId: 'm1', label: '销售额' }, { metricId: 'm2', label: '毛利' }] }
+    const result = { kind: 'ok' as const, columns: ['item_num', 'item_name', '销售额', '毛利'], rows: [['1', 'A', 5, 1], ['2', 'B', 9, 2]], truncated: false }
+    const out = applyTopN(panel, result)
+    expect(out.kind === 'ok' && out.rows).toEqual([['2', 'B', 9, 2]])
+    expect(applyTopN({ ...panel, topN: undefined }, result)).toBe(result)
+    expect(applyTopN({ topN: 1 }, result)).toBe(result)
   })
 })

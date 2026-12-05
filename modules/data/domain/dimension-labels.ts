@@ -35,6 +35,10 @@ export interface DimensionLookup {
    * 同客户名：**跨账套同名才收**（`count(distinct supplier_name) = 1`），有歧义就不给名。
    */
   supplierNameByNum: Map<string, string>
+  /**
+   * `item_num` → 商品名（`dim_item_latest`，P3 S2）。**跨账套同名才收**，有歧义不给名（不猜）。
+   */
+  itemNameByNum: Map<string, string>
 }
 
 /** 键列 → 紧跟其后插入的标签列。顺序即插入顺序。 */
@@ -44,6 +48,7 @@ const LABELS_OF_KEY: Readonly<Record<string, readonly string[]>> = {
   region_id: ['region_name', 'region_l1'],
   client_fid: ['client_name'],
   supplier_num: ['supplier_name'],
+  item_num: ['item_name'],
 }
 
 /** 维度侧用于查门店名的 SQL：**按门店取最新快照**（今天改名/新开店都跟着走），只取需要的三列。 */
@@ -57,6 +62,15 @@ const BRANCH_NAME_SQL = `
   where rn = 1`
 
 const BRAND_NAME_SQL = 'select system_book::varchar as b, brand_name from dim_brand'
+
+/**
+ * 商品名（`dim_item_latest`，P3 S2）。**跨账套同名才收**：同 item_num 在两个账套名字不同 ⇒ 不给名。
+ * 分组仍按 item_num（同名不同商品不合并），名称只是展示属性。
+ */
+const ITEM_NAME_SQL = `
+  select item_num::varchar as n, min(item_name) as name, count(distinct item_name) as c
+  from dim_item_latest
+  group by 1`
 
 /**
  * 战区名称（`dim_region` seed，git 受控；2026-10-18 由 `x01_region_names` 升格为维，#883）。
@@ -138,6 +152,18 @@ export async function loadDimensionLookup(exec: Exec): Promise<DimensionLookup |
         })
       }
     }
+    // 商品名（P3 S2）：后加源，拿不到只少这一列（fail-soft 同客户名）。
+    const itemNameByNum = new Map<string, string>()
+    try {
+      const item = await exec(ITEM_NAME_SQL)
+      for (const row of item.rows) {
+        const num = row[0]
+        const name = row[1]
+        if (num != null && typeof name === 'string' && Number(row[2]) === 1) itemNameByNum.set(String(num), name)
+      }
+    } catch {
+      // 维表缺席 / 查询失败 ⇒ 商品名缺席（其余标签照常）
+    }
     // 客户名是**后加的第四个源**：#1760 之前部署的仓库可能还没有 `dim_lemeng_client`，
     // 拿不到就只少这一列，**不能**因为它把品牌/门店/战区的名称一起弄丢（既有语义不变）。
     const clientNameByFid = new Map<string, string>()
@@ -169,7 +195,7 @@ export async function loadDimensionLookup(exec: Exec): Promise<DimensionLookup |
     } catch {
       // 采购表缺席 / 查询失败 ⇒ 供应商名缺席（其余标签照常）
     }
-    return { brandByBook, branchNameByKey, regionByKey, clientNameByFid, supplierNameByNum }
+    return { brandByBook, branchNameByKey, regionByKey, clientNameByFid, supplierNameByNum, itemNameByNum }
   } catch {
     return null
   }
@@ -207,6 +233,7 @@ export function decorateWithLabels(
   const regionIdx = result.columns.indexOf('region_id')
   const clientIdx = result.columns.indexOf('client_fid')
   const supplierIdx = result.columns.indexOf('supplier_num')
+  const itemIdx = result.columns.indexOf('item_num')
 
   const rows = result.rows.map((row) => {
     const book = bookIdx >= 0 && row[bookIdx] != null ? String(row[bookIdx]) : ''
@@ -220,12 +247,16 @@ export function decorateWithLabels(
     const supplierName = supplierIdx >= 0 && row[supplierIdx] != null
       ? (lookup.supplierNameByNum.get(String(row[supplierIdx])) ?? null)
       : null
-    /** 标签列 → 该行该格的值。键列只有五类，按 (键列, 标签列) 取值即可。 */
+    const itemName = itemIdx >= 0 && row[itemIdx] != null
+      ? (lookup.itemNameByNum.get(String(row[itemIdx])) ?? null)
+      : null
+    /** 标签列 → 该行该格的值。键列六类，按 (键列, 标签列) 取值即可。 */
     const valueOf = (col: string, label: string): unknown => {
       if (col === 'system_book') return lookup.brandByBook.get(book) ?? null
       if (col === 'branch_num') return branchKey === null ? null : (lookup.branchNameByKey.get(branchKey) ?? null)
       if (col === 'client_fid') return clientName
       if (col === 'supplier_num') return supplierName
+      if (col === 'item_num') return itemName
       return label === 'region_name' ? (region?.name ?? null) : (region?.l1 ?? null)
     }
     const out: unknown[] = []

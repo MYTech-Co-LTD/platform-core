@@ -56,6 +56,8 @@ export interface TemplateSlot {
    * 槽自身的 key 不取值（列的必填性由每个 measure 声明）。
    */
   levels?: TemplateLevel[]
+  /** 多度量表的排行榜（P3 S2）：按首列降序取前 N 行。 */
+  topN?: number
 }
 
 /** 层级槽的一层（P2）：与 spec 的 `HierarchyLevel` 同字段，度量列用槽位键引用指标。 */
@@ -191,6 +193,24 @@ function goalDashboardSlots(): TemplateSlot[] {
       levels: GOAL_TREE.map((lv) => lv.level),
     },
     {
+      // 商品销售 TOP（P3 S2）：商品粒度、按金额降序取前 20；名称由展示层贴（item_num → item_name）。
+      key: 'item_sale_top', label: '商品销售 TOP', chart: 'table', title: '商品销售 TOP', span: 24,
+      dims: ['item_num'], topN: 20,
+      measures: [
+        { key: 'it_sale_amount', label: '销售额', format: 'currency', required: true },
+        { key: 'it_sale_profit', label: '毛利', format: 'currency' },
+      ],
+    },
+    {
+      // 商品出库 TOP（P3 S2）：总仓配送出库的商品粒度（无门店维），按金额降序取前 20。
+      key: 'item_out_top', label: '商品出库 TOP', chart: 'table', title: '商品出库 TOP', span: 24,
+      dims: ['item_num'], topN: 20,
+      measures: [
+        { key: 'it_out_amount', label: '出库金额', format: 'currency', required: true },
+        { key: 'it_out_profit', label: '出库毛利', format: 'currency' },
+      ],
+    },
+    {
       // 外部批发（P3 S3）：3120 批发域、客户非体系内门店，按日；日期升序。
       key: 'wholesale', label: '外部批发', chart: 'table', title: '外部批发', span: 24,
       dims: ['bizday'], slice: { dimensions: ['bizday'], orderBy: [{ column: 'bizday', dir: 'asc' }] },
@@ -249,6 +269,11 @@ export const GOAL_DASHBOARD_VALUES: Readonly<Record<string, string>> = {
   brand_delivery_sale_ratio: GOAL_DASH.store('delivery_sale_ratio'),
   brand_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
   brand_outbound_margin: GOAL_DASH.store('outbound_margin'),
+  // 商品 TOP（P3 S2）
+  it_sale_amount: 'lemeng:retail:item_net_amount',
+  it_sale_profit: 'lemeng:retail:item_profit',
+  it_out_amount: 'lemeng:outbound:item_amount',
+  it_out_profit: 'lemeng:outbound:item_profit',
   // 外部批发（P3 S3）
   ws_amount: 'lemeng:wholesale:external_daily_amount',
   ws_profit: 'lemeng:wholesale:external_daily_profit',
@@ -428,6 +453,7 @@ export function compileTemplate(
         measures, span: slot.span,
         // 宽表也可以声明服务端排序（如按日升序）：切片键与单度量同形，渲染端照常下推。
         ...(slot.slice === undefined ? {} : { slice: slot.slice }),
+        ...(slot.topN === undefined ? {} : { topN: slot.topN }),
       })
       continue
     }

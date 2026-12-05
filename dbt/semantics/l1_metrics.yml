@@ -2738,3 +2738,40 @@ metrics:
     tier: experimental
     source: lemeng
     freshness_sla_days: 2
+
+  # ── 商品 TOP 板块（P3 S2，2026-12-05）：商品粒度销售/出库金额与毛利 ──
+  - name: 'lemeng:retail:item_net_amount'
+    label: 商品净销售额
+    unit: 元
+    definition: >-
+      商品净销售额 = Σ(fct_retail_item_sale.net_amount)；门店×日×商品粒度，按 item_num 聚合即商品榜。
+    expression: 'sum(fct_retail_item_sale.net_amount)'
+    grain: [system_book, bizday, branch_num, item_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:outbound:item_amount'
+    label: 商品出库金额
+    unit: 元
+    definition: >-
+      商品出库金额 = Σ(fct_transfer_item.r_net)；总仓配送出库的商品粒度（无门店维）。
+    expression: 'sum(fct_transfer_item.r_net)'
+    grain: [system_book, bizday, item_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:outbound:item_profit'
+    label: 商品出库毛利
+    unit: 元
+    definition: >-
+      商品出库毛利 = Σ(fct_transfer_item.g_gross)；成本按行级 subtotal（不解整单头成本）。
+    expression: 'sum(fct_transfer_item.g_gross)'
+    grain: [system_book, bizday, item_num]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2

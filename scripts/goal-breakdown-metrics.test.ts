@@ -127,3 +127,19 @@ describe('外部批发板块指标（P3 S3）', () => {
     }
   })
 })
+
+describe('商品 TOP 板块指标（P3 S2）', () => {
+  it('商品销售/出库三条指标存在，grain 含 item_num', () => {
+    const cases: ReadonlyArray<readonly [string, string, string[]]> = [
+      ['lemeng:retail:item_net_amount', 'sum(fct_retail_item_sale.net_amount)', ['system_book', 'bizday', 'branch_num', 'item_num']],
+      ['lemeng:outbound:item_amount', 'sum(fct_transfer_item.r_net)', ['system_book', 'bizday', 'item_num']],
+      ['lemeng:outbound:item_profit', 'sum(fct_transfer_item.g_gross)', ['system_book', 'bizday', 'item_num']],
+    ]
+    for (const [id, expr, grain] of cases) {
+      const m = byId.get(id)
+      expect(m, `缺指标 ${id}`).toBeDefined()
+      expect(m?.expression).toBe(expr)
+      expect(m?.grain).toEqual(grain)
+    }
+  })
+})
