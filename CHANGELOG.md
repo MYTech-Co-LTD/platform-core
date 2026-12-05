@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.441.6](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.5...v0.441.6) - 2026-12-05
+- 【修复】goals: 封版收敛器逐表规划——后登记的冻结表补冻已关闭的期 ([#3178](https://github.com/MYTech-Co-LTD/platform-core/pull/3178), [528a906](https://github.com/MYTech-Co-LTD/platform-core/commit/528a9066b24a2dd8a07b8bb6da8a31968348e99e))
+
+
 ## [0.441.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.4...v0.441.5) - 2026-12-05
 - 【修复】data: 修 #3172 字符串手术删多的一个括号——NO_ORDER_RETURN 判别式编译错 ([#3176](https://github.com/MYTech-Co-LTD/platform-core/pull/3176), [c1901e3](https://github.com/MYTech-Co-LTD/platform-core/commit/c1901e382298c61048d8c0b2135783a853d89cd5))
 
