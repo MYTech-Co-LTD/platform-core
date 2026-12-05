@@ -25,6 +25,9 @@ with drill as (
                          abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
                        and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
                          + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end) > 5.00
+                       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end) > 0
+                       and abs(max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end))
+                           <= 0.1 * sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
                       then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
                         + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
                       when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1 then 0
@@ -43,6 +46,9 @@ with drill as (
                          abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
                        and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
                          + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end) > 5.00
+                       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end) > 0
+                       and abs(max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end))
+                           <= 0.1 * sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
                       then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
                         - max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
                       else
