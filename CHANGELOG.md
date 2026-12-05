@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.441.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.440.0...v0.441.0) - 2026-12-05
+- 【新增】goals: 类别出库板块（两个 mart + 7 指标 + 看板面板）(#3164) ([#3165](https://github.com/MYTech-Co-LTD/platform-core/pull/3165), [32abf41](https://github.com/MYTech-Co-LTD/platform-core/commit/32abf41ef6ea328e6e27fe21632d497d4793a1e9))
+
+
 ## [0.440.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.439.2...v0.440.0) - 2026-12-05
 - 【新增】goals: 类别目标表单 v4 + 契约/摊平 + legacy 回填 (#3162) ([#3163](https://github.com/MYTech-Co-LTD/platform-core/pull/3163), [8c56c10](https://github.com/MYTech-Co-LTD/platform-core/commit/8c56c10a77ddbbcd2cd134da34456942322fdc8b))
 
