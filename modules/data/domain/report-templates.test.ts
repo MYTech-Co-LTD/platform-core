@@ -147,9 +147,9 @@ describe('目标看板 P1 模板', () => {
     const supply = trees[1]!
     expect(supply.title).toBe('供应链出库')
     expect(supply.levels.map((lv) => [lv.level, lv.dims, lv.measures.map((m) => m.label)])).toEqual([
-      ['war_zone', ['region_l1'], ['配送金额', '配送毛利', '毛利率']],
-      ['region_l2', ['region_l1', 'region_name'], ['配送金额', '配送毛利', '毛利率']],
-      ['store', ['region_l1', 'region_name', 'system_book', 'branch_num'], ['配送金额', '配送毛利', '毛利率']],
+      ['war_zone', ['region_l1'], ['出库金额', '出库毛利', '毛利率']],
+      ['region_l2', ['region_l1', 'region_name'], ['出库金额', '出库毛利', '毛利率']],
+      ['store', ['region_l1', 'region_name', 'system_book', 'branch_num'], ['出库金额', '出库毛利', '毛利率']],
     ])
     expect(hierarchyLevelBodiesOf(supply, 0, {}).map(({ body }) => body.metricId)).toEqual([
       'lemeng:outbound:breakdown_amount', 'lemeng:outbound:breakdown_profit', 'lemeng:outbound:breakdown_margin',
