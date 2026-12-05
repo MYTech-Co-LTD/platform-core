@@ -13,6 +13,8 @@
 --   ② 只覆盖**近 180 天**：更早的历史不设门槛（已知 2 个异常日 2025-08-12/08-29 见 issue
 --      #3166 —— 均为 3120/173 同店的「大折扣换货」，报表按「实付−净额」计、半边式不吻合，
 --      未经业务口径裁决前不扩规则；近 180 天内再出现同类即会被本审计抓到）。
+--   ⚠️ ② 的 item_sales 真值**只判销售侧**：其净额侧被已知的退货覆盖缺口（#814）污染
+--      （预演 14/26 天不符、最大 1747），与换货无关。净额侧仍只用 ① 的 recon 快照判。
 --
 -- ★ 净额侧豁免：|platform_net − truth_net| ≤ 容差，**或**该店日存在已具名的 `caliber_net`
 --   台账行且 |diff| ≥ 残差（残差被具名缺口覆盖 = 另一件事，如 64188/2026-09-24/87 的
@@ -108,8 +110,13 @@ select
     round(tol, 2)           as tolerance,
     round(named_net_break, 2) as named_net_break,
     case when sale_resid > tol then 'sale_resid'
-         when net_resid > tol and (named_net_break is null or named_net_break < net_resid) then 'net_resid_uncovered'
+         when src = 'recon' and net_resid > tol
+              and (named_net_break is null or named_net_break < net_resid) then 'net_resid_uncovered'
     end as violation
 from checked
+-- ⚠️ **净额侧只用 recon 快照判**（2026-12-05 预演实测）：item_sales 真值的净额会被**已知的
+--    退货覆盖缺口**（#814，报表有退货、湖里没有）污染——近 180 天预演 14 天净额不符、最大
+--    1747.44，与换货无关。销售侧不受影响（预演 0 失败、最大 1.10）。故历史日的真值锚
+--    只钉**销售侧**；净额侧仍由 recon 快照 + 具名缺口豁免判。
 where sale_resid > tol
-   or (net_resid > tol and (named_net_break is null or named_net_break < net_resid))
+   or (src = 'recon' and net_resid > tol and (named_net_break is null or named_net_break < net_resid))
