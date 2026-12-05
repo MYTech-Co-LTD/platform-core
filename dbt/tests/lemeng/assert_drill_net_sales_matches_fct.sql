@@ -78,7 +78,10 @@ select coalesce(drill.system_book, fct.system_book) as system_book,
 from drill
 full join fct using (system_book, bizday, branch_num)
 where coalesce(drill.bizday, fct.bizday) < CAST(now() AT TIME ZONE 'Asia/Shanghai' AS DATE)
-  and abs(coalesce(drill.v, 0) - coalesce(fct.v, 0)) > 0.01
+  and abs(coalesce(drill.v, 0) - coalesce(fct.v, 0)) > 0.02
+-- ⚠️ 容差 2026-12-05（#3166）0.01 → 0.02：半边公式（逐单除 2）在「构件先分列 cast 再相减」
+--    vs「下钻全程不取整」两条聚合路径间产生 1 分级伪影（实测 64188/2026-02-28/21
+--    11403.11 vs 11403.10）。与 #908/#212 的分位容差同族。
 union all
 select null, null, null, null, null, '空转绿：闭窗日两侧有一侧为空，对账在空集上「通过」是空转绿'
 where (select count(*) from drill where bizday < CAST(now() AT TIME ZONE 'Asia/Shanghai' AS DATE)) = 0
