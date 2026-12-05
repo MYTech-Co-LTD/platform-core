@@ -30,6 +30,7 @@ import {
   type Baseline,
   type CheckResult,
   type ColumnSummary,
+  type VerifiedQuestion,
 } from './verified-questions'
 
 // ── 1. 结果 → 基线 ─────────────────────────────────────────────────────────────
@@ -303,7 +304,7 @@ export interface RegressionDeps {
    */
   replay?: typeof runQuery
   /**
-   * 「基线验证后，该问题的窗口内数据是否被**重写**过」——用来区分
+   * 「基线最近一次确立之后，该问题的窗口内数据是否被**重写**过」——用来区分
    *   **真回归**（口径/代码变了）与 **基线过期**（数据被修正过，基线该重验）。
    *
    * 为什么不塞进本层直接查：判据要读**仓库库**（`data.lemeng_daily_sealed.sealed_at`），
@@ -311,12 +312,35 @@ export interface RegressionDeps {
    * 缺省不注入 ⇒ 行为与今天完全一致（fail 就是 fail），不会静默改变既有语义。
    *
    * @param window 该问题的 bizday 窗口（`params.bizday` 的 `{from,to}`；无窗口时为空）
-   * @param verifiedAt 该行 `verified_at`（RFC3339）
+   * @param since 基线**最近一次确立**的时间（RFC3339；见 `baselineEstablishedAt`）
    */
   dataRewrittenSince?: (
     window: { from: string; to: string } | null,
-    verifiedAt: string,
+    since: string,
   ) => Promise<boolean>
+}
+
+/**
+ * 「基线最近一次确立」的时间 = `verified_at` 与 `baseline_refreshed_at` 中**较晚**者；两者都缺 = null。
+ *
+ * 为什么不能只看 `verified_at`（#3143）：重绑基线（`refreshBaseline`）只换数值、写
+ * `baseline_refreshed_at`，**不动** `verified_at`。若仍拿 `verified_at` 当参照点，重绑之前
+ * 早已被吸收的那次重写会永远「晚于参照」⇒ 今后任何 fail 都被标 stale（WARN 而不是红），
+ * 而照提示去重验，会把真回归的错值固化成新基线——方向恰好相反。
+ *
+ * 真机形状（2026-12-05，#1712/#1713/#1716/#1717，窗口 2026-10）：`verified_at` 11-06，窗口内
+ * 62 个封版行全在 11-10，基线 12-04 重绑，重绑后零次重封 ⇒ 参照点应是 12-04，而不是 11-06。
+ */
+export function baselineEstablishedAt(
+  q: Pick<VerifiedQuestion, 'verifiedAt' | 'baselineRefreshedAt'>,
+): string | null {
+  const candidates = [q.verifiedAt, q.baselineRefreshedAt]
+    .filter((v): v is string => typeof v === 'string' && v !== '')
+    .map((v) => ({ v, ms: Date.parse(v) }))
+    .filter((c) => Number.isFinite(c.ms))
+  if (candidates.length === 0) return null
+  // 同为 iso() 产出的 UTC RFC3339，字符串序本就可用；仍按数值比，不依赖格式。
+  return candidates.reduce((latest, c) => (c.ms > latest.ms ? c : latest)).v
 }
 
 export interface RunRegressionOptions {
@@ -415,17 +439,21 @@ export async function runRegression(
       diffs = [`重放异常: ${err instanceof Error ? err.message : String(err)}`]
     }
     // 基线过期 vs 真回归（2026-11-21 定案，#2632）：只在**已经 fail** 时才多做一步判断——
-    // 「基线验证后，这个问题的窗口内数据被重写过吗？」（`sealed_at > verified_at`）
+    // 「基线**最近一次确立**之后，这个问题的窗口内数据被重写过吗？」（`sealed_at > 参照点`）
     // ⇒ 是的话，fail 更可能是**基线该重验**（例如 #1872 双算修复改写了历史），不是口径回归。
+    // 参照点 = verified_at 与 baseline_refreshed_at 取较晚（#3143）：重绑已吸收的重写不算数，
+    // 否则重绑过的题今后任何 fail 都被标 stale，真回归被 WARN 掩盖。
     // ⚠️ **不改变 result**（仍如实落 `fail`，台账口径不变），只加标记；告警面据此投 WARN。
     // ⚠️ **且不改变判定阈值**：pass 不受影响，绝不因为「可能过期」就把 fail 说成 pass。
     let stale = false
-    if (result === 'fail' && q.verifiedAt && deps.dataRewrittenSince) {
+    const probe = deps.dataRewrittenSince
+    const since = result === 'fail' && probe ? baselineEstablishedAt(q) : null
+    if (since !== null && probe) {
       const from = (q.params as { bizday?: { from?: unknown } } | null)?.bizday?.from
       const to = (q.params as { bizday?: { to?: unknown } } | null)?.bizday?.to
       const window = typeof from === 'string' && typeof to === 'string' ? { from, to } : null
       try {
-        stale = await deps.dataRewrittenSince(window, q.verifiedAt)
+        stale = await probe(window, since)
       } catch (e) {
         // 探测失败不改判定（fail 仍是 fail），但**留痕**：探测坏了不能静默降级成「无过期」。
         warns = [...warns, `基线过期探测失败：${e instanceof Error ? e.message : String(e)}`]
