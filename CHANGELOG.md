@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.438.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.437.1...v0.438.0) - 2026-12-05
+- 【新增】goals: 目标期封版不可变（方案 C） ([#3152](https://github.com/MYTech-Co-LTD/platform-core/pull/3152), [39ccb53](https://github.com/MYTech-Co-LTD/platform-core/commit/39ccb53f4d71ae603b8869a90d11467411e011ee))
+
+
 ## [0.437.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.437.0...v0.437.1) - 2026-12-05
 - 【修复】goals: 跨板块不变量分两层判据（期合计 0.1% / 战区 1%）(#3145) ([#3149](https://github.com/MYTech-Co-LTD/platform-core/pull/3149), [2bfa4ef](https://github.com/MYTech-Co-LTD/platform-core/commit/2bfa4ef186472f10e4f82bfe5b4296d09358f3b5))
 
