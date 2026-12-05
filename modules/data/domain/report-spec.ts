@@ -237,6 +237,12 @@ const TablePanel = z.object({
   expandable: TableExpand.optional(),
   /** 多度量形态（W1）：1–8 个度量列，按声明顺序并排。 */
   measures: z.array(TableMeasure).min(1).max(MAX_TABLE_MEASURES).optional(),
+  /**
+   * 排行榜（P3 S2）：多度量表按**第一列度量**降序取前 N 行。纯展示级排序截断（不做算术），
+   * 取全量分组结果在渲染端排序 ⇒ 不依赖服务端「按度量排序」（授权边界未放开）。
+   * 只允许与 `measures` 同用（单度量表的行是原始粒度，排序截断没有「榜」的语义）。
+   */
+  topN: z.number().int().min(1).max(100).optional(),
 }).strict()
 
 /**
@@ -442,6 +448,12 @@ export const ReportSpecSchema = z.object({
           message: 'MEASURES_CONFLICTS_WITH_EXPANDABLE',
         })
       }
+      if (p.chart === 'table' && p.topN !== undefined) {
+        // topN 与 expandable 互斥：榜只取前 N 行，展开明细的行定位会越出「这一组」的语义。
+        if (p.expandable !== undefined) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['panels', i, 'topN'], message: 'TOPN_CONFLICTS_WITH_EXPANDABLE' })
+        }
+      }
       if (new Set(p.measures.map((m) => m.metricId)).size !== p.measures.length) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom, path: ['panels', i, 'measures'],
@@ -457,6 +469,9 @@ export const ReportSpecSchema = z.object({
         }
       })
     } else if (p.metricId === undefined) {
+      if (p.chart === 'table' && p.topN !== undefined) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['panels', i, 'topN'], message: 'TOPN_REQUIRES_MEASURES' })
+      }
       ctx.addIssue({
         code: z.ZodIssueCode.custom, path: ['panels', i, 'metricId'],
         message: 'METRIC_ID_REQUIRED',

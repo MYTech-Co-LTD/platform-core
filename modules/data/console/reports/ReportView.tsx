@@ -48,7 +48,7 @@ import { chartCompareRangesOf, compareRangeOf, panelArgsOf, panelQueryBodyOf } f
 import type { PeriodSpec, ReportSpec } from '../../domain/report-spec'
 import { QUERY_BATCH_MAX, chunkOf } from '../../domain/report-batch'
 import { toReportPlan, type DeniedPanel } from '../../domain/report-plan'
-import { batchResultOf, mergeMeasureResults, okResultOf, type OkResult, type PanelResult } from '../../domain/report-view-result'
+import { applyTopN, batchResultOf, mergeMeasureResults, okResultOf, type OkResult, type PanelResult } from '../../domain/report-view-result'
 import { KpiCard } from './KpiCard'
 import { HierarchyTable } from './HierarchyTable'
 import AiTextPanel from './AiTextPanel'
@@ -1291,7 +1291,8 @@ export default function ReportView({
           const p = panels[panel]
           if (p === undefined || isDeniedPanel(p) || (p.chart !== 'table' && p.chart !== 'cross_table') || p.measures === undefined) continue
           const parts = p.measures.map((_, mi) => m.get(mi) ?? ({ kind: 'error', text: '查询缺失' } as PanelResult))
-          next[panel] = mergeMeasureResults(p.measures, parts)
+          // 排行榜（P3 S2）：多度量表按首列截断（纯展示级；与 expandable 互斥由写侧保证）。
+          next[panel] = applyTopN(p, mergeMeasureResults(p.measures, parts))
         }
         return next
       })

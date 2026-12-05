@@ -23,10 +23,19 @@ const LOOKUP: DimensionLookup = {
   ]),
   supplierNameByNum: new Map([
     ['312000885', '云南某某食品有限公司'],
-  ]),
+  ]), itemNameByNum: new Map(),
 }
 
 describe('decorateWithLabels —— 键之后插标签，原 key 保留', () => {
+  it('★ item_num ⇒ 紧跟 item_name（P3 S2；分组仍按 item_num）', () => {
+    const out = decorateWithLabels(
+      { columns: ['item_num', 'value'], rows: [['312000123', 10], ['999', 5]] },
+      { ...LOOKUP, itemNameByNum: new Map([['312000123', '红提 500g']]) },
+    )
+    expect(out.columns).toEqual(['item_num', 'item_name', 'value'])
+    expect(out.rows).toEqual([['312000123', '红提 500g', 10], ['999', null, 5]])
+  })
+
   it('D1 system_book + branch_num ⇒ 各自后面紧跟 brand_name / branch_name', () => {
     const out = decorateWithLabels(
       {

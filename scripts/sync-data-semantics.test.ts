@@ -887,6 +887,10 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:wholesale:external_daily_amount',
       'lemeng:wholesale:external_daily_profit',
       'lemeng:wholesale:external_daily_margin',
+      // 商品 TOP（P3 S2）：读商品粒度事实，不是单一湖资产
+      'lemeng:retail:item_net_amount',
+      'lemeng:outbound:item_amount',
+      'lemeng:outbound:item_profit',
     ])
     expect(rows.filter((r) => (r.freshnessRelations ?? []).length > 0).length)
       .toBe(rows.length - KNOWN_NO_SOURCES.size)

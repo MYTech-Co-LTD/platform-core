@@ -112,3 +112,29 @@ export function batchResultOf(res: Record<string, unknown> | undefined): PanelRe
   if (res.status === 'denied') return { kind: 'denied' }
   return { kind: 'error', text: `查询失败（${String(res.reason ?? 'unknown')}）` }
 }
+
+/**
+ * 排行榜行（P3 S2）：按 `measureIndex` 列的原始值**降序**取前 `n` 行（缺值排末）。
+ * 纯展示级排序截断——不聚合、不计算，数仍逐字来自各自 /query。
+ */
+export function topRowsOf(rows: readonly unknown[][], measureIndex: number, n: number): unknown[][] {
+  const score = (row: unknown[]): number => {
+    const v = row[measureIndex]
+    const num = typeof v === 'number' ? v : Number(v)
+    return v === null || v === undefined || v === '' || !Number.isFinite(num) ? -Infinity : num
+  }
+  return [...rows].sort((a, b) => score(b) - score(a)).slice(0, n)
+}
+
+/** 多度量表的排行榜截断（P3 S2）；非多度量/未声明 topN ⇒ 原样返回（fail-open 到普通表）。 */
+export function applyTopN(
+  panel: { topN?: number; measures?: ReadonlyArray<{ metricId: string; label?: string }> },
+  result: PanelResult,
+): PanelResult {
+  if (panel.topN === undefined || panel.measures === undefined || panel.measures.length === 0) return result
+  if (result.kind !== 'ok') return result
+  const first = panel.measures[0]!
+  const idx = result.columns.indexOf(first.label ?? first.metricId)
+  if (idx < 0) return result
+  return { ...result, rows: topRowsOf(result.rows, idx, panel.topN) }
+}

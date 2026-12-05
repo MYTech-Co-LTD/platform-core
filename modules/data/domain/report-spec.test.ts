@@ -596,3 +596,19 @@ describe('层级表 hierarchy_table（P2，#3123）', () => {
     expect(parseReportSpec({ panels: [{ ...tree([lv('war_zone', ['region_l1'], (s) => s), lv('store', ['region_l1', 'branch_num'], (s) => s)]).panels[0], selectSql: 'select 1' }] }).ok).toBe(false)
   })
 })
+
+describe('排行榜 topN（P3 S2）', () => {
+  const base = {
+    chart: 'table', title: '商品 TOP', dims: ['item_num'], args: {}, span: 24,
+    measures: [{ metricId: 'm1', label: '销售额' }, { metricId: 'm2', label: '毛利' }],
+  }
+  it('多度量表 + topN 合法；无 measures / 与 expandable 同用 ⇒ 拒', () => {
+    expect(parseReportSpec({ panels: [{ ...base, topN: 20 }] }).ok).toBe(true)
+    const codesOf = (input: unknown) => {
+      const r = ReportSpecSchema.safeParse(input)
+      return r.success ? [] : r.error.issues.map((i) => i.message)
+    }
+    expect(codesOf({ panels: [{ chart: 'table', title: 't', dims: ['item_num'], topN: 5 }] })).toContain('TOPN_REQUIRES_MEASURES')
+    expect(codesOf({ panels: [{ ...base, topN: 5, expandable: {} }] })).toContain('TOPN_CONFLICTS_WITH_EXPANDABLE')
+  })
+})
