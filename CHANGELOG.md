@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.441.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.4...v0.441.5) - 2026-12-05
+- 【修复】data: 修 #3172 字符串手术删多的一个括号——NO_ORDER_RETURN 判别式编译错 ([#3176](https://github.com/MYTech-Co-LTD/platform-core/pull/3176), [c1901e3](https://github.com/MYTech-Co-LTD/platform-core/commit/c1901e382298c61048d8c0b2135783a853d89cd5))
+
+
 ## [0.441.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.3...v0.441.4) - 2026-12-05
 - 【修复】data: 目标族对账修 9 条并整体纳入调度（audit_goal 选择器改 path:models/goals+） ([#3171](https://github.com/MYTech-Co-LTD/platform-core/pull/3171), [03e4b88](https://github.com/MYTech-Co-LTD/platform-core/commit/03e4b88f96797d98d5f029640a4e55158810a128))
 
