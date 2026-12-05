@@ -129,10 +129,10 @@ describePg('asset-auth 存储', () => {
       pool, ORG, { id: FROM, visibility: 'restricted' }, TO, 'goal-period-report',
     )
     expect(out).toEqual({ visibility: 'restricted', owner: 'alice', viewers: 2 })
-    expect(await loadAssetAcl(pool, ORG, TO)).toEqual([
-      { subjectType: 'user', subjectId: 'alice', relation: 'owner' },
-      { subjectType: 'user', subjectId: 'bob', relation: 'viewer' },
-      { subjectType: 'scope', subjectId: 'data:query', relation: 'viewer' },
+    // ACL 回读无序 ⇒ 按键排序后比较（顺序不是契约）
+    const keyOf = (x: AclRow) => `${x.relation}:${x.subjectType}:${x.subjectId}`
+    expect((await loadAssetAcl(pool, ORG, TO)).map(keyOf).sort()).toEqual([
+      'owner:user:alice', 'viewer:scope:data:query', 'viewer:user:bob',
     ])
     // TO 已有 owner 时不抢所有权（新实例只继承「可见面」，所有权转移是独立动作）
     await ensureOwner(pool, ORG, 'asset-to2', 'carol')
