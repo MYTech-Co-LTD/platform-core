@@ -1,7 +1,7 @@
 {{ config(tags=['audit']) }}
 -- audit_lemeng__retail__swap_out_recon_resid.sql — `NO_ORDER_RETURN` 换货半边修正的**真值锚**（#3166，2026-12-05）。
 --
--- ★ 它钉什么：凡存在「实质换货单」（判别式 |S+T| > 5.00 且无赠行，S=Σ(sale_money+分摊折扣)，
+-- ★ 它钉什么：凡存在「实质换货单」（判别式 S+T > 5.00 且无赠行，S=Σ(sale_money+分摊折扣)，
 --   T=order_total_money；**逐字镜像** l1_metrics.yml 两个组件的 NO_ORDER_RETURN 分支——镜像即
 --   测试）**且有对账源**（`recon_fact.source_sale` 非空）的 (账套, 日, 店)，修正后的构件值必须
 --   与乐檬报表对得上：
@@ -43,7 +43,7 @@ classified as (
            sum(s + t_max)        as d_net,
            count(*)              as orders
     from line_agg
-    where abs(s + t_max) > 5.00
+    where s + t_max > 5.00
       and gift_lines = 0
     group by 1, 2, 3
 ),
