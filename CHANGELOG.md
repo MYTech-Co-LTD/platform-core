@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.439.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.439.0...v0.439.1) - 2026-12-05
+- 【修复】data: 商品名按账套+商品号取 (#3156) ([#3157](https://github.com/MYTech-Co-LTD/platform-core/pull/3157), [04cb0b2](https://github.com/MYTech-Co-LTD/platform-core/commit/04cb0b2a70b89bb865a18d67cf3c920b6ad99382))
+
+
 ## [0.439.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.438.0...v0.439.0) - 2026-12-05
 - 【新增】goals: P3 S2 商品 TOP（销售/出库月榜） ([#3155](https://github.com/MYTech-Co-LTD/platform-core/pull/3155), [7bda9f1](https://github.com/MYTech-Co-LTD/platform-core/commit/7bda9f1a94f142d4affa924c07dc8191fdfc3ed8))
 
