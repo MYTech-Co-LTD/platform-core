@@ -45,6 +45,10 @@ classified as (
     from line_agg
     where s + t_max > 5.00
       and gift_lines = 0
+      -- 域约束（阶段②，#3166）：S>0 且 |T| ≤ 0.1·S——大折扣换货（|T|/S≈0.21）不在已验证域，
+      -- 报表按「实付−净额」计销售、半边式高估 ⇒ 不分类（维持全额冲减）。
+      and s > 0
+      and abs(t_max) <= 0.1 * s
     group by 1, 2, 3
 ),
 checked as (

@@ -242,6 +242,10 @@ measures:
          abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
        and (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
          + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) > 5.00
+       -- 2026-12-05（#3166 阶段②）：|T| ≤ 0.1·S 的域约束（见 lemeng:retail:sales definition 的标定段）
+       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end) > 0
+       and abs(max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end))
+           <= 0.1 * sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
       then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
         + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
       when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1 then 0
@@ -274,6 +278,10 @@ measures:
          abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
        and (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
          + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) > 5.00
+       -- 2026-12-05（#3166 阶段②）：|T| ≤ 0.1·S 的域约束（见 lemeng:retail:sales definition 的标定段）
+       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end) > 0
+       and abs(max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end))
+           <= 0.1 * sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
       then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
         - max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
       else
@@ -397,7 +405,7 @@ metrics:
       在语义层**同时可见**，防「净销售额」被当成会计净收入用（2026-10-17 事故根因，issue #813）。
       粒度 = 账套 × 业务日 × 门店（口径模型 fct_retail_sale）。
       【2026-12-05 口径修订，issue #3166】`NO_ORDER_RETURN`（无原单退货）单里的**换货形态**
-      （Σ(sale_money+分摊折扣) + order_total_money > 5.00 元且无赠品行；S+T 需为正——为负的单换出半边为负，维持全额冲减）的**换出半边**
+      （S=Σ(sale_money+分摊折扣)，T=order_total_money；判别 = S+T > 5.00 元、无赠品行、S > 0 且 |T| ≤ 0.1·S——前两条保证换出半边非负且实质，后两条划定已验证域：|T|/S ≈ 0.02 的真值样本支持半边式，而 2026-12-05 阶段②实测「大幅折扣换货」（|T|/S ≈ 0.21，如 3120/2025-08-12/173）报表按「实付 − 净额」计销售、半边式高估 ⇒ 该形状**不分类**，维持全额冲减，由窗口守卫计数）的**换出半边**
       「(Σ(sale_money+分摊折扣) + order_total_money) / 2」自本日起计入销售侧——乐檬报表的
       `sale_money` 本来就含它（5 个有对账真值的店日逐分验证，销售残差 ≤0.13）。
       纯退货（|S+T| ≤ 阈值）贡献 0，与既往一致。阈值 5.00 元标定：纯退货噪音上界 0.90 元
@@ -437,7 +445,7 @@ metrics:
       3120/10-17 两笔（个旧1店 10.00、蒙自3店 120.79，合计 130.79），修复后
       402,866.47 → **402,735.68**，与乐檬客单分析**逐分一致**（客户 yangwei 对账发现）。
       退货按**退货单自身 bizday** 归属，不是原单销售日。
-      【2026-12-05 口径修订，issue #3166】`NO_ORDER_RETURN` 单里的换货形态（判别与标定同
+      【2026-12-05 口径修订，issue #3166；阶段②补 |T|≤0.1·S 域约束】`NO_ORDER_RETURN` 单里的换货形态（判别与标定同
       `lemeng:retail:sales` 的 2026-12-05 修订）：换出半边计入销售侧、退回半边计入退货侧，
       该单净贡献 = `order_total_money`（此前整单冲减 ⇒ 净额低估）。对账真值锚审计
       `audit_lemeng__retail__swap_out_recon_resid` 逐店日钉住（残差 ≤ 0.5 元）。
