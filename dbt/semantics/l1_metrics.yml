@@ -188,6 +188,12 @@ entities:
 domains:
   finished:        "state = 'FINISHED'"
   sale_finished:   { extends: finished, filter: "order_transaction_type = 'SALE_ORDER'" }
+  # 销售组件的基面（#3166，2026-12-05）：在 sale_finished 之上**加** NO_ORDER_RETURN——
+  # 其换货形态的换出半边要计入销售侧（判别在 sale_amount@order 的 expr 里按单做，
+  # 行域只负责把行放进基面；非实质换货由 expr 的分支归 0，与既往一致）。
+  # ⚠️ 基面扩了 ⇒ `order_count` 的手写 CTE 不能再直读本组件基面，必须带自己的显式
+  #    SALE_ORDER 过滤（见 fct_retail_sale.sql order_count_cte 注），否则 certified 订单数静默变化。
+  sale_or_swapout_base: { extends: finished, filter: "order_transaction_type = 'SALE_ORDER' or order_transaction_type = 'NO_ORDER_RETURN'" }
   return_finished: { extends: finished, filter: "order_transaction_type like '%RETURN%'" }
   # 换货单（2026-11-21，issue #2630）：`order_total_money = 0` 的销售单 = 退旧换新、实付 0。
   # 报表把它拆成「销售半边 + 退货半边」，我方 sale 已含半边（(Σ+total)/2），退货侧必须补另一半。
@@ -223,8 +229,23 @@ domains:
 # sale 侧组件靠闸把非 SALE_ORDER 行归零——而不是靠 detail.filter 排掉退货。
 measures:
   sale_amount@order:
+    # 2026-12-05（#3166）：① 分支 = NO_ORDER_RETURN 实质换货的换出半边（|S+T|>5.00 且无赠行，
+    # S=Σ(sale_money+分摊折扣)，T=order_total_money；阈值标定与边界见 lemeng:retail:sales definition）；
+    # ② 分支 = NO_ORDER_RETURN 非实质（纯退货/含赠行）⇒ 销售侧 0（退货侧全额，与既往一致）；
+    # ③④ 分支 = SALE_ORDER 既有公式（逐字未动）。单据类型是订单级 ⇒ 分支互斥。
+    # ⚠️ 判别/折半都在**订单粒度**（本组件 grain: order），行粒度算不出。
     expr: >-
-      case when sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' then 1 else 0 end) = 0 then 0
+      case
+      when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1
+       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' and
+        (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
+         abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
+       and abs(sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+         + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) > 5.00
+      then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+        + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
+      when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1 then 0
+      when sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' then 1 else 0 end) = 0 then 0
       else (sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' and
         (order_detail_std_price > 0 and sale_money > 0 and quantity > 0 and
          abs(discount_money - order_detail_std_price * quantity) <= 0.02) then 0 else sale_money end)
@@ -234,14 +255,28 @@ measures:
     grain: [order]
     additivity: flow
     unit: CNY
-    domain: sale_finished
+    domain: sale_or_swapout_base
   return_amount@order:
     # 退货侧 = 真实退货单 + **换货单的退回半边**（2026-11-21，issue #2630 实证 5/5 天逐分吻合）。
     # 换货单判别式：`order_total_money = 0` 的 SALE_ORDER 且**明细行数 ≥ 2**（单行零元单=赠出/试吃，
     # 报表不计退货，此处也不计）。半边金额 = 该单非赠品明细合计 ÷ 2 —— 与 sale 侧
     # `(Σ非赠品 + order_total_money)/2` 是同一笔的两半，故换货单对净额的贡献恒为 0（实付即 0）。
+    # 2026-12-05（#3166）：① 分支 = NO_ORDER_RETURN 实质换货的**退回半边** (S−T)/2
+    # （取代该族既有的「全额冲减」；判别与 sale 侧同款，|S+T|>5.00 且无赠行；两半之和 = S，
+    # 净贡献 = T，与乐檬报表逐分一致）。该族**非实质**（纯退货/含赠行）继续走原有分支 =
+    # 全额冲减，行为不变。`like '%RETURN%'` 本就匹配 NO_ORDER_RETURN ⇒ 基面域无需扩。
     # ⚠️ `grain: order`：半边是**订单级**概念（行数判定与折半都要看整单），行粒度算不出。
     expr: >-
+      case
+      when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1
+       and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' and
+        (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
+         abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
+       and abs(sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+         + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) > 5.00
+      then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+        - max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
+      else
       sum(case when order_transaction_type like '%RETURN%' and state = 'FINISHED' and
         (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
          abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 0
@@ -254,6 +289,7 @@ measures:
           when order_transaction_type = 'SALE_ORDER' and state = 'FINISHED' and order_total_money = 0
             then sale_money + order_detail_share_discount
           else 0 end) / 2
+      end
     grain: [order]
     additivity: flow
     unit: CNY
@@ -360,7 +396,15 @@ metrics:
       ⚠️ 会计上这个量叫 **gross sales**，不是 net sales —— 本指标存在的意义正是把「毛」与「净」
       在语义层**同时可见**，防「净销售额」被当成会计净收入用（2026-10-17 事故根因，issue #813）。
       粒度 = 账套 × 业务日 × 门店（口径模型 fct_retail_sale）。
-      ✅ tier=certified（沿用旧 `net_sales` 的 2026-10-05 双账套 5 天 × 63 店逐分归零验证，公式未变）。
+      【2026-12-05 口径修订，issue #3166】`NO_ORDER_RETURN`（无原单退货）单里的**换货形态**
+      （|Σ(sale_money+分摊折扣) + order_total_money| > 5.00 元且无赠品行）的**换出半边**
+      「(Σ(sale_money+分摊折扣) + order_total_money) / 2」自本日起计入销售侧——乐檬报表的
+      `sale_money` 本来就含它（5 个有对账真值的店日逐分验证，销售残差 ≤0.13）。
+      纯退货（|S+T| ≤ 阈值）贡献 0，与既往一致。阈值 5.00 元标定：纯退货噪音上界 0.90 元
+      （1570 单）、真换货最小 8.79 元；**只适用 `NO_ORDER_RETURN`**（FULL/PARTIAL 的
+      `order_total_money` 另有所指，不得照搬）。含赠行的此类单不分类（维持旧行为），
+      由形状守卫审计跟踪。全史影响：209 单 / 销售少计 18,588.96 元（2025-03 → 2026-12）。
+      ✅ tier=certified（2026-10-05 双账套 5 天 × 63 店逐分归零；2026-12-05 修订经 #3166 真值锚验证）。
     expression: 'sum(fct_retail_sale.sale_amount)'
     grain: [system_book, bizday, branch_num]
     owner: data-platform
@@ -393,6 +437,10 @@ metrics:
       3120/10-17 两笔（个旧1店 10.00、蒙自3店 120.79，合计 130.79），修复后
       402,866.47 → **402,735.68**，与乐檬客单分析**逐分一致**（客户 yangwei 对账发现）。
       退货按**退货单自身 bizday** 归属，不是原单销售日。
+      【2026-12-05 口径修订，issue #3166】`NO_ORDER_RETURN` 单里的换货形态（判别与标定同
+      `lemeng:retail:sales` 的 2026-12-05 修订）：换出半边计入销售侧、退回半边计入退货侧，
+      该单净贡献 = `order_total_money`（此前整单冲减 ⇒ 净额低估）。对账真值锚审计
+      `audit_lemeng__retail__swap_out_recon_resid` 逐店日钉住（残差 ≤ 0.5 元）。
       粒度 = 账套 × 业务日 × 门店（口径模型 fct_retail_sale）。
       ⚠️ 本口径实为**乐檬报表复现口径**（销售侧折半式是反推式），**不是会计口径的净收入**。
       ⚠️ tier=experimental：退货侧存在逐店缺口（issue #814），缺口清零前不转 certified。

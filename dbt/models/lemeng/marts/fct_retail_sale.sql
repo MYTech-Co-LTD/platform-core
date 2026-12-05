@@ -51,6 +51,13 @@
 --   别引入第三种除法形态（逐分归零是按这个形状验证的）。
 --
 -- ════════════════════════════════════════════════════════════════════════════════════════
+-- 🔒【口径变更记录·2026-12-05，issue #3166】`NO_ORDER_RETURN`（无原单退货）单里的**换货形态**
+--    （|Σ(sale_money+分摊折扣) + order_total_money| > 5.00 元且无赠品行）按半边拆：换出计入
+--    `sale_amount`、退回计入 `return_amount`，净贡献 = order_total_money（乐檬报表同口径，
+--    5 个有对账真值的店日逐分验证）。纯退货（≤阈值）与含赠行的此类单行为不变。
+--    销售组件基面域随之扩为 `sale_or_swapout_base`（+NO_ORDER_RETURN）⇒ `order_count` 的
+--    手写 CTE 改为自带显式 SALE_ORDER 过滤（certified 订单数不随基面扩域变）。
+--    声明侧变更记录见 l1_metrics.yml 两个指标的 definition；全史影响 209 单 / 销售少计 1.86 万元。
 -- 🔒【口径变更记录】本文件曾按「全部明细行 sum(sale_money)」实现（暂定口径，FINISHED/CANCELED/
 --    REPAID 一视同仁，2026-09-23 真机实测三态都有行）。2026-10-12 起按 #430 定案公式实现——
 --    那是**口径定案的落地**（声明先行：l1_metrics.yml 的 definition 同 PR 先改），不是漏写 where；
@@ -83,14 +90,22 @@ with
 --    CI 的 `pnpm exec tsx scripts/gen-fct-measures.mjs --check` 逐字节比对本区，手改即红。
 base_sale as (
     select * from {{ ref('stg_lemeng_retail_order_line') }}
-    where state = 'FINISHED' and order_transaction_type = 'SALE_ORDER'
+    where state = 'FINISHED' and (order_transaction_type = 'SALE_ORDER' or order_transaction_type = 'NO_ORDER_RETURN')
     {% if is_incremental() %}
     and bizday >= {{ cutoff_or_backfill(10) }}
     {{ backfill_to() }}
     {% endif %}
 ),
 sale_amount__gen as (
-    select system_book, bizday, branch_num, order_no, (case when sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' then 1 else 0 end) = 0 then 0 else (sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' and
+    select system_book, bizday, branch_num, order_no, (case when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1
+ and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' and
+  (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
+   abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
+ and abs(sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+   + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) > 5.00
+then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+  + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
+when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1 then 0 when sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' then 1 else 0 end) = 0 then 0 else (sum(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' and
   (order_detail_std_price > 0 and sale_money > 0 and quantity > 0 and
    abs(discount_money - order_detail_std_price * quantity) <= 0.02) then 0 else sale_money end)
   + max(case when state = 'FINISHED' and order_transaction_type = 'SALE_ORDER' then order_total_money end)) / 2
@@ -106,7 +121,15 @@ base_return as (
     {% endif %}
 ),
 return_amount__gen as (
-    select system_book, bizday, branch_num, order_no, (sum(case when order_transaction_type like '%RETURN%' and state = 'FINISHED' and
+    select system_book, bizday, branch_num, order_no, (case when max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end) = 1
+ and sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' and
+  (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
+   abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 1 else 0 end) = 0
+ and abs(sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+   + max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) > 5.00
+then (sum(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then sale_money + order_detail_share_discount else 0 end)
+  - max(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then order_total_money else 0 end)) / 2
+else sum(case when order_transaction_type like '%RETURN%' and state = 'FINISHED' and
   (order_detail_std_price > 0 and abs(sale_money) > 0 and abs(quantity) > 0 and
    abs(abs(discount_money) - order_detail_std_price * abs(quantity)) <= 0.02) then 0
 when order_transaction_type like '%RETURN%' and state = 'FINISHED' then sale_money + order_detail_share_discount else 0 end) + (case when count(distinct order_detail_num) >= 2 then 1 else 0 end)
@@ -115,7 +138,8 @@ when order_transaction_type like '%RETURN%' and state = 'FINISHED' then sale_mon
        abs(discount_money - order_detail_std_price * quantity) <= 0.02) then 0
     when order_transaction_type = 'SALE_ORDER' and state = 'FINISHED' and order_total_money = 0
       then sale_money + order_detail_share_discount
-    else 0 end) / 2) as measure_value from base_return group by system_book, bizday, branch_num, order_no
+    else 0 end) / 2
+end) as measure_value from base_return group by system_book, bizday, branch_num, order_no
 ),
 sale_amount__rollup as (
     select system_book, bizday, branch_num, sum(sale_amount__gen.measure_value)::numeric(20,2) as sale_amount__gen
@@ -143,12 +167,20 @@ gen_agg as (
 -- END GENERATED MEASURES
 -- ⚠️ 逗号只能落在标记区**外**（区内逐字节受 `--check` 管），故单独起一行。
 ,
--- 订单数保持**手写**（不属任何 measure）：销售基面上的去重订单笔数。
--- 基面 `base_sale` 来自生成区（domain = FINISHED ∧ SALE_ORDER），与旧实现同基面。
+-- 订单数保持**手写**（不属任何 measure）：销售基面（SALE_ORDER）上的去重订单笔数。
+-- ⚠️ 2026-12-05（#3166）起 `base_sale` 的 domain 扩成 `sale_or_swapout_base`
+--    （加了 NO_ORDER_RETURN，供换出半边用）⇒ 订单数**不能再直读 base_sale**，
+--    必须带自己的显式过滤——声明（l1_metrics.yml `lemeng:retail:order_count`）钉的是
+--    「state=FINISHED ∧ SALE_ORDER 的去重订单笔数」，certified，不随基面扩域变。
 order_count_cte as (
     select system_book, bizday, branch_num,
            count(distinct order_no) as order_count
-    from base_sale
+    from {{ ref('stg_lemeng_retail_order_line') }}
+    where state = 'FINISHED' and order_transaction_type = 'SALE_ORDER'
+    {% if is_incremental() %}
+    and bizday >= {{ cutoff_or_backfill(10) }}
+    {{ backfill_to() }}
+    {% endif %}
     group by 1, 2, 3
 )
 select

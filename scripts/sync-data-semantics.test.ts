@@ -1233,7 +1233,11 @@ describe('declarationsFromYaml：下钻编译（measures + compose，spec 2026-1
     expect(net?.drillDetail).toEqual({ relation: 'vw_lemeng_retail_order_line', filter: "state = 'FINISHED'" })
     // 组件体替换 + 括号包裹：sale 侧组件体在前（case when 判别式形态），return 在后，` - ` 连接
     expect(net?.drillExpr).toMatch(/^\(case when /)
-    expect(net?.drillExpr).toMatch(/ - \(sum\(case when order_transaction_type like '%RETURN%'/)
+    // 2026-12-05（#3166）：return 侧组件体包了一层订单级 case（NO_ORDER_RETURN 实质换货的
+    // 退回半边分支在最前），故 ` - (` 后面先是换货分支、旧的「全额冲减 sum(case when like
+    // '%RETURN%')」仍在 else 里——两者都钉，防哪一侧被静默改没。
+    expect(net?.drillExpr).toMatch(/ - \(case when max\(case when state = 'FINISHED' and order_transaction_type = 'NO_ORDER_RETURN' then 1 else 0 end\) = 1/)
+    expect(net?.drillExpr).toMatch(/else\s+sum\(case when order_transaction_type like '%RETURN%'/)
     expect(net?.drillExpr).toMatch(/\)$/)
     for (const id of ['lemeng:retail:sales', 'lemeng:retail:order_count']) {
       expect(byId.get(id)?.drillExpr, `${id} 未声明 compose`).toBeNull()
