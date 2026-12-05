@@ -23,17 +23,34 @@ const LOOKUP: DimensionLookup = {
   ]),
   supplierNameByNum: new Map([
     ['312000885', '云南某某食品有限公司'],
-  ]), itemNameByNum: new Map(),
+  ]),
+  itemNameByKey: new Map([
+    ['3120|312000123', '红提 500g'],
+  ]),
+  itemNameByNum: new Map([['312000123', '红提 500g']]),
 }
 
 describe('decorateWithLabels —— 键之后插标签，原 key 保留', () => {
-  it('★ item_num ⇒ 紧跟 item_name（P3 S2；分组仍按 item_num）', () => {
+  it('★ item_num ⇒ 紧跟 item_name；按 (账套, 商品号) 取名（同号两账套不同商品不串名）', () => {
+    const lookup = {
+      ...LOOKUP,
+      itemNameByKey: new Map([['3120|1772', '核桃仁'], ['64188|1772', '大闸蟹']]),
+      itemNameByNum: new Map(),   // 有分歧 ⇒ 无趴底
+    }
     const out = decorateWithLabels(
-      { columns: ['item_num', 'value'], rows: [['312000123', 10], ['999', 5]] },
-      { ...LOOKUP, itemNameByNum: new Map([['312000123', '红提 500g']]) },
+      { columns: ['system_book', 'item_num', 'value'], rows: [['3120', '1772', 10], ['64188', '1772', 5], ['3120', '999', 1]] },
+      lookup,
     )
-    expect(out.columns).toEqual(['item_num', 'item_name', 'value'])
-    expect(out.rows).toEqual([['312000123', '红提 500g', 10], ['999', null, 5]])
+    expect(out.columns).toEqual(['system_book', 'brand_name', 'item_num', 'item_name', 'value'])
+    expect(out.rows.map((r) => r[3])).toEqual(['核桃仁', '大闸蟹', null])
+  })
+
+  it('结果集无 system_book ⇒ 用跨账套唯一名兜底', () => {
+    const out = decorateWithLabels(
+      { columns: ['item_num', 'value'], rows: [['123', 1]] },
+      { ...LOOKUP, itemNameByKey: new Map(), itemNameByNum: new Map([['123', '苹果']]) },
+    )
+    expect(out.rows[0]).toEqual(['123', '苹果', 1])
   })
 
   it('D1 system_book + branch_num ⇒ 各自后面紧跟 brand_name / branch_name', () => {
