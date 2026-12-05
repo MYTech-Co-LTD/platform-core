@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.439.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.439.1...v0.439.2) - 2026-12-05
+- 【修复】data: 商品 TOP 表加账套维度（商品名歧义）(#3158) ([#3159](https://github.com/MYTech-Co-LTD/platform-core/pull/3159), [c1b9898](https://github.com/MYTech-Co-LTD/platform-core/commit/c1b989864dc4d05e1e80aae5ea65705bbead8193))
+
+
 ## [0.439.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.439.0...v0.439.1) - 2026-12-05
 - 【修复】data: 商品名按账套+商品号取 (#3156) ([#3157](https://github.com/MYTech-Co-LTD/platform-core/pull/3157), [04cb0b2](https://github.com/MYTech-Co-LTD/platform-core/commit/04cb0b2a70b89bb865a18d67cf3c920b6ad99382))
 
