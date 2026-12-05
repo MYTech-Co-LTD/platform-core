@@ -1,7 +1,7 @@
 {
   "form_def_id": "goal-monthly-store",
   "org": "shanhaiyiguo-org",
-  "version": 3,
+  "version": 4,
   "relationSlug": "goal_monthly_store",
   "columns": [
     {
@@ -14,6 +14,12 @@
       "field": "period",
       "column": "f_period",
       "kind": "string",
+      "sql_type": "varchar"
+    },
+    {
+      "field": "category",
+      "column": "f_category",
+      "kind": "enum",
       "sql_type": "varchar"
     },
     {
