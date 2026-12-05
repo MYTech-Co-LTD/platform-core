@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.441.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.2...v0.441.3) - 2026-12-05
+- 【修复】data: 换货判别式收紧为 S+T>5（排除负换出）+ 四件套第四件（drill 内联 compose 同步） ([#3172](https://github.com/MYTech-Co-LTD/platform-core/pull/3172), [9e5fb71](https://github.com/MYTech-Co-LTD/platform-core/commit/9e5fb710208bd52b22e9f4f251482fad74994a5f))
+
+
 ## [0.441.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.1...v0.441.2) - 2026-12-05
 - 【修复】goals: 类别出库物化修复——month_key 宏替代 to_char + 两条审计订正 ([#3169](https://github.com/MYTech-Co-LTD/platform-core/pull/3169), [d8772b7](https://github.com/MYTech-Co-LTD/platform-core/commit/d8772b7be58b59fc15ce541e2f841bab7ae37226))
 
