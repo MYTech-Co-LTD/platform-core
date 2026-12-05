@@ -105,7 +105,7 @@ describe('目标看板 P1 模板', () => {
 
   it('6 KPI + 品牌表 + 层级树；树 = 战区/小区/门店三层 × 13 列', () => {
     expect(dash.slots.map((s) => s.chart)).toEqual([
-      'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'table', 'hierarchy_table', 'hierarchy_table',
+      'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'kpi', 'table', 'hierarchy_table', 'table', 'hierarchy_table',
     ])
     expect(dash.slots.find((s) => s.key === 'brand')!.measures).toHaveLength(7)
     const tree = dash.slots.find((s) => s.key === 'tree')!
@@ -124,18 +124,22 @@ describe('目标看板 P1 模板', () => {
     }
   })
 
-  it('编译 → 合法 spec，9 个面板；KPI 指标固定到 total_*，表到 store_*', () => {
+  it('编译 → 合法 spec，10 个面板；KPI 指标固定到 total_*，表到 store_*', () => {
     const out = compileTemplate(dash, GOAL_DASHBOARD_VALUES)
     expect(out.ok).toBe(true)
     if (!out.ok) return
     const parsed = ReportSpecSchema.safeParse({ ...out.spec, period: { mode: 'month', month: '2026-12' } })
     expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
-    expect(out.spec.panels).toHaveLength(9)
+    expect(out.spec.panels).toHaveLength(10)
     const kpi = out.spec.panels[0] as { metricId: string; chart: string }
     expect(kpi.chart).toBe('kpi')
     expect(kpi.metricId).toBe('lemeng:goal:monthly_store_breakdown_total_sale_rate')
     const table = out.spec.panels.find((p) => p.chart === 'table' && 'measures' in p && p.measures !== undefined) as { measures: Array<{ metricId: string }> }
     expect(table.measures[0]!.metricId).toBe('lemeng:goal_target:monthly_store_breakdown_store_sale')
+    const wholesale = out.spec.panels.find((p) => p.chart === 'table' && p.title === '外部批发') as Extract<typeof out.spec.panels[number], { chart: 'table' }>
+    expect(wholesale.dims).toEqual(['bizday'])
+    expect(wholesale.slice?.orderBy).toEqual([{ column: 'bizday', dir: 'asc' }])
+    expect(panelQueryBodyOf(wholesale, {}).dimensions).toEqual(['bizday'])
     const trees = out.spec.panels.filter((p) => p.chart === 'hierarchy_table') as HierarchyTablePanel[]
     expect(trees).toHaveLength(2)
     const tree = trees[0]!
