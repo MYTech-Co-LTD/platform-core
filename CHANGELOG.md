@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.441.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.0...v0.441.1) - 2026-12-05
+- 【修复】data: NO_ORDER_RETURN 换货单按半边拆分——净额系统性低估修正 ([#3167](https://github.com/MYTech-Co-LTD/platform-core/pull/3167), [7d15267](https://github.com/MYTech-Co-LTD/platform-core/commit/7d15267c28e1d8eaa3e8c93110f5fc037497959b))
+
+
 ## [0.441.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.440.0...v0.441.0) - 2026-12-05
 - 【新增】goals: 类别出库板块（两个 mart + 7 指标 + 看板面板）(#3164) ([#3165](https://github.com/MYTech-Co-LTD/platform-core/pull/3165), [32abf41](https://github.com/MYTech-Co-LTD/platform-core/commit/32abf41ef6ea328e6e27fe21632d497d4793a1e9))
 
