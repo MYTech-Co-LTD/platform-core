@@ -86,6 +86,15 @@ export function panelQueryBodyOf(
   if (p.chart === 'table' && p.measures !== undefined) {
     const first = p.measures[0]!
     const mBody: Record<string, unknown> = { metricId: first.metricId, args }
+    // 排行榜（P3 S2）：服务端按 value 降序取前 N——**必须下推**。分组查询默认 LIMIT 1000 且无序，
+    // 商品月维度有数千行 ⇒ 只拉前 1000 行在客户端排序会漏掉真正的头部（错榜）。
+    // `orderBy: value` 在授权白名单内（authz 的 orderColumns = 维度 + value）。
+    if (p.topN !== undefined) {
+      if (p.dims.length > 0) mBody.dimensions = p.dims
+      mBody.orderBy = [{ column: 'value', dir: 'desc' }]
+      mBody.limit = p.topN
+      return mBody
+    }
     const mSlice = p.slice
     if (mSlice === undefined) {
       // 宽表是「同一维度粒度上并排多个指标」的**聚合表**：声明了 dims 就必须服务端分组。

@@ -334,3 +334,17 @@ describe('层级表（P2）：hierarchyLevelBodiesOf', () => {
     expect(() => panelQueryBodyOf(panel as never, {})).toThrow(/自取面板/)
   })
 })
+
+describe('排行榜 topN（P3 S2）：查询体必须下推服务端排序与截断', () => {
+  const panel = {
+    chart: 'table', title: '商品 TOP', dims: ['item_num'], args: {}, span: 24, timeScoped: true,
+    measures: [{ metricId: 'm1', label: '销售额' }, { metricId: 'm2', label: '毛利' }],
+    topN: 20,
+  }
+  it('★ body = 首度量 + dims + orderBy value desc + limit N（不靠客户端从 1000 行里挑）', () => {
+    expect(panelQueryBodyOf(panel as never, {})).toEqual({
+      metricId: 'm1', args: {}, dimensions: ['item_num'],
+      orderBy: [{ column: 'value', dir: 'desc' }], limit: 20,
+    })
+  })
+})
