@@ -36,7 +36,12 @@ export interface DimensionLookup {
    */
   supplierNameByNum: Map<string, string>
   /**
-   * `item_num` → 商品名（`dim_item_latest`，P3 S2）。**跨账套同名才收**，有歧义不给名（不猜）。
+   * `` `${system_book}|${item_num}` `` → 商品名（`dim_item_latest`，P3 S2）。**账套内唯一**即可：
+   * 同一 item_num 在 3120/64188 可以是两个不同商品（实测 1772 = 核桃仁 / 大闸蟹）。
+   */
+  itemNameByKey: Map<string, string>
+  /**
+   * `item_num` → 商品名（仅**跨账套唯一**时收）：结果里没有 system_book 列时的兜底，有歧义不给名。
    */
   itemNameByNum: Map<string, string>
 }
@@ -64,13 +69,10 @@ const BRANCH_NAME_SQL = `
 const BRAND_NAME_SQL = 'select system_book::varchar as b, brand_name from dim_brand'
 
 /**
- * 商品名（`dim_item_latest`，P3 S2）。**跨账套同名才收**：同 item_num 在两个账套名字不同 ⇒ 不给名。
- * 分组仍按 item_num（同名不同商品不合并），名称只是展示属性。
+ * 商品名（`dim_item_latest`，P3 S2）：按 (system_book, item_num) 取（账套内唯一）。
+ * 另有按 item_num 的唯一性统计，供结果集没有 system_book 时兜底（跨账套同名才收）。
  */
-const ITEM_NAME_SQL = `
-  select item_num::varchar as n, min(item_name) as name, count(distinct item_name) as c
-  from dim_item_latest
-  group by 1`
+const ITEM_NAME_SQL = 'select system_book::varchar as b, item_num::varchar as n, item_name from dim_item_latest'
 
 /**
  * 战区名称（`dim_region` seed，git 受控；2026-10-18 由 `x01_region_names` 升格为维，#883）。
@@ -153,17 +155,26 @@ export async function loadDimensionLookup(exec: Exec): Promise<DimensionLookup |
       }
     }
     // 商品名（P3 S2）：后加源，拿不到只少这一列（fail-soft 同客户名）。
-    const itemNameByNum = new Map<string, string>()
+    const itemNameByKey = new Map<string, string>()
+    const namesByNum = new Map<string, Set<string>>()
     try {
       const item = await exec(ITEM_NAME_SQL)
       for (const row of item.rows) {
-        const num = row[0]
-        const name = row[1]
-        if (num != null && typeof name === 'string' && Number(row[2]) === 1) itemNameByNum.set(String(num), name)
+        const book = row[0]
+        const num = row[1]
+        const name = row[2]
+        if (book == null || num == null || typeof name !== 'string' || name === '') continue
+        itemNameByKey.set(`${book}|${num}`, name)
+        const set = namesByNum.get(String(num)) ?? new Set<string>()
+        set.add(name)
+        namesByNum.set(String(num), set)
       }
     } catch {
       // 维表缺席 / 查询失败 ⇒ 商品名缺席（其余标签照常）
     }
+    // 账套缺失时的兜底：同一 item_num 的所有账套名字**完全一致**才收（有分歧就不猜）。
+    const itemNameByNum = new Map<string, string>()
+    for (const [num, names] of namesByNum) if (names.size === 1) itemNameByNum.set(num, [...names][0]!)
     // 客户名是**后加的第四个源**：#1760 之前部署的仓库可能还没有 `dim_lemeng_client`，
     // 拿不到就只少这一列，**不能**因为它把品牌/门店/战区的名称一起弄丢（既有语义不变）。
     const clientNameByFid = new Map<string, string>()
@@ -195,7 +206,7 @@ export async function loadDimensionLookup(exec: Exec): Promise<DimensionLookup |
     } catch {
       // 采购表缺席 / 查询失败 ⇒ 供应商名缺席（其余标签照常）
     }
-    return { brandByBook, branchNameByKey, regionByKey, clientNameByFid, supplierNameByNum, itemNameByNum }
+    return { brandByBook, branchNameByKey, regionByKey, clientNameByFid, supplierNameByNum, itemNameByKey, itemNameByNum }
   } catch {
     return null
   }
@@ -248,7 +259,9 @@ export function decorateWithLabels(
       ? (lookup.supplierNameByNum.get(String(row[supplierIdx])) ?? null)
       : null
     const itemName = itemIdx >= 0 && row[itemIdx] != null
-      ? (lookup.itemNameByNum.get(String(row[itemIdx])) ?? null)
+      ? ((book !== '' ? lookup.itemNameByKey.get(`${book}|${String(row[itemIdx])}`) : undefined)
+          ?? lookup.itemNameByNum.get(String(row[itemIdx]))
+          ?? null)
       : null
     /** 标签列 → 该行该格的值。键列六类，按 (键列, 标签列) 取值即可。 */
     const valueOf = (col: string, label: string): unknown => {
