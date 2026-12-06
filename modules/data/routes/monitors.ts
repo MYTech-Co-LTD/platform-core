@@ -85,6 +85,7 @@ export function registerMonitors(r: ModuleHono, ctx: RouteCtx): void {
 
     // 目标存在性：metric 在词表里；report_panel 的面板能解析出指标（文本/AI 面板不行）。
     let targetMetricTotalable: boolean | null = null
+    let targetMetricRatio = false
     if (v.value.targetKind === 'metric') {
       const catalog = await loadMergedCatalog(ctx.pool, org)
       const row = catalog.find((m) => m.id === v.value.metricId)
@@ -92,6 +93,7 @@ export function registerMonitors(r: ModuleHono, ctx: RouteCtx): void {
         return c.json({ error: 'MONITOR_TARGET_INVALID', detail: 'metric_not_declared' }, 400)
       }
       targetMetricTotalable = row.totalable === true
+      targetMetricRatio = row.ratio != null
     } else {
       const panel = await panelTargetOf(
         ctx.pool, org, v.value.reportId!, v.value.panelIndex!, v.value.measureMetricId,
@@ -100,7 +102,9 @@ export function registerMonitors(r: ModuleHono, ctx: RouteCtx): void {
         return c.json({ error: 'MONITOR_TARGET_INVALID', detail: 'panel_has_no_metric' }, 400)
       }
       const catalog = await loadMergedCatalog(ctx.pool, org)
-      targetMetricTotalable = catalog.find((m) => m.id === panel.metricId)?.totalable === true
+      const chosen = catalog.find((m) => m.id === panel.metricId)
+      targetMetricTotalable = chosen?.totalable === true
+      targetMetricRatio = chosen?.ratio != null
     }
 
     // 细粒度：字段必须落在目标指标上；分组维度与过滤参数都在创建期验死，
@@ -137,8 +141,17 @@ export function registerMonitors(r: ModuleHono, ctx: RouteCtx): void {
       }
     }
     // 阈值只对可加指标有意义（比率/去重没有「合计」可比较）；求值期还会再兜一次 unknown。
-    if (v.value.verdict === 'threshold' && targetMetricTotalable !== true) {
-      return c.json({ error: 'MONITOR_METRIC_NOT_ADDITIVE', detail: 'threshold 仅支持可加指标' }, 400)
+    // 分组阈值：比率指标**逐组**判是良定义的（每组各自 Σ分子/Σ分母），这正是「门店/战区/
+    // 品类完成率低于 X」的用法；不分组时比率没有「合计的比率」，仍然拒绝。
+    const thresholdOk = targetMetricTotalable === true
+      || (v.value.groupBy !== null && targetMetricRatio)
+    if (v.value.verdict === 'threshold' && !thresholdOk) {
+      return c.json({
+        error: 'MONITOR_METRIC_NOT_ADDITIVE',
+        detail: v.value.groupBy === null
+          ? 'threshold 仅支持可加指标（比率指标请按维度分组逐组判定）'
+          : 'threshold 仅支持可加指标或 ratio 指标',
+      }, 400)
     }
 
     // 收件人第一道门：创建时就解析一次；全被剔除 ⇒ 拒（别造一条发不出去的规则）。
