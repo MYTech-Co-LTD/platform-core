@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.442.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.7...v0.442.0) - 2026-12-06
+- 【新增】data: 业务监控细粒度——选字段、设范围、按维度逐组判定 ([#3188](https://github.com/MYTech-Co-LTD/platform-core/pull/3188), [95f95e3](https://github.com/MYTech-Co-LTD/platform-core/commit/95f95e375bd91bb1287d89d3b138e13b94320827))
+
+
 ## [0.441.7](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.6...v0.441.7) - 2026-12-06
 - 【修复】data: 换货真值锚补 T-3 上界；全史族登记唯一增量例外 ([#3195](https://github.com/MYTech-Co-LTD/platform-core/pull/3195), [e2d2ab9](https://github.com/MYTech-Co-LTD/platform-core/commit/e2d2ab93b902d20852001b20dc253a637c7273d5))
 - 【修复】data: 真值锚收窄为只判销售侧——跨引擎组合计划被拒，净额由台账覆盖 ([#3193](https://github.com/MYTech-Co-LTD/platform-core/pull/3193), [360b9ed](https://github.com/MYTech-Co-LTD/platform-core/commit/360b9ed3c3c5932aecf7358ac8941c1da002e39b))
