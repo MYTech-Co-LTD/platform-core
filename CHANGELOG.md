@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.443.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.442.0...v0.443.0) - 2026-12-06
+- 【新增】data: 商品 TOP 改集团口径——按 item_code 合并两账套，加品牌列 ([#3189](https://github.com/MYTech-Co-LTD/platform-core/pull/3189), [2859b49](https://github.com/MYTech-Co-LTD/platform-core/commit/2859b49209a37ae85568396098330145fe0ae307))
+
+
 ## [0.442.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.7...v0.442.0) - 2026-12-06
 - 【新增】data: 业务监控细粒度——选字段、设范围、按维度逐组判定 ([#3188](https://github.com/MYTech-Co-LTD/platform-core/pull/3188), [95f95e3](https://github.com/MYTech-Co-LTD/platform-core/commit/95f95e375bd91bb1287d89d3b138e13b94320827))
 
