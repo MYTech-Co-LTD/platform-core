@@ -85,10 +85,13 @@ checked as (
         t.t_sale::numeric(20,2)        as src_sale,
         f.net_amount::numeric(20,2)    as cur_net,
         t.t_net::numeric(20,2)         as src_net,
-        abs(f.sale_amount - t.t_sale)  as sale_resid,
-        abs(f.net_amount - t.t_net)    as net_resid,
+        abs(f.sale_amount::numeric(20,2) - t.t_sale::numeric(20,2)) as sale_resid,
+        abs(f.net_amount::numeric(20,2) - t.t_net::numeric(20,2))   as net_resid,
         case when t.src = 'recon' then 0.5 else 2.0 end as tol,
-        (select max(abs(b.diff)) from {{ ref('recon_break') }} b
+        -- ⚠️ 必须 cast：`recon_break.diff` 经 pg_duckdb 落库后是无精度 numeric，
+        --    DuckDB 跨引擎 abs() 会直接拒整条计划（2026-12-05 凌晨 a1 实测：
+        --    `DuckDB requires the precision of a NUMERIC to be set`）。
+        (select max(abs(b.diff::numeric(20,2))) from {{ ref('recon_break') }} b
           where cast(b.system_book as varchar) = cast(c.system_book as varchar)
             and b.bizday = c.bizday and cast(b.branch_num as text) = cast(c.branch_num as text)
             and b.control = 'caliber_net' and coalesce(b.reason_code, '') <> '')    as named_net_break
