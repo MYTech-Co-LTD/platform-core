@@ -80,6 +80,18 @@ truth as (
            and cast(f.branch_num as text) = it.bn and f.source_sale is not null
     )
 ),
+-- 具名缺口：预聚合成 CTE 再 LEFT JOIN（原来是相关子查询——跨引擎计划会拒，
+-- 且逐行重扫 recon_break；聚合后每店日一行）。cast 到 numeric(20,2) 同前。
+named as (
+    select
+        cast(system_book as varchar) as sb,
+        bizday,
+        cast(branch_num as text)     as bn,
+        cast(max(abs(diff::numeric(20,2))) as numeric(20,2)) as nb
+    from {{ ref('recon_break') }}
+    where control = 'caliber_net' and coalesce(reason_code, '') <> ''
+    group by 1, 2, 3
+),
 checked as (
     select
         c.system_book, c.bizday, c.branch_num, c.orders, t.src,
@@ -90,13 +102,7 @@ checked as (
         abs(f.sale_amount::numeric(20,2) - t.t_sale::numeric(20,2)) as sale_resid,
         abs(f.net_amount::numeric(20,2) - t.t_net::numeric(20,2))   as net_resid,
         case when t.src = 'recon' then 0.5 else 2.0 end as tol,
-        -- ⚠️ 必须 cast：`recon_break.diff` 经 pg_duckdb 落库后是无精度 numeric，
-        --    DuckDB 跨引擎 abs() 会直接拒整条计划（2026-12-05 凌晨 a1 实测：
-        --    `DuckDB requires the precision of a NUMERIC to be set`）。
-        (select max(abs(b.diff::numeric(20,2))) from {{ ref('recon_break') }} b
-          where cast(b.system_book as varchar) = cast(c.system_book as varchar)
-            and b.bizday = c.bizday and cast(b.branch_num as text) = cast(c.branch_num as text)
-            and b.control = 'caliber_net' and coalesce(b.reason_code, '') <> '')    as named_net_break
+        nm.nb                          as named_net_break
     from classified c
     join {{ ref('fct_retail_sale') }} f
       on cast(f.system_book as varchar) = c.system_book
@@ -104,6 +110,8 @@ checked as (
      and f.branch_num = c.branch_num
     join truth t
       on t.sb = c.system_book and t.bizday = c.bizday and t.bn = cast(c.branch_num as text)
+    left join named nm
+      on nm.sb = c.system_book and nm.bizday = c.bizday and nm.bn = cast(c.branch_num as text)
     where c.bizday >= CAST(now() AT TIME ZONE 'Asia/Shanghai' AS DATE) - 180
 )
 select
