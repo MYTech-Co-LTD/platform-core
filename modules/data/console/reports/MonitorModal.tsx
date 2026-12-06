@@ -6,10 +6,32 @@
 import { useState } from 'react'
 import { Alert, Button, Input, InputNumber, Modal, Select, Space, Typography, message } from 'antd'
 
+/**
+ * 面板 → 维度键（分组 / 范围的可选项）。面板类型在这里只当作结构看：
+ * 层级表的维度在各层 `levels[].dims` 里，其它面板在 `dims`。
+ */
+export function dimsOfPanel(panel: unknown): string[] {
+  if (panel === null || typeof panel !== 'object') return []
+  const out: string[] = []
+  const p = panel as { dims?: unknown; levels?: unknown }
+  if (Array.isArray(p.dims)) for (const d of p.dims) if (typeof d === 'string') out.push(d)
+  if (Array.isArray(p.levels)) {
+    for (const lv of p.levels) {
+      const dims = (lv as { dims?: unknown } | null)?.dims
+      if (Array.isArray(dims)) for (const d of dims) if (typeof d === 'string') out.push(d)
+    }
+  }
+  return [...new Set(out)]
+}
+
 export interface MonitorButtonProps {
   reportId: string
   panelIndex: number
   panelTitle: string
+  /** 多度量面板的列（没有 = 单指标面板，不需要选列）。 */
+  measures?: ReadonlyArray<{ metricId: string; label?: string }>
+  /** 面板已声明的维度（分组 / 范围的可选项，服务端还会按指标粒度再验一次）。 */
+  dims?: readonly string[]
 }
 
 const CADENCE_OPTIONS = [
@@ -20,9 +42,12 @@ const CADENCE_OPTIONS = [
   { value: 21600, label: '6 小时' },
 ]
 
-export function MonitorButton({ reportId, panelIndex, panelTitle }: MonitorButtonProps) {
+export function MonitorButton({ reportId, panelIndex, panelTitle, measures, dims }: MonitorButtonProps) {
   const [open, setOpen] = useState(false)
   const [name, setName] = useState(`${panelTitle}监控`)
+  const [measureMetricId, setMeasureMetricId] = useState<string | null>(null)
+  const [groupBy, setGroupBy] = useState<string | null>(null)
+  const [filterRows, setFilterRows] = useState<Array<{ key: string; value: string }>>([])
   const [verdict, setVerdict] = useState<'missing' | 'stale' | 'threshold'>('missing')
   const [op, setOp] = useState<'gt' | 'gte' | 'lt' | 'lte' | 'eq'>('gt')
   const [thresholdValue, setThresholdValue] = useState<number>(0)
@@ -36,6 +61,9 @@ export function MonitorButton({ reportId, panelIndex, panelTitle }: MonitorButto
 
   const reset = () => {
     setName(`${panelTitle}监控`)
+    setMeasureMetricId(null)
+    setGroupBy(null)
+    setFilterRows([])
     setVerdict('missing')
     setOp('gt')
     setThresholdValue(0)
@@ -53,6 +81,13 @@ export function MonitorButton({ reportId, panelIndex, panelTitle }: MonitorButto
     }
     setSaving(true)
     try {
+      const filters: Record<string, string> = {}
+      for (const row of filterRows) {
+        const k = row.key.trim()
+        const v = row.value.trim()
+        if (k === '' || v === '') continue
+        filters[k] = v
+      }
       const res = await fetch('/api/modules/data/monitors', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -61,6 +96,9 @@ export function MonitorButton({ reportId, panelIndex, panelTitle }: MonitorButto
           targetKind: 'report_panel',
           reportId,
           panelIndex,
+          ...(measureMetricId === null ? {} : { measureMetricId }),
+          ...(groupBy === null ? {} : { groupBy }),
+          ...(Object.keys(filters).length === 0 ? {} : { filters }),
           verdict,
           ...(verdict === 'threshold' ? { operator: op, threshold: thresholdValue } : {}),
           windowDays,
@@ -105,6 +143,17 @@ export function MonitorButton({ reportId, panelIndex, panelTitle }: MonitorButto
             <Typography.Text>名称</Typography.Text>
             <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} />
           </div>
+          {measures !== undefined && measures.length > 1 ? (
+            <div>
+              <Typography.Text>监控哪一列</Typography.Text>
+              <Select
+                value={measureMetricId ?? measures[0]!.metricId}
+                onChange={setMeasureMetricId}
+                style={{ width: 220 }}
+                options={measures.map((m) => ({ value: m.metricId, label: m.label ?? m.metricId }))}
+              />
+            </div>
+          ) : null}
           <Space size={12} wrap>
             <div>
               <Typography.Text>判据</Typography.Text>
@@ -134,6 +183,19 @@ export function MonitorButton({ reportId, panelIndex, panelTitle }: MonitorButto
                 <InputNumber value={thresholdValue} onChange={(v) => setThresholdValue(v ?? 0)} />
               </Space>
             ) : null}
+            {verdict === 'threshold' ? (
+              <div>
+                <Typography.Text>分组（逐组判定）</Typography.Text>
+                <Select
+                  allowClear
+                  placeholder="不分组：整面板一个阈值"
+                  value={groupBy}
+                  onChange={(v) => setGroupBy(v ?? null)}
+                  style={{ width: 200 }}
+                  options={(dims ?? []).map((d) => ({ value: d, label: d }))}
+                />
+              </div>
+            ) : null}
             <div>
               <Typography.Text>窗口（天）</Typography.Text>
               <InputNumber min={1} max={30} value={windowDays} onChange={(v) => setWindowDays(v ?? 1)} />
@@ -148,6 +210,29 @@ export function MonitorButton({ reportId, panelIndex, panelTitle }: MonitorButto
               <Select value={cadenceSecs} onChange={setCadenceSecs} style={{ width: 120 }} options={CADENCE_OPTIONS} />
             </div>
           </Space>
+          <div>
+            <Typography.Text>数据范围（可选，键=值）</Typography.Text>
+            <Space direction="vertical" size={6} style={{ width: '100%' }}>
+              {filterRows.map((row, idx) => (
+                <Space key={idx} size={6}>
+                  <Input
+                    placeholder="参数键，如 branch_num"
+                    value={row.key}
+                    style={{ width: 180 }}
+                    onChange={(e) => setFilterRows(filterRows.map((r, i) => (i === idx ? { ...r, key: e.target.value } : r)))}
+                  />
+                  <Input
+                    placeholder="值，如 142"
+                    value={row.value}
+                    style={{ width: 180 }}
+                    onChange={(e) => setFilterRows(filterRows.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r)))}
+                  />
+                  <Button size="small" onClick={() => setFilterRows(filterRows.filter((_, i) => i !== idx))}>删</Button>
+                </Space>
+              ))}
+              <Button size="small" onClick={() => setFilterRows([...filterRows, { key: '', value: '' }])}>加范围</Button>
+            </Space>
+          </div>
           <div>
             <Typography.Text>收件人（用户名，逗号分隔）</Typography.Text>
             <Input value={recipients} onChange={(e) => setRecipients(e.target.value)} placeholder="例如 alice, bob" />

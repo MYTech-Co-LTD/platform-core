@@ -58,3 +58,19 @@ describe('monitorEventOf', () => {
       .toThrow(/notify is null/)
   })
 })
+
+describe('monitorEventOf · 逐组判定（2026-12-06）', () => {
+  it('★ 只带组名，不带组值', () => {
+    const e = monitorEventOf(M, fired, {
+      verdict: 'threshold', value: 50, watermarkRef: null,
+      groups: [{ group: '西部战区', value: 50 }, { group: '东部战区', value: 12 }],
+    }, ['alice'])
+    expect(e.payload.groups).toBe('西部战区、东部战区')
+    expect(JSON.stringify(e.payload)).not.toContain('50')
+  })
+
+  it('没有越界组 ⇒ payload 不带 groups 键', () => {
+    const e = monitorEventOf(M, fired, { verdict: 'ok', value: 100, watermarkRef: null }, ['alice'])
+    expect(Object.hasOwn(e.payload, 'groups')).toBe(false)
+  })
+})

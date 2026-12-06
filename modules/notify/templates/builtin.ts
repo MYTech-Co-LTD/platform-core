@@ -298,7 +298,7 @@ export const BUILTIN_TEMPLATES: BuiltinTemplate[] = [
     contents: {
       in_app: {
         title: '监控触发：{{name}}',
-        body: '判据 {{verdict}}，窗口 {{windowDays}} 天。有异常，请登录查看。',
+        body: '判据 {{verdict}}，窗口 {{windowDays}} 天。{{#groups}}越界分组：{{groups}}。{{/groups}}有异常，请登录查看。',
         link: '{{link}}',
       },
     },

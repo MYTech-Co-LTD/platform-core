@@ -128,6 +128,7 @@ async function main() {
           org,
           verdict: outcome.verdict,
           value: 'value' in outcome ? outcome.value ?? null : null,
+          groups: outcome.groups ?? null,
           watermarkRef: outcome.watermarkRef ?? null,
           stateAfter: tr.state,
           notified,

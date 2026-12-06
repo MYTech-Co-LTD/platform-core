@@ -25,6 +25,16 @@ export interface NewMonitorInput {
   metricId?: string | null
   reportId?: string | null
   panelIndex?: number | null
+  /**
+   * 报表面板的**列**：多度量面板（商品 TOP / 类别出库等）没有单一 metricId，
+   * 用这一列指定要监控哪个度量。null = 面板自带 metricId（单指标面板）。
+   */
+  measureMetricId?: string | null
+  /**
+   * 逐组判定的分组维度（粒度里的列名，如 branch_num / region_l1 / category）。
+   * 只在 threshold 下有效；null = 整面板合计一个阈值。
+   */
+  groupBy?: string | null
   filters?: Record<string, unknown>
   verdict: MonitorVerdict
   /** 仅 threshold：比较算子（闭集）。 */
@@ -48,9 +58,10 @@ export type MonitorValidationError =
   | 'MONITOR_WINDOW_INVALID'
   | 'MONITOR_CADENCE_TOO_SHORT'
   | 'MONITOR_RECIPIENTS_INVALID'
+  | 'MONITOR_GROUP_UNSUPPORTED'
 
 export type ValidationResult =
-  | { ok: true; value: NewMonitorInput & { windowDays: number; cooldownSecs: number; channelPolicy: MonitorChannelPolicy; filters: Record<string, unknown> } }
+  | { ok: true; value: NewMonitorInput & { windowDays: number; cooldownSecs: number; channelPolicy: MonitorChannelPolicy; filters: Record<string, unknown>; measureMetricId: string | null; groupBy: string | null } }
   | { ok: false; code: MonitorValidationError; message: string }
 
 export const MONITOR_MIN_CADENCE_SECS = 300
@@ -94,6 +105,27 @@ export function validateNewMonitor(input: NewMonitorInput): ValidationResult {
     }
   }
 
+  // 字段（多度量面板的列）：只对报表面板有意义；给了就必须是非空字符串。
+  if (input.measureMetricId !== undefined && input.measureMetricId !== null) {
+    if (typeof input.measureMetricId !== 'string' || input.measureMetricId.trim() === '') {
+      return { ok: false, code: 'MONITOR_TARGET_INVALID', message: 'measureMetricId 必须是非空字符串' }
+    }
+    if (input.targetKind !== 'report_panel') {
+      return { ok: false, code: 'MONITOR_TARGET_INVALID', message: 'measureMetricId 只用于报表面板' }
+    }
+  }
+
+  // 分组逐组判定：只对 threshold 有意义（missing/stale 是「有没有 / 新不新」，分不分组都一样）。
+  const groupBy = input.groupBy ?? null
+  if (groupBy !== null) {
+    if (typeof groupBy !== 'string' || !/^[a-z_][a-z0-9_]{0,63}$/.test(groupBy)) {
+      return { ok: false, code: 'MONITOR_GROUP_UNSUPPORTED', message: 'groupBy 必须是粒度列名（小写字母/数字/下划线）' }
+    }
+    if (input.verdict !== 'threshold') {
+      return { ok: false, code: 'MONITOR_GROUP_UNSUPPORTED', message: '只有阈值监控可以按维度分组' }
+    }
+  }
+
   const windowDays = input.windowDays ?? 1
   if (!Number.isInteger(windowDays) || windowDays < 1 || windowDays > 30) {
     return { ok: false, code: 'MONITOR_WINDOW_INVALID', message: '窗口天数必须在 1–30' }
@@ -131,6 +163,8 @@ export function validateNewMonitor(input: NewMonitorInput): ValidationResult {
       cooldownSecs: input.cooldownSecs ?? 3600,
       channelPolicy: input.channelPolicy ?? 'in_app',
       filters: input.filters ?? {},
+      measureMetricId: input.measureMetricId === undefined ? null : input.measureMetricId,
+      groupBy,
     },
   }
 }
@@ -170,6 +204,12 @@ export function staleThresholdOf(today: string, windowDays: number): string {
 
 /** 一次求值的结论（状态机与台账共用的闭集）。 */
 export type MonitorOutcome =
-  | { verdict: 'ok'; value?: number | null; watermarkRef: string | null }
-  | { verdict: 'missing' | 'stale' | 'threshold'; value: number | null; watermarkRef: string | null }
-  | { verdict: 'unknown'; error: string; watermarkRef: string | null }
+  | { verdict: 'ok'; value?: number | null; watermarkRef: string | null; groups?: MonitorGroupBreach[] }
+  | { verdict: 'missing' | 'stale' | 'threshold'; value: number | null; watermarkRef: string | null; groups?: MonitorGroupBreach[] }
+  | { verdict: 'unknown'; error: string; watermarkRef: string | null; groups?: MonitorGroupBreach[] }
+
+/** 逐组判定越界的组：组名 + 值（值只进台账，**不进通知**）。 */
+export interface MonitorGroupBreach {
+  group: string
+  value: number
+}

@@ -58,7 +58,7 @@ import { waterfallBarsOf } from './waterfall'
 import { RichText } from '../lib/rich-text'
 import { layoutItemsOf, layoutKeysOf, layoutOrderOf, validateLayoutItems, type LayoutItem } from '../../domain/report-layout'
 import { LayoutEditorModal, type LayoutEditorPanel } from './LayoutEditorModal'
-import { MonitorButton } from './MonitorModal'
+import { MonitorButton, dimsOfPanel } from './MonitorModal'
 
 type Panel = ReportSpec['panels'][number]
 
@@ -1562,7 +1562,13 @@ export default function ReportView({
           size="small"
           title={p.title}
           extra={p.chart === 'text' ? undefined : (
-            <MonitorButton reportId={reportId} panelIndex={i} panelTitle={p.title} />
+            <MonitorButton
+              reportId={reportId}
+              panelIndex={i}
+              panelTitle={p.title}
+              {...('measures' in p && p.measures !== undefined ? { measures: p.measures } : {})}
+              dims={dimsOfPanel(p)}
+            />
           )}
         >
           <PanelBody
