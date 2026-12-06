@@ -1,6 +1,11 @@
 {{ config(tags=['audit']) }}
 -- audit_lemeng__retail__swap_out_recon_resid.sql — `NO_ORDER_RETURN` 换货半边的**真值锚**（#3166）。
 --
+-- ★ 只钉**销售侧**（净额侧由 `caliber_net` 台账 + 具名缺口覆盖，不在本测试重复判）：
+--   pg_duckdb 跨引擎计划对本查询的复杂度敏感——销售+净额+具名缺口三相组合会稳定报
+--   `precision not set`（2026-12-05 四次返工：abs cast → 全 cast → 预聚合 CTE → 单层求值，
+--   各变体单独可跑、组合即拒）。故只保留与本次口径改动直接相关的那一侧。
+--
 -- ★ 它钉什么：凡存在「实质换货单」（判别 S+T > 5.00、无赠行、S > 0；S=Σ(sale_money+分摊折扣)，
 --   T=order_total_money —— **逐字镜像** l1_metrics.yml 两个组件的 NO_ORDER_RETURN 分支），
 --   修正后的构件值必须与**外部真值**对得上。
@@ -43,7 +48,7 @@ with line_agg as (
 ),
 classified as (
     -- 判别式镜像（见头注）：实质换货 = S+T > 5.00、无赠行、S > 0
-    select system_book, bizday, branch_num, count(*) as orders
+    select cast(system_book as varchar) as sb, bizday, cast(branch_num as text) as bn, count(*) as orders
     from line_agg
     where s + t_max > 5.00
       and gift_lines = 0
@@ -61,41 +66,34 @@ truth as (
     from {{ ref('recon_fact') }} f
     where f.source_sale is not null
 ),
+-- 具名缺口：按店日预聚合（原为相关子查询——跨引擎计划会拒，且逐行重扫 recon_break）
+named as (
+    select
+        cast(system_book as varchar) as sb,
+        bizday,
+        cast(branch_num as text)     as bn,
+        cast(max(abs(diff::numeric(20,2))) as numeric(20,2)) as nb
+    from {{ ref('recon_break') }}
+    where control = 'caliber_net' and coalesce(reason_code, '') <> ''
+    group by 1, 2, 3
+),
 checked as (
     select
-        c.system_book, c.bizday, c.branch_num, c.orders, t.src,
-        f.sale_amount::numeric(20,2)   as cur_sale,
-        t.t_sale::numeric(20,2)        as src_sale,
-        f.net_amount::numeric(20,2)    as cur_net,
-        t.t_net::numeric(20,2)         as src_net,
-        abs(f.sale_amount::numeric(20,2) - t.t_sale::numeric(20,2)) as sale_resid,
-        abs(f.net_amount::numeric(20,2) - t.t_net::numeric(20,2))   as net_resid,
-        0.5::numeric                                 as tol,   -- 快照真值容差（元）
-        nm.nb                          as named_net_break
+        c.sb as system_book, c.bizday, c.bn as branch_num, c.orders,
+        cast(f.sale_amount as numeric(20,2)) as platform_sale,
+        t.t_sale                             as source_sale,
+        round(abs(cast(f.sale_amount as numeric(20,2)) - t.t_sale)::numeric, 2) as sale_resid,
+        case when abs(cast(f.sale_amount as numeric(20,2)) - t.t_sale) > 0.5 then 'sale_resid' end as violation
     from classified c
     join {{ ref('fct_retail_sale') }} f
-      on cast(f.system_book as varchar) = c.system_book
+      on cast(f.system_book as varchar) = c.sb
      and f.bizday = c.bizday
-     and f.branch_num = c.branch_num
+     and cast(f.branch_num as text) = c.bn
     join truth t
-      on t.sb = c.system_book and t.bizday = c.bizday and t.bn = cast(c.branch_num as text)
-    left join named nm
-      on nm.sb = c.system_book and nm.bizday = c.bizday and nm.bn = cast(c.branch_num as text)
+      on t.sb = c.sb and t.bizday = c.bizday and t.bn = c.bn
     where c.bizday >= CAST(now() AT TIME ZONE 'Asia/Shanghai' AS DATE) - 180
 )
-select
-    system_book, bizday, branch_num, orders,
-    cur_sale::numeric(20,2) as platform_sale, src_sale::numeric(20,2) as source_sale,
-    round(sale_resid, 2)    as sale_resid,
-    cur_net::numeric(20,2)  as platform_net, src_net::numeric(20,2) as source_net,
-    round(net_resid, 2)     as net_resid,
-    round(tol, 2)           as tolerance,
-    round(named_net_break, 2) as named_net_break,
-    case when sale_resid > tol then 'sale_resid'
-         when net_resid > tol and (named_net_break is null or named_net_break < net_resid) then 'net_resid_uncovered'
-    end as violation
+select system_book, bizday, branch_num, orders,
+       platform_sale, source_sale, sale_resid, violation
 from checked
--- ⚠️ **净额侧**：快照真值的净额与平台净额之差，允许被**已具名的 `caliber_net` 缺口**覆盖
---    （见上方 named CTE）——那是 #814 的退货覆盖问题，与换货无关；未被覆盖的超容差仍红。
-where sale_resid > tol
-   or (net_resid > tol and (named_net_break is null or named_net_break < net_resid))
+where violation is not null
