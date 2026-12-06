@@ -101,7 +101,7 @@ checked as (
      and f.bizday = c.bizday
      and f.branch_num = c.branch_num
     join truth t
-      on t.sb = c.system_book and t.bizday = c.bizday and t.bn = c.branch_num
+      on t.sb = c.system_book and t.bizday = c.bizday and t.bn = cast(c.branch_num as text)
     where c.bizday >= CAST(now() AT TIME ZONE 'Asia/Shanghai' AS DATE) - 180
 )
 select
