@@ -17,12 +17,14 @@ sale as (
     select {{ month_key('bizday') }} as period, sum(net_amount)::numeric(20,2) as v
     from {{ ref('fct_retail_item_sale') }}
     where {{ month_key('bizday') }} < {{ sealed_period_cutoff() }}
+      and bizday < {{ audit_until_date() }}
     group by 1
 ),
 profit as (
     select {{ month_key('bizday') }} as period, sum(profit_money_no_coupon)::numeric(20,2) as v
     from {{ ref('fct_retail_item_profit') }}
     where {{ month_key('bizday') }} < {{ sealed_period_cutoff() }}
+      and bizday < {{ audit_until_date() }}
     group by 1
 ),
 outb as (
@@ -31,6 +33,7 @@ outb as (
            sum(g_gross)::numeric(20,2) as prof
     from {{ ref('fct_transfer_item') }}
     where {{ month_key('bizday') }} < {{ sealed_period_cutoff() }}
+      and bizday < {{ audit_until_date() }}
     group by 1
 )
 select m.period,
