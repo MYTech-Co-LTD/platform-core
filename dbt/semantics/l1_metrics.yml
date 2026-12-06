@@ -2824,6 +2824,56 @@ metrics:
     source: lemeng
     freshness_sla_days: 2
 
+  # ── 集团商品月榜（P3 S2 合并口径，2026-12-06）：item_code 为身份键，两账套同商品合并 ──
+  - name: 'lemeng:item_code:sale_amount'
+    label: 集团商品销售额
+    unit: 元
+    definition: >-
+      Σ(mart_item_code_monthly.sale_amount)；按 item_code（跨账套商品编码）聚合。
+      同一商品在两个账套的销售合并为一行，brand_names 记来源品牌。
+    expression: 'sum(mart_item_code_monthly.sale_amount)'
+    grain: [period, bizday, item_code, item_name, brand_names]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:item_code:sale_profit'
+    label: 集团商品毛利
+    unit: 元
+    definition: >-
+      Σ(mart_item_code_monthly.sale_profit)；来源 fct_retail_item_profit.profit_money_no_coupon。
+    expression: 'sum(mart_item_code_monthly.sale_profit)'
+    grain: [period, bizday, item_code, item_name, brand_names]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:item_code:out_amount'
+    label: 集团商品出库金额
+    unit: 元
+    definition: >-
+      Σ(mart_item_code_monthly.out_amount)；总仓配送出库，按 item_code 合并两账套。
+    expression: 'sum(mart_item_code_monthly.out_amount)'
+    grain: [period, bizday, item_code, item_name, brand_names]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
+  - name: 'lemeng:item_code:out_profit'
+    label: 集团商品出库毛利
+    unit: 元
+    definition: >-
+      Σ(mart_item_code_monthly.out_profit)；行级成本，不摊整单头成本。
+    expression: 'sum(mart_item_code_monthly.out_profit)'
+    grain: [period, bizday, item_code, item_name, brand_names]
+    owner: data-platform
+    tier: experimental
+    source: lemeng
+    freshness_sla_days: 2
+
   # ── 类别出库板块（P3 S4，2026-12-05）：期 × 类别（水果/标品/耗材/合计）──
   # 出库口径的品类分组（不是零售品类）；实际 = 配送 + 发往体系内门店的批发，按商品类别拆。
   - name: 'lemeng:goal_target:category_outbound_amt'

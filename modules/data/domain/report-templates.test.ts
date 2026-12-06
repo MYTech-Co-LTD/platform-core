@@ -137,11 +137,13 @@ describe('目标看板 P1 模板', () => {
     const table = out.spec.panels.find((p) => p.chart === 'table' && 'measures' in p && p.measures !== undefined) as { measures: Array<{ metricId: string }> }
     expect(table.measures[0]!.metricId).toBe('lemeng:goal_target:monthly_store_breakdown_store_sale')
     const itemTop = out.spec.panels.find((p) => p.chart === 'table' && p.title === '商品销售 TOP') as Extract<typeof out.spec.panels[number], { chart: 'table' }>
-    expect(itemTop.dims).toEqual(['system_book', 'item_num'])
+    // 集团口径（2026-12-06）：按 item_code 合并两账套，品牌列说明该商品在哪些品牌卖过。
+    expect(itemTop.dims).toEqual(['item_code', 'item_name', 'brand_names'])
     expect(itemTop.topN).toBe(20)
-    expect(itemTop.measures?.map((m) => m.metricId)).toEqual(['lemeng:retail:item_net_amount', 'lemeng:retail:item_profit'])
+    expect(itemTop.measures?.map((m) => m.metricId)).toEqual(['lemeng:item_code:sale_amount', 'lemeng:item_code:sale_profit'])
     const itemOut = out.spec.panels.find((p) => p.chart === 'table' && p.title === '商品出库 TOP') as Extract<typeof out.spec.panels[number], { chart: 'table' }>
-    expect(itemOut.measures?.map((m) => m.metricId)).toEqual(['lemeng:outbound:item_amount', 'lemeng:outbound:item_profit'])
+    expect(itemOut.dims).toEqual(['item_code', 'item_name', 'brand_names'])
+    expect(itemOut.measures?.map((m) => m.metricId)).toEqual(['lemeng:item_code:out_amount', 'lemeng:item_code:out_profit'])
     const category = out.spec.panels.find((p) => p.chart === 'table' && p.title === '类别出库') as Extract<typeof out.spec.panels[number], { chart: 'table' }>
     expect(category.dims).toEqual(['category'])
     expect(category.measures?.map((m) => m.metricId)).toEqual([

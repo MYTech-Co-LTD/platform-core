@@ -193,21 +193,22 @@ function goalDashboardSlots(): TemplateSlot[] {
       levels: GOAL_TREE.map((lv) => lv.level),
     },
     {
-      // 商品销售 TOP（P3 S2）：商品粒度、按金额降序取前 20；名称由展示层贴（item_num → item_name）。
+      // 商品销售 TOP（P3 S2 · 集团口径 2026-12-06）：item_code 为身份键合并两账套，
+      // 品牌列记「这个商品在哪些品牌卖过」；按金额降序取前 20。
       key: 'item_sale_top', label: '商品销售 TOP', chart: 'table', title: '商品销售 TOP', span: 24,
-      dims: ['system_book', 'item_num'], topN: 20,
+      dims: ['item_code', 'item_name', 'brand_names'], topN: 20,
       measures: [
-        { key: 'it_sale_amount', label: '销售额', format: 'currency', required: true },
-        { key: 'it_sale_profit', label: '毛利', format: 'currency' },
+        { key: 'itc_sale_amount', label: '销售额', format: 'currency', required: true },
+        { key: 'itc_sale_profit', label: '毛利', format: 'currency' },
       ],
     },
     {
-      // 商品出库 TOP（P3 S2）：总仓配送出库的商品粒度（无门店维），按金额降序取前 20。
+      // 商品出库 TOP（P3 S2 · 集团口径 2026-12-06）：总仓配送出库，按 item_code 合并两账套。
       key: 'item_out_top', label: '商品出库 TOP', chart: 'table', title: '商品出库 TOP', span: 24,
-      dims: ['system_book', 'item_num'], topN: 20,
+      dims: ['item_code', 'item_name', 'brand_names'], topN: 20,
       measures: [
-        { key: 'it_out_amount', label: '出库金额', format: 'currency', required: true },
-        { key: 'it_out_profit', label: '出库毛利', format: 'currency' },
+        { key: 'itc_out_amount', label: '出库金额', format: 'currency', required: true },
+        { key: 'itc_out_profit', label: '出库毛利', format: 'currency' },
       ],
     },
     {
@@ -285,10 +286,10 @@ export const GOAL_DASHBOARD_VALUES: Readonly<Record<string, string>> = {
   brand_outbound_profit: GOAL_DASH.store('outbound_profit_actual'),
   brand_outbound_margin: GOAL_DASH.store('outbound_margin'),
   // 商品 TOP（P3 S2）
-  it_sale_amount: 'lemeng:retail:item_net_amount',
-  it_sale_profit: 'lemeng:retail:item_profit',
-  it_out_amount: 'lemeng:outbound:item_amount',
-  it_out_profit: 'lemeng:outbound:item_profit',
+  itc_sale_amount: 'lemeng:item_code:sale_amount',
+  itc_sale_profit: 'lemeng:item_code:sale_profit',
+  itc_out_amount: 'lemeng:item_code:out_amount',
+  itc_out_profit: 'lemeng:item_code:out_profit',
   // 类别出库（P3 S4）
   cat_target_amt: 'lemeng:goal_target:category_outbound_amt',
   cat_amount: 'lemeng:goal:category_outbound_amount',
