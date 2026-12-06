@@ -28,7 +28,7 @@ function hasManage(c: Context<ModuleVars>): boolean {
 }
 
 const BODY_KEYS = new Set([
-  'name', 'targetKind', 'metricId', 'reportId', 'panelIndex', 'filters', 'verdict',
+  'name', 'targetKind', 'metricId', 'reportId', 'panelIndex', 'measureMetricId', 'groupBy', 'filters', 'verdict',
   'operator', 'threshold', 'windowDays', 'minBreachEvals', 'cadenceSecs', 'cooldownSecs', 'recipients', 'channelPolicy',
 ])
 
@@ -65,6 +65,8 @@ export function registerMonitors(r: ModuleHono, ctx: RouteCtx): void {
       metricId: body.metricId,
       reportId: body.reportId,
       panelIndex: body.panelIndex,
+      measureMetricId: body.measureMetricId,
+      groupBy: body.groupBy,
       filters: body.filters,
       verdict: body.verdict,
       operator: body.operator,
@@ -91,12 +93,48 @@ export function registerMonitors(r: ModuleHono, ctx: RouteCtx): void {
       }
       targetMetricTotalable = row.totalable === true
     } else {
-      const panel = await panelTargetOf(ctx.pool, org, v.value.reportId!, v.value.panelIndex!)
+      const panel = await panelTargetOf(
+        ctx.pool, org, v.value.reportId!, v.value.panelIndex!, v.value.measureMetricId,
+      )
       if (panel === null) {
         return c.json({ error: 'MONITOR_TARGET_INVALID', detail: 'panel_has_no_metric' }, 400)
       }
       const catalog = await loadMergedCatalog(ctx.pool, org)
       targetMetricTotalable = catalog.find((m) => m.id === panel.metricId)?.totalable === true
+    }
+
+    // 细粒度：字段必须落在目标指标上；分组维度与过滤参数都在创建期验死，
+    // 否则只会变成「每轮求值都 unknown」，用户看不到原因（静默失约）。
+    {
+      const catalog = await loadMergedCatalog(ctx.pool, org)
+      let targetMetricId: string | null = v.value.targetKind === 'metric' ? (v.value.metricId ?? null) : null
+      if (v.value.targetKind === 'report_panel') {
+        const panel = await panelTargetOf(
+          ctx.pool, org, v.value.reportId!, v.value.panelIndex!, v.value.measureMetricId,
+        )
+        targetMetricId = panel?.metricId ?? null
+      }
+      const def = targetMetricId === null ? undefined : catalog.find((m) => m.id === targetMetricId)
+      if (def === undefined) {
+        return c.json({ error: 'MONITOR_TARGET_INVALID', detail: 'metric_not_declared' }, 400)
+      }
+      if (v.value.groupBy !== null) {
+        const grain = def.groupBy.split(',').map((x) => x.trim()).filter((x) => x !== '')
+        if (!grain.includes(v.value.groupBy)) {
+          return c.json({
+            error: 'MONITOR_GROUP_UNSUPPORTED',
+            detail: `groupBy 不在 ${targetMetricId} 的粒度里（可选：${grain.join(' / ')}）`,
+          }, 400)
+        }
+      }
+      const unknownFilters = Object.keys(v.value.filters)
+        .filter((k) => def.params[k] === undefined)
+      if (unknownFilters.length > 0) {
+        return c.json({
+          error: 'MONITOR_FILTER_UNKNOWN',
+          detail: `${unknownFilters.join(',')}（可选：${Object.keys(def.params).join(' / ') || '无'}）`,
+        }, 400)
+      }
     }
     // 阈值只对可加指标有意义（比率/去重没有「合计」可比较）；求值期还会再兜一次 unknown。
     if (v.value.verdict === 'threshold' && targetMetricTotalable !== true) {

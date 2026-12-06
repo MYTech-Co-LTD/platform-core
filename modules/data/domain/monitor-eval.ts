@@ -24,8 +24,10 @@ export interface MonitorEvalDeps {
   wh: SqlExecutor
   /** 平台池：读指标词表与报表 spec。 */
   pool: Pool
-  /** 面板 → 指标（可注入，默认读 data.reports.spec）。 */
-  resolvePanel?: (org: string, reportId: string, panelIndex: number) => Promise<PanelTarget | null>
+  /** 面板 → 指标（可注入，默认读 data.reports.spec）。第 4 参 = 多度量面板的列。 */
+  resolvePanel?: (
+    org: string, reportId: string, panelIndex: number, measureMetricId: string | null,
+  ) => Promise<PanelTarget | null>
   /** 词表加载（可注入；默认 loadMergedCatalog）。tick 按 org 复用同一份。 */
   loadCatalog?: (org: string) => Promise<MetricRow[]>
   now?: () => Date
@@ -43,9 +45,16 @@ export function monitorRequester(org: string, createdBy: string): Requester {
   }
 }
 
-/** 默认面板解析：data.reports.spec.panels[panelIndex]（文本/AI 面板没有数据面 ⇒ null）。 */
+/**
+ * 默认面板解析：data.reports.spec.panels[panelIndex]（文本/AI 面板没有数据面 ⇒ null）。
+ *
+ * 多度量面板（商品 TOP / 类别出库等）没有单一 `metricId`，只有 `measures[]`：
+ * `measureMetricId` 指定要监控哪一列；未指定时取第一列（老监控的最大兼容面）。
+ * 单指标面板若给了不一致的 measureMetricId ⇒ null（不静默换成另一列）。
+ */
 export async function panelTargetOf(
   pool: Pool, org: string, reportId: string, panelIndex: number,
+  measureMetricId: string | null = null,
 ): Promise<PanelTarget | null> {
   const { rows } = await pool.query<{ spec: { panels?: Array<Record<string, unknown>> } | null }>(
     'select spec from data.reports where org = $1 and id = $2', [org, reportId],
@@ -55,10 +64,22 @@ export async function panelTargetOf(
   const p = panels[panelIndex]
   if (!p || typeof p !== 'object') return null
   if (p.chart === 'text' || p.chart === 'ai_text') return null
-  const metricId = typeof p.metricId === 'string' ? p.metricId : ''
-  if (metricId === '') return null
   const args = (p.args ?? {}) as Record<string, unknown>
-  return { metricId, args }
+  const single = typeof p.metricId === 'string' ? p.metricId : ''
+  if (single !== '') {
+    if (measureMetricId !== null && measureMetricId !== single) return null
+    return { metricId: single, args }
+  }
+  const measures = Array.isArray(p.measures) ? p.measures : []
+  if (measures.length === 0) return null
+  const pick = measureMetricId === null
+    ? measures[0]
+    : measures.find((m) => typeof m === 'object' && m !== null
+      && (m as { metricId?: unknown }).metricId === measureMetricId)
+  if (pick === undefined || typeof pick !== 'object' || pick === null) return null
+  const chosen = (pick as { metricId?: unknown }).metricId
+  if (typeof chosen !== 'string' || chosen === '') return null
+  return { metricId: chosen, args }
 }
 
 /** 阈值比较（导出供真值表测试）。未知算子恒 false（创建期已拦，这里是防御）。 */
@@ -97,10 +118,11 @@ export async function evaluateMonitor(deps: MonitorEvalDeps, m: MonitorRow): Pro
       metricId = m.metricId ?? ''
       if (metricId === '') return { verdict: 'unknown', error: 'metric_id_missing', watermarkRef: null }
     } else {
-      const resolve = deps.resolvePanel ?? ((o, r, i) => panelTargetOf(deps.pool, o, r, i))
+      const resolve = deps.resolvePanel
+        ?? ((o, r, i, mm) => panelTargetOf(deps.pool, o, r, i, mm))
       const target = m.reportId === null || m.panelIndex === null
         ? null
-        : await resolve(m.org, m.reportId, m.panelIndex)
+        : await resolve(m.org, m.reportId, m.panelIndex, m.measureMetricId)
       if (target === null) return { verdict: 'unknown', error: 'panel_target_missing', watermarkRef: null }
       metricId = target.metricId
       extraArgs = target.args
@@ -141,10 +163,52 @@ export async function evaluateMonitor(deps: MonitorEvalDeps, m: MonitorRow): Pro
     }
   }
 
-  // ③′ threshold：可加指标的窗口合计 vs 阈值（不猜口径：只认 authorize 给的 totalSql）
+  // ③′ threshold：窗口聚合值与阈值比较。
+  //    · 未分组（groupBy=null）：用 authorize 给的 totalSql（合计 = 全量行的和，不被 LIMIT 骗过）；
+  //    · 分组（groupBy 有值）：按该维度切片查询，**逐组**比较——每个门店/战区/品类各自判，
+  //      只把越界的组记进 outcome.groups（通知里只带组名，不带数值，spec §9）。
   if (m.verdict === 'threshold') {
+    const threshold = m.threshold === null ? Number.NaN : Number(m.threshold)
+    const operator = m.operator ?? ''
+    if (!Number.isFinite(threshold)) {
+      return { verdict: 'unknown', error: 'threshold_not_configured', watermarkRef: null }
+    }
     const bizdayT: DateRange = { from: window.start, to: window.end }
     const argsT: Record<string, unknown> = { ...extraArgs, ...m.filters, bizday: bizdayT }
+
+    if (m.groupBy !== null) {
+      try {
+        const defsT = catalog as MetricDef[]
+        const auth = authorize(
+          defsT, monitorRequester(m.org, m.createdBy), metricId, argsT, defsT,
+          { dimensions: [m.groupBy] },
+        )
+        if (!auth.ok) return { verdict: 'unknown', error: `authz:${auth.reason}`, watermarkRef: null }
+        const out = await deps.wh(auth.plan.sql)
+        const gIdx = out.columns.indexOf(m.groupBy)
+        const vIdx = out.columns.indexOf('value')
+        if (gIdx < 0 || vIdx < 0) {
+          return { verdict: 'unknown', error: 'grouped_shape_unexpected', watermarkRef: null }
+        }
+        /** @type {Array<{ group: string, value: number }>} */
+        const breaches: Array<{ group: string; value: number }> = []
+        for (const row of out.rows) {
+          const raw = row[vIdx]
+          const v = raw === null || raw === undefined ? Number.NaN : Number(raw)
+          if (!Number.isFinite(v)) continue
+          if (!thresholdHit(v, operator, threshold)) continue
+          breaches.push({ group: String(row[gIdx] ?? ''), value: v })
+        }
+        // 越界多的排前面（等值用组名兜底，保证台账可复现）。
+        breaches.sort((a, b) => (b.value - a.value) || a.group.localeCompare(b.group))
+        return breaches.length > 0
+          ? { verdict: 'threshold', value: breaches[0]!.value, groups: breaches, watermarkRef: null }
+          : { verdict: 'ok', value: null, watermarkRef: null }
+      } catch (err) {
+        return { verdict: 'unknown', error: errText(err), watermarkRef: null }
+      }
+    }
+
     let totalSql: string | undefined
     try {
       const defsT = catalog as MetricDef[]
@@ -162,11 +226,6 @@ export async function evaluateMonitor(deps: MonitorEvalDeps, m: MonitorRow): Pro
       const value = raw === null || raw === undefined ? Number.NaN : Number(raw)
       if (!Number.isFinite(value)) {
         return { verdict: 'unknown', error: 'threshold_value_unavailable', watermarkRef: null }
-      }
-      const threshold = m.threshold === null ? Number.NaN : Number(m.threshold)
-      const operator = m.operator ?? ''
-      if (!Number.isFinite(threshold)) {
-        return { verdict: 'unknown', error: 'threshold_not_configured', watermarkRef: null }
       }
       return thresholdHit(value, operator, threshold)
         ? { verdict: 'threshold', value, watermarkRef: null }

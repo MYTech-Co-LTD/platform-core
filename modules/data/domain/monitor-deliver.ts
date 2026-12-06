@@ -71,6 +71,10 @@ export function monitorEventOf(
   // fired / resolved 都带窗口（模板要用）；水位来源只在 fired 有意义。
   if (tr.notify !== 'disabled') payload.windowDays = m.windowDays
   if (tr.notify === 'fired' && outcome.watermarkRef !== null) payload.watermarkRef = outcome.watermarkRef
+  // 逐组判定：只带**组名**（如「西部战区」），不带值——通知 payload 的数值红线见文件头注。
+  if (tr.notify === 'fired' && outcome.groups !== undefined && outcome.groups.length > 0) {
+    payload.groups = outcome.groups.map((g) => g.group).join('、')
+  }
   return {
     eventKey: EVENT_KEY_OF[tr.notify],
     // state + state_since = 这次跃迁的身份；重试同一轮不会重复发。

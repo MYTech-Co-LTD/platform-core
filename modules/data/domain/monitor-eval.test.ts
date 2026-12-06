@@ -41,7 +41,7 @@ function metricRow(over: Partial<MetricRow> = {}): MetricRow {
 function monitorRow(over: Partial<MonitorRow> = {}): MonitorRow {
   return {
     id: '1', org: 'org-mon-eval', name: '夹具', targetKind: 'metric',
-    metricId: 'mon.metric', reportId: null, panelIndex: null, filters: {},
+    metricId: 'mon.metric', reportId: null, panelIndex: null, filters: {}, measureMetricId: null, groupBy: null,
     verdict: 'missing', operator: null, threshold: null,
     windowDays: 1, minBreachEvals: 1, consecutiveBreach: 0,
     cadenceSecs: 300, cooldownSecs: 3600,
@@ -180,5 +180,57 @@ describe('evaluateMonitor · threshold（W7-V2a）', () => {
     const out = await evaluateMonitor(
       deps(sink([[null]]), { loadCatalog: async () => [metricRow({ totalable: true })] }), M_T)
     expect(out.verdict).toBe('unknown')
+  })
+})
+
+describe('evaluateMonitor · 分组逐组判定（2026-12-06）', () => {
+  const groupedMetric = () => metricRow({
+    totalable: true,
+    groupBy: 'bizday, branch_num',
+    selectSql: 'select bizday, branch_num, sum(x) as value from t group by 1, 2',
+  })
+  const M_G = monitorRow({
+    verdict: 'threshold', operator: 'lt', threshold: '80', groupBy: 'branch_num',
+  })
+  const grouped = (rows: unknown[][]) => async () => ({ columns: ['branch_num', 'value'], rows })
+
+  it('★ 只把越界的组记进 groups（其余组不告警）', async () => {
+    const out = await evaluateMonitor(
+      deps(grouped([['142', 50], ['143', 95], ['144', 79.5]]), { loadCatalog: async () => [groupedMetric()] }),
+      M_G,
+    )
+    expect(out.verdict).toBe('threshold')
+    // 越界组按值降序（组值只进台账，不进通知）；等值再按组名兜底。
+    expect((out as { groups?: Array<{ group: string; value: number }> }).groups).toEqual([
+      { group: '144', value: 79.5 },
+      { group: '142', value: 50 },
+    ])
+  })
+
+  it('没有组越界 ⇒ ok（value 为 null，不伪造一个合计值）', async () => {
+    const out = await evaluateMonitor(
+      deps(grouped([['142', 120], ['143', 95]]), { loadCatalog: async () => [groupedMetric()] }),
+      M_G,
+    )
+    expect(out).toMatchObject({ verdict: 'ok', value: null })
+    expect((out as Extract<MonitorOutcome, { verdict: 'ok' }>).groups).toBeUndefined()
+  })
+
+  it('分组列不在结果里 ⇒ unknown（形状不符不猜）', async () => {
+    const out = await evaluateMonitor(
+      deps(async () => ({ columns: ['x'], rows: [[1]] }), { loadCatalog: async () => [groupedMetric()] }),
+      M_G,
+    )
+    expect(out.verdict).toBe('unknown')
+    expect((out as Extract<MonitorOutcome, { verdict: 'unknown' }>).error).toBe('grouped_shape_unexpected')
+  })
+
+  it('不可加指标分组 ⇒ unknown:authz（授权层拒绝子集再聚合）', async () => {
+    const out = await evaluateMonitor(
+      deps(grouped([['142', 1]]), { loadCatalog: async () => [metricRow({ totalable: false })] }),
+      M_G,
+    )
+    expect(out.verdict).toBe('unknown')
+    expect((out as Extract<MonitorOutcome, { verdict: 'unknown' }>).error).toContain('authz:')
   })
 })
