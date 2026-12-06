@@ -155,8 +155,15 @@ describe('declarationsFromYaml：语义事实源 → L1 行', () => {
       // 租户主体列是 `org`（authz 注入），grain 里刻意不带 system_book ⇒ 如实无此参数。
       // 非 lemeng 源若真在 grain 里带了 system_book，说明要么写错了列、要么该源已引入账套维度
       // ——两种都要人看一眼，所以这里也红。
-      if (row.sourceSystem === 'lemeng') {
+      // 集团商品榜（2026-12-06）：按 item_code **跨账套合并**，grain 里没有 system_book
+      // ⇒ 参数面如实没有它（按账套过滤会把这行拆成两行，与口径相反）。例外是显式的、
+      // 只认这个前缀；其它 lemeng 指标仍必须带 system_book。
+      const crossBook = row.id.startsWith('lemeng:item_code:')
+      if (row.sourceSystem === 'lemeng' && !crossBook) {
         expect(row.params.system_book, `${row.id} 缺 system_book 参数`).toEqual({ column: 'system_book', type: 'string' })
+      } else if (row.sourceSystem === 'lemeng') {
+        expect(row.params.system_book, `${row.id} 是跨账套合并指标，不该出 system_book 参数`).toBeUndefined()
+        expect(grain.includes('system_book'), `${row.id} 是跨账套合并指标，grain 里不该有 system_book`).toBe(false)
       } else {
         expect(grain.includes('system_book'), `${row.id}（源 ${row.sourceSystem}）没有账套维度，grain 里不该有 system_book`).toBe(false)
         expect(row.params.system_book, `${row.id} 非 lemeng 源不该出 system_book 参数`).toBeUndefined()
@@ -895,6 +902,11 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:retail:item_net_amount',
       'lemeng:outbound:item_amount',
       'lemeng:outbound:item_profit',
+      // 集团商品榜（2026-12-06）：读生成的月级 mart（四条 fct + 商品维），不是单一湖资产
+      'lemeng:item_code:sale_amount',
+      'lemeng:item_code:sale_profit',
+      'lemeng:item_code:out_amount',
+      'lemeng:item_code:out_profit',
       // 类别出库（P3 S4）：读 mart_goal_category（出库事实 + 商品维 + forms 湖），不是单一湖资产
       'lemeng:goal_target:category_outbound_amt',
       'lemeng:goal_target:category_outbound_profit',
