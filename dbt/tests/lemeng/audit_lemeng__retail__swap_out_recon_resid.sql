@@ -1,26 +1,32 @@
 {{ config(tags=['audit']) }}
--- audit_lemeng__retail__swap_out_recon_resid.sql — `NO_ORDER_RETURN` 换货半边修正的**真值锚**（#3166，2026-12-05）。
+-- audit_lemeng__retail__swap_out_recon_resid.sql — `NO_ORDER_RETURN` 换货半边的**真值锚**（#3166）。
 --
--- ★ 它钉什么：凡存在「实质换货单」（判别式 S+T > 5.00 且无赠行，S=Σ(sale_money+分摊折扣)，
---   T=order_total_money；**逐字镜像** l1_metrics.yml 两个组件的 NO_ORDER_RETURN 分支——镜像即
---   测试）**且有对账源**（`recon_fact.source_sale` 非空）的 (账套, 日, 店)，修正后的构件值必须
---   与乐檬报表对得上：
---   ① **销售侧无条件**：|platform_sale − source_sale| ≤ 0.5 元（2026-12-05 真值：5 店日残差
---      0.13 / 0.09 / 0.04 / 0 / 0）。
---   ② **净额侧有豁免**：|platform_net − source_net| ≤ 0.5，**或**该店日存在已具名的
---      `caliber_net` 台账行且 |diff| ≥ 净额残差（残差被具名缺口覆盖 = 另一件事，如
---      64188/2026-09-24/87 的 `late_return_restatement` ≈ 197.85 退货覆盖缺口——那不是本
---      规则的问题，归 #814 线）。
+-- ★ 它钉什么：凡存在「实质换货单」（判别 S+T > 5.00、无赠行、S > 0；S=Σ(sale_money+分摊折扣)，
+--   T=order_total_money —— **逐字镜像** l1_metrics.yml 两个组件的 NO_ORDER_RETURN 分支），
+--   修正后的构件值必须与**外部真值**对得上。
 --
--- ★ 为什么是「全史对账」（a1 族）而不是窗口族：对账源只覆盖 2026-09-23 之后，实质换货店日
---   （09-24 / 11-11 / 11-19 / 11-27 / 12-02）多数**超出窗口族 today−10** ⇒ 挂窗口族等于空转。
---   ref 的三张关系全是非增量（staging=view、recon_fact/recon_break=table），分族门禁允许。
+-- ★ 真值来源两级（2026-12-05 阶段②，#3166）：
+--   ① `recon_fact.source_*`（报表端点逐店快照，覆盖 2026-09-23 之后）——容差 **0.5 元**；
+--   ② 快照缺席的历史日 ⇒ `stg_lemeng_item_sales` 店级汇总（**同一个报表端点** itemsales.find，
+--      2024-11 起 763 天）。2026-12-05 实测二者**逐分等价**（15,290 店日、0 笔差异、最大 0.00）
+--      ⇒ 可作历史真值。容差 **2.0 元**（一次多单时逐单折半的累积舍入；实测正常日 ≤0.30）。
+--   ② 只覆盖**近 180 天**：更早的历史不设门槛（已知 2 个异常日 2025-08-12/08-29 见 issue
+--      #3166 —— 均为 3120/173 同店的「大折扣换货」，报表按「实付−净额」计、半边式不吻合，
+--      未经业务口径裁决前不扩规则；近 180 天内再出现同类即会被本审计抓到）。
+--   ⚠️ ② 的 item_sales 真值**只判销售侧**：其净额侧被已知的退货覆盖缺口（#814）污染
+--      （预演 14/26 天不符、最大 1747），与换货无关。净额侧仍只用 ① 的 recon 快照判。
 --
--- ★ 部署时序（重要）：本审计在**构件重算之后**才有意义——合并后先跑 `fct_retail_sale`
---   重算（阶段①），本测试随即转绿；重算前它会红（旧构件值仍是整单冲减），那是**故意的**：
---   「审计红 ⇒ 必须去重算」比「审计绿但数值是错的」诚实。
+-- ★ 净额侧豁免：|platform_net − truth_net| ≤ 容差，**或**该店日存在已具名的 `caliber_net`
+--   台账行且 |diff| ≥ 残差（残差被具名缺口覆盖 = 另一件事，如 64188/2026-09-24/87 的
+--   `late_return_restatement` ≈ 197.85 退货覆盖缺口，归 #814 线）。
 --
--- ⚠️ 判别式是声明的镜像（同 swap_out_shape 头注）；两侧不同步会在本文件红。
+-- ★ 为什么挂全史对账族（a1）而不是窗口族：真值锚要覆盖换货店日，而换货日多数超出
+--   today−10。ref 的三张关系全非增量（staging=view、recon_fact/recon_break=table）。
+--
+-- ★ 部署时序：构件重算之前本审计会红（旧构件值仍是整单冲减）——「红 ⇒ 去重算」比
+--   「绿但数值错」诚实。
+--
+-- ⚠️ 判别式是声明的镜像；两侧不同步会在本文件红。
 
 with line_agg as (
     select
@@ -38,45 +44,82 @@ with line_agg as (
     group by 1, 2, 3, 4
 ),
 classified as (
-    select system_book, bizday, branch_num,
-           sum((s + t_max) / 2)  as d_sale,
-           sum(s + t_max)        as d_net,
-           count(*)              as orders
+    -- 判别式镜像（见头注）：实质换货 = S+T > 5.00、无赠行、S > 0
+    select system_book, bizday, branch_num, count(*) as orders
     from line_agg
     where s + t_max > 5.00
       and gift_lines = 0
+      and s > 0
     group by 1, 2, 3
+),
+-- 真值 ②：item_sales 店级汇总（仅补快照缺席的日子）
+item_truth as (
+    select
+        cast(system_book as varchar) as sb,
+        bizday,
+        cast(branch_num as text)     as bn,
+        sum(sale_money)              as t_sale,
+        sum(sale_money) - sum(return_money) as t_net
+    from {{ ref('stg_lemeng_item_sales') }}
+    group by 1, 2, 3
+),
+truth as (
+    select
+        cast(f.system_book as varchar) as sb, f.bizday, cast(f.branch_num as text) as bn,
+        f.source_sale as t_sale, f.source_net as t_net, 'recon' as src
+    from {{ ref('recon_fact') }} f
+    where f.source_sale is not null
+    union all
+    select it.sb, it.bizday, it.bn, it.t_sale, it.t_net, 'item_sales'
+    from item_truth it
+    where not exists (
+        select 1 from {{ ref('recon_fact') }} f
+         where cast(f.system_book as varchar) = it.sb and f.bizday = it.bizday
+           and cast(f.branch_num as text) = it.bn and f.source_sale is not null
+    )
 ),
 checked as (
     select
-        f.system_book, f.bizday, f.branch_num, c.orders,
-        f.platform_sale::numeric(20,2) as cur_sale,
-        f.source_sale::numeric(20,2)   as src_sale,
-        f.platform_net::numeric(20,2)  as cur_net,
-        f.source_net::numeric(20,2)    as src_net,
-        abs(f.platform_sale - f.source_sale)                                        as sale_resid,
-        abs(f.platform_net - f.source_net)                                          as net_resid,
-        (select max(abs(b.diff)) from {{ ref('recon_break') }} b
-          where cast(b.system_book as varchar) = cast(f.system_book as varchar)
-            and b.bizday = f.bizday and b.branch_num = f.branch_num
+        c.system_book, c.bizday, c.branch_num, c.orders, t.src,
+        f.sale_amount::numeric(20,2)   as cur_sale,
+        t.t_sale::numeric(20,2)        as src_sale,
+        f.net_amount::numeric(20,2)    as cur_net,
+        t.t_net::numeric(20,2)         as src_net,
+        abs(f.sale_amount::numeric(20,2) - t.t_sale::numeric(20,2)) as sale_resid,
+        abs(f.net_amount::numeric(20,2) - t.t_net::numeric(20,2))   as net_resid,
+        case when t.src = 'recon' then 0.5 else 2.0 end as tol,
+        -- ⚠️ 必须 cast：`recon_break.diff` 经 pg_duckdb 落库后是无精度 numeric，
+        --    DuckDB 跨引擎 abs() 会直接拒整条计划（2026-12-05 凌晨 a1 实测：
+        --    `DuckDB requires the precision of a NUMERIC to be set`）。
+        (select max(abs(b.diff::numeric(20,2))) from {{ ref('recon_break') }} b
+          where cast(b.system_book as varchar) = cast(c.system_book as varchar)
+            and b.bizday = c.bizday and cast(b.branch_num as text) = cast(c.branch_num as text)
             and b.control = 'caliber_net' and coalesce(b.reason_code, '') <> '')    as named_net_break
     from classified c
-    join {{ ref('recon_fact') }} f
+    join {{ ref('fct_retail_sale') }} f
       on cast(f.system_book as varchar) = c.system_book
      and f.bizday = c.bizday
      and f.branch_num = c.branch_num
-    where f.source_sale is not null
+    join truth t
+      on t.sb = c.system_book and t.bizday = c.bizday and t.bn = c.branch_num
+    where c.bizday >= CAST(now() AT TIME ZONE 'Asia/Shanghai' AS DATE) - 180
 )
 select
-    system_book, bizday, branch_num, orders,
+    system_book, bizday, branch_num, orders, src,
     cur_sale::numeric(20,2) as platform_sale, src_sale::numeric(20,2) as source_sale,
     round(sale_resid, 2)    as sale_resid,
     cur_net::numeric(20,2)  as platform_net, src_net::numeric(20,2) as source_net,
     round(net_resid, 2)     as net_resid,
+    round(tol, 2)           as tolerance,
     round(named_net_break, 2) as named_net_break,
-    case when sale_resid > 0.5 then 'sale_resid'
-         when net_resid > 0.5 and (named_net_break is null or named_net_break < net_resid) then 'net_resid_uncovered'
+    case when sale_resid > tol then 'sale_resid'
+         when src = 'recon' and net_resid > tol
+              and (named_net_break is null or named_net_break < net_resid) then 'net_resid_uncovered'
     end as violation
 from checked
-where sale_resid > 0.5
-   or (net_resid > 0.5 and (named_net_break is null or named_net_break < net_resid))
+-- ⚠️ **净额侧只用 recon 快照判**（2026-12-05 预演实测）：item_sales 真值的净额会被**已知的
+--    退货覆盖缺口**（#814，报表有退货、湖里没有）污染——近 180 天预演 14 天净额不符、最大
+--    1747.44，与换货无关。销售侧不受影响（预演 0 失败、最大 1.10）。故历史日的真值锚
+--    只钉**销售侧**；净额侧仍由 recon 快照 + 具名缺口豁免判。
+where sale_resid > tol
+   or (src = 'recon' and net_resid > tol and (named_net_break is null or named_net_break < net_resid))
