@@ -11,6 +11,15 @@
 
 ## [Unreleased]
 
+## [0.441.7](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.6...v0.441.7) - 2026-12-06
+- 【修复】data: 换货真值锚补 T-3 上界；全史族登记唯一增量例外 ([#3195](https://github.com/MYTech-Co-LTD/platform-core/pull/3195), [e2d2ab9](https://github.com/MYTech-Co-LTD/platform-core/commit/e2d2ab93b902d20852001b20dc253a637c7273d5))
+- 【修复】data: 真值锚收窄为只判销售侧——跨引擎组合计划被拒，净额由台账覆盖 ([#3193](https://github.com/MYTech-Co-LTD/platform-core/pull/3193), [360b9ed](https://github.com/MYTech-Co-LTD/platform-core/commit/360b9ed3c3c5932aecf7358ac8941c1da002e39b))
+- 【修复】data: 真值锚改为只锚快照日——历史扩展在 pg_duckdb 跨引擎下不可行 ([#3191](https://github.com/MYTech-Co-LTD/platform-core/pull/3191), [4c86845](https://github.com/MYTech-Co-LTD/platform-core/commit/4c86845949ed49f5d0ee24200400ae1a5d8cc84e))
+- 【修复】data: 真值锚改预聚合 CTE + LEFT JOIN——相关子查询在跨引擎计划下被拒 ([#3190](https://github.com/MYTech-Co-LTD/platform-core/pull/3190), [c8e2bd9](https://github.com/MYTech-Co-LTD/platform-core/commit/c8e2bd9dd9c0ac0fb2a89aadde80dd5b58df576d))
+- 【修复】data: 真值锚两侧数值全部显式 numeric(20,2)——跨引擎无精度 numeric 再报错 ([#3185](https://github.com/MYTech-Co-LTD/platform-core/pull/3185), [ccf5978](https://github.com/MYTech-Co-LTD/platform-core/commit/ccf5978647808ecd2c1ebb36845635bc2c78f3ae))
+- 【修复】data: 真值锚 join 补 text cast（text = integer 报错） ([#3184](https://github.com/MYTech-Co-LTD/platform-core/pull/3184), [b280619](https://github.com/MYTech-Co-LTD/platform-core/commit/b280619673801b44cf39b39c48edeb4a6aabecb7))
+
+
 ## [0.441.6](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.441.5...v0.441.6) - 2026-12-05
 - 【修复】goals: 封版收敛器逐表规划——后登记的冻结表补冻已关闭的期 ([#3178](https://github.com/MYTech-Co-LTD/platform-core/pull/3178), [528a906](https://github.com/MYTech-Co-LTD/platform-core/commit/528a9066b24a2dd8a07b8bb6da8a31968348e99e))
 
