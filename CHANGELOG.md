@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.443.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.443.0...v0.443.1) - 2026-12-06
+- 【修复】data: 分组阈值允许比率指标——逐组 Σ分子/Σ分母 是良定义的 ([#3198](https://github.com/MYTech-Co-LTD/platform-core/pull/3198), [eecc12f](https://github.com/MYTech-Co-LTD/platform-core/commit/eecc12f75ed426f11fc76ef35347700b67554fb3))
+
+
 ## [0.443.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.442.0...v0.443.0) - 2026-12-06
 - 【新增】data: 商品 TOP 改集团口径——按 item_code 合并两账套，加品牌列 ([#3189](https://github.com/MYTech-Co-LTD/platform-core/pull/3189), [2859b49](https://github.com/MYTech-Co-LTD/platform-core/commit/2859b49209a37ae85568396098330145fe0ae307))
 
