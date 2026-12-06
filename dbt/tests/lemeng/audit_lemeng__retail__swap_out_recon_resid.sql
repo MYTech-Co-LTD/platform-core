@@ -58,15 +58,17 @@ item_truth as (
         cast(system_book as varchar) as sb,
         bizday,
         cast(branch_num as text)     as bn,
-        sum(sale_money)              as t_sale,
-        sum(sale_money) - sum(return_money) as t_net
+        cast(sum(sale_money) as numeric(20,2))                     as t_sale,
+        cast(sum(sale_money) - sum(return_money) as numeric(20,2)) as t_net
     from {{ ref('stg_lemeng_item_sales') }}
     group by 1, 2, 3
 ),
 truth as (
     select
         cast(f.system_book as varchar) as sb, f.bizday, cast(f.branch_num as text) as bn,
-        f.source_sale as t_sale, f.source_net as t_net, 'recon' as src
+        cast(f.source_sale as numeric(20,2)) as t_sale,
+        cast(f.source_net  as numeric(20,2)) as t_net,
+        'recon' as src
     from {{ ref('recon_fact') }} f
     where f.source_sale is not null
     union all
