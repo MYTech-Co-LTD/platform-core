@@ -377,12 +377,17 @@ describe('registry · dbt 对账分族（full / window / month，#2428 / #3038�
       const text = readFileSync(repoPath(`dbt/tests/lemeng/${name}.sql`), 'utf8')
       return [...text.matchAll(/ref\('([a-z0-9_]+)'\)/g)].map((m) => m[1])
     }
+    // 全史族**允许**引用增量模型的登记表（一次显式决定，不是默认放行）：
+    //   audit_lemeng__retail__swap_out_recon_resid —— 换货真值锚。外部真值只有 recon 快照
+    //   （2026-09-23 之后），窗口族只看 today−10 会丢掉大部分换货店日；它按 180 天上界
+    //   读增量 mart 的历史分区，历史被重述时会红一次——「红 ⇒ 去重算」是该审计明示的语义。
+    const FULL_INCREMENTAL_OK = new Set(['audit_lemeng__retail__swap_out_recon_resid'])
     for (const c of FULL) {
       for (const name of auditNames(c.key)) {
         const refs = refsOf(name)
         // ref 解析不到 = 名字抄错，或新增了 seed 目录没登记（比默默放行安全）。
         expect(refs.filter((r) => !materialized.has(r)), `${c.key} / ${name} 的 ref 解析不到`).toEqual([])
-        const bad = refs.filter((r) => materialized.get(r) === 'incremental')
+        const bad = refs.filter((r) => materialized.get(r) === 'incremental' && !FULL_INCREMENTAL_OK.has(name))
         expect(bad, `${c.key} / ${name} 引用了增量模型（结构性假红）`).toEqual([])
       }
     }

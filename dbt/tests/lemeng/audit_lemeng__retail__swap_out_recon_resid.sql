@@ -92,6 +92,8 @@ checked as (
     join truth t
       on t.sb = c.sb and t.bizday = c.bizday and t.bn = c.bn
     where c.bizday >= CAST(now() AT TIME ZONE 'Asia/Shanghai' AS DATE) - 180
+      -- 上界与全仓审计同一规则（T-3）：最近两天仍被小时级重采，比「建表那刻的 mart」必红。
+      and c.bizday < {{ audit_until_date() }}
 )
 select system_book, bizday, branch_num, orders,
        platform_sale, source_sale, sale_resid, violation
