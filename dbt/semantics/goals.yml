@@ -87,6 +87,11 @@ goals:
     target_source:
       form_def: goal-monthly-store
       period_field: period
+      # 取数面行域（宏在 dbt/macros/goal_row_filters.sql，唯一事实源）：
+      # v4 起同一表单同时承载 store / region_l2 / war_zone / total / category 五个层级，
+      # 非门店行用 branch_num='__ALL__' 哨兵。不筛 ⇒ 段② distinct on 把 57 行压成 1 行、
+      # actual 恒 0，四条 goal 审计数额级不符（2026-12-05 起，2026-12-06 定位）。
+      row_filter: goal_store_row_predicate
       dimension_fields:
         branch_num: branch_num
       value_fields:
@@ -106,6 +111,11 @@ goals:
     target_source:
       form_def: goal-monthly-store
       period_field: period
+      # 取数面行域（宏在 dbt/macros/goal_row_filters.sql，唯一事实源）：
+      # v4 起同一表单同时承载 store / region_l2 / war_zone / total / category 五个层级，
+      # 非门店行用 branch_num='__ALL__' 哨兵。不筛 ⇒ 段② distinct on 把 57 行压成 1 行、
+      # actual 恒 0，四条 goal 审计数额级不符（2026-12-05 起，2026-12-06 定位）。
+      row_filter: goal_store_row_predicate
       dimension_fields:
         system_book: system_book
         branch_num: branch_num

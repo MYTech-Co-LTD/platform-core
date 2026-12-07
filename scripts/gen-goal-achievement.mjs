@@ -152,7 +152,16 @@ export function normalizeGoal(raw) {
     throw new Error(`goals.yml: ${name} 的 value_fields 与 actuals 键集必须相等（value=[${valueKeys}] actual=[${actualKeys}]）`)
   }
 
-  return { goal: name, deployment, slug, label, org, period, metricSource, systemBook, dimensions, formDef, periodField, dimensionFields, valueFields, actuals }
+  // 取数面行域谓词（可选）：值 = 宏名（宏在 dbt/macros/goal_row_filters.sql）。
+  // 这里只校验「名字在允许集里」；字段是否存在于表单契约由 buildStagingSql 校验（那里才有 byField）。
+  const rowFilterRaw = String(ts['row_filter'] ?? '').trim()
+  const ROW_FILTERS = ['goal_store_row_predicate']
+  if (rowFilterRaw !== '' && !ROW_FILTERS.includes(rowFilterRaw)) {
+    throw new Error(`goals.yml: ${name} 的 row_filter=${rowFilterRaw} 未知（允许：${ROW_FILTERS.join(' / ')}）`)
+  }
+  const rowFilter = rowFilterRaw === '' ? null : rowFilterRaw
+
+  return { goal: name, deployment, slug, label, org, period, metricSource, systemBook, dimensions, formDef, periodField, dimensionFields, valueFields, actuals, rowFilter }
 }
 
 /**
@@ -262,6 +271,7 @@ export function readL1Index(rootDir) {
 export function buildStageOneSql(goal, contract) {
   /** @type {Map<string, { field: string, column: string, kind: string, sql_type: string }>} */
   const byField = new Map(contract.columns.map((c) => [c.field, c]))
+
   /** @type {Array<{ field: string, column: string, kind: string, sql_type: string }>} */
   const picked = []
   const need = [goal.periodField, ...Object.values(goal.dimensionFields), ...Object.values(goal.valueFields)]
@@ -271,6 +281,13 @@ export function buildStageOneSql(goal, contract) {
       throw new Error(`目标 ${goal.goal}：表单字段 ${field} 不在契约 ${goal.formDef} 的 columns 里（表单改过字段？重跑件① 生成器）`)
     }
     picked.push(col)
+  }
+  // 取数面行域（goals.yml row_filter）：依赖的字段必须在本表单契约里，否则谓词会静默走偏。
+  const rowFilterSpec = goal.rowFilter === null ? null : { name: goal.rowFilter, branchField: 'branch_num', levelField: 'level' }
+  if (rowFilterSpec !== null) {
+    for (const f of [rowFilterSpec.branchField, rowFilterSpec.levelField]) {
+      if (!byField.has(f)) throw new Error(`goals.yml: ${goal.goal} 的 row_filter 依赖表单字段 ${f}，但契约 ${goal.formDef} 没有它`)
+    }
   }
   const periodCol = /** @type {any} */ (byField.get(goal.periodField))
   if (periodCol.kind !== 'string' && periodCol.kind !== 'enum') throw new Error(`目标 ${goal.goal}：周期字段 ${goal.periodField} 必须是 string/enum（收到 ${periodCol.kind}）`)
@@ -327,6 +344,11 @@ export function buildStageOneSql(goal, contract) {
     goal.dimensions.includes('system_book')
       ? "  and json_extract_string(r['payload'], '$.system_book') is not null"
       : "  and json_extract_string(r['payload'], '$.system_book') is null",
+    // 取数面行域（goals.yml row_filter）：门店级目标只收真实门店行——区域/合计行带
+    // `__ALL__` 哨兵，漏进来会被段② 的 distinct on 压成一行、actual 恒 0。
+    rowFilterSpec === null
+      ? null
+      : `  and {{ ${rowFilterSpec.name}("json_extract_string(r['payload'], '$.${rowFilterSpec.branchField}')", "json_extract_string(r['payload'], '$.${rowFilterSpec.levelField}')") }}`,
     '',
   ].join('\n')
 }
