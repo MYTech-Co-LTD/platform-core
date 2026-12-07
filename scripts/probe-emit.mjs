@@ -94,7 +94,13 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     console.error('用法：node probe-emit.mjs <check> <OK|WARN|ERR> <detail>')
     process.exit(2)
   }
-  const r = await emitProbe({ check, verdict: verdict.toUpperCase(), detail: rest.join(' ') })
+  const VERDICTS = /** @type {const} */ (['OK', 'WARN', 'ERR', 'UNKNOWN'])
+  const v = verdict.toUpperCase()
+  if (!VERDICTS.includes(/** @type {any} */ (v))) {
+    console.error(`probe-emit: verdict 必须是 ${VERDICTS.join('/')}，实得 ${verdict}`)
+    process.exit(2)
+  }
+  const r = await emitProbe({ check, verdict: /** @type {'OK'|'WARN'|'ERR'|'UNKNOWN'} */ (v), detail: rest.join(' ') })
   if (!r.ok) {
     console.error(`probe-emit: 未投递（${check}）：${r.error ?? 'unknown'}`)
     process.exit(1)

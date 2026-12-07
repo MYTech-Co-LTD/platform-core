@@ -176,6 +176,7 @@ export function normalizeGoal(raw) {
  * @property {string} systemBook
  * @property {string[]} dimensions
  * @property {string} formDef
+ * @property {string | null} rowFilter  取数面行域谓词的宏名（dbt/macros/goal_row_filters.sql）；null = 不筛
  * @property {string} periodField
  * @property {Record<string, string>} dimensionFields
  * @property {Record<string, string>} valueFields
