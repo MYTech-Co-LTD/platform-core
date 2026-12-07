@@ -20,6 +20,8 @@ with recheck_goal as (
     where r['form_def_id'] = 'goal-monthly-store'
       -- 取数面行域（与 staging 同源宏）：v4 起同一表单承载五个层级，非门店行 branch_num='__ALL__'。
       -- 不筛 ⇒ 57 行被 distinct on 压成 1 行、actual 恒 0（2026-12-05 起四条 goal 审计数额级不符）。
+      -- 账套面：全账套目标只取 v2（system_book 非空）——同上
+      and json_extract_string(r['payload'], '$.system_book') is not null
       and {{ goal_store_row_predicate("json_extract_string(r['payload'], '$.branch_num')", "json_extract_string(r['payload'], '$.level')") }}
       and r['bizday']::date < {{ audit_until_date() }}
       and json_extract_string(r['payload'], '$.period') < {{ sealed_period_cutoff() }}
