@@ -11,6 +11,12 @@
 
 ## [Unreleased]
 
+## [0.444.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.443.1...v0.444.0) - 2026-12-07
+- 【新增】data: 审计档补两级可见性——空转判红 + 红绿探针投 OO ([#3205](https://github.com/MYTech-Co-LTD/platform-core/pull/3205), [2364198](https://github.com/MYTech-Co-LTD/platform-core/commit/23641983d1271467d2af21636dc4c7beade3ecd7))
+- 【修复】goals: 四条 goal 审计的复算侧补账套面——与 goals.yml 的 v1/v2 取数面同义 ([#3204](https://github.com/MYTech-Co-LTD/platform-core/pull/3204), [ba6b593](https://github.com/MYTech-Co-LTD/platform-core/commit/ba6b5936111dd2485dbe18890bd24ced40ba4cdf))
+- 【修复】goals: 门店目标取数面加行域谓词——v4 多层级行曾把门店目标压成 1 行 ([#3203](https://github.com/MYTech-Co-LTD/platform-core/pull/3203), [c064fcc](https://github.com/MYTech-Co-LTD/platform-core/commit/c064fcc789637c08e99db8f83dca491f96b92414))
+
+
 ## [0.443.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.443.0...v0.443.1) - 2026-12-06
 - 【修复】data: 分组阈值允许比率指标——逐组 Σ分子/Σ分母 是良定义的 ([#3198](https://github.com/MYTech-Co-LTD/platform-core/pull/3198), [eecc12f](https://github.com/MYTech-Co-LTD/platform-core/commit/eecc12f75ed426f11fc76ef35347700b67554fb3))
 
