@@ -17,6 +17,9 @@ with recheck_goal as (
         's3://{{ var("zos_bucket") }}/{{ var("forms_submission_prefix") }}/bizday=*/batch_id=*/all.parquet'
     ) r
     where r['form_def_id'] = 'goal-monthly-store'
+      -- 取数面行域（与 staging 同源宏）：v4 起同一表单承载五个层级，非门店行 branch_num='__ALL__'。
+      -- 不筛 ⇒ 57 行被 distinct on 压成 1 行、actual 恒 0（2026-12-05 起四条 goal 审计数额级不符）。
+      and {{ goal_store_row_predicate("json_extract_string(r['payload'], '$.branch_num')", "json_extract_string(r['payload'], '$.level')") }}
       and r['bizday']::date < {{ audit_until_date() }}
       and json_extract_string(r['payload'], '$.period') < {{ sealed_period_cutoff() }}
 ),
