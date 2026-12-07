@@ -19,3 +19,4 @@ from read_parquet(
 ) r
 where r['form_def_id'] = 'goal-monthly-store'
   and json_extract_string(r['payload'], '$.system_book') is null
+  and {{ goal_store_row_predicate("json_extract_string(r['payload'], '$.branch_num')", "json_extract_string(r['payload'], '$.level')") }}
