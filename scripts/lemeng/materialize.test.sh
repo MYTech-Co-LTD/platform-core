@@ -517,6 +517,27 @@ check "拆半径：两个域各起一次 dbt 容器（逐域跑，不是一次�
   sh -c '[ "$(grep -c "run --rm" "$1")" = 2 ]' _ "$STUB_E2E/partial/state/calls.log"
 unset DOMAINS_FIXTURE
 
+
+# ── audit 档判据（#3202）：空转判红 + 红绿探针的解析面 ─────────────────────────────
+AS=$(extract audit_summary); AF=$(extract audit_failed_tests); AN=$(extract audit_is_noop)
+eval "$AS"; eval "$AF"; eval "$AN"
+T=$(mktemp); trap 'rm -f "$T"' EXIT
+printf '\033[0m06:04:43  Done. PASS=97 WARN=2 ERROR=2 SKIP=0 TOTAL=101\n' > "$T"
+check "audit_summary 取 Done. 之后的汇总（去掉时间戳/ANSI 前缀）" \
+  sh -c '[ "$1" = "PASS=97 WARN=2 ERROR=2 SKIP=0 TOTAL=101" ]' _ "$(audit_summary "$T")"
+# ⚠️ 这三个必须在**当前 shell** 判（`sh -c` 的子进程里没有抽出来的函数；
+#    用 `sh -c '! f'` 会因 command not found → 非零 → `!` → 假通过，实测踩过）。
+printf 'The selection criterion x does not match any enabled nodes\nNothing to do.\n' > "$T"
+if audit_is_noop "$T"; then ok "★ 空转（选择器无匹配）判红——旧行为会照打 MATERIALIZE_OK"
+else bad "★ 空转（选择器无匹配）判红"; fi
+printf 'Nothing to do.\n' > "$T"
+if audit_is_noop "$T"; then ok "★ 只有 Nothing to do 也判空转"; else bad "★ 只有 Nothing to do 也判空转"; fi
+printf '06:04:43  Done. PASS=97 WARN=2 ERROR=2\n' > "$T"
+if audit_is_noop "$T"; then bad "有 Done. PASS= 则不算空转"; else ok "有 Done. PASS= 则不算空转"; fi
+printf 'x\n  Failure in test audit_lemeng__goal__a (tests/lemeng/audit_lemeng__goal__a.sql)\n  Failure in test audit_lemeng__goal__a (dup)\n  Database Error in test audit_lemeng__goal__b (tests/lemeng/audit_lemeng__goal__b.sql)\n' > "$T"
+check "audit_failed_tests 去重并列出失败/出错的测试名" \
+  sh -c '[ "$1" = "audit_lemeng__goal__a audit_lemeng__goal__b " ]' _ "$(audit_failed_tests "$T")"
+
 rm -rf "$STUB_E2E"
 
 echo

@@ -740,6 +740,40 @@ fi
 # 的十条核心对账（**不带** tag:audit，否则 hourly 档没法用 `--exclude tag:audit` 把它们
 # 和被 eager 间选拖进来的 46 条全史对账一起减掉——真机实测 133 节点里混进了全史档）。
 # 本档用并集把两档**都**全史跑一遍（窗口对账的 env 未设 = 全史，覆盖不变）。
+# 投一行审计探针（#3202）：check = `dbt_audit:<段名>`，段名由 job env 给
+# （MATERIALIZE_AUDIT_NAME，缺省 audit）。**永不改变判定**：投递失败只打 stderr 留痕，
+# 由 job 状态继续承载红绿（两层都要可见）。
+audit_emit() { # $1=OK|ERR $2=detail
+  _self_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+  _emitter="${_self_dir}/../probe-emit.mjs"
+  if ! command -v node >/dev/null 2>&1; then
+    echo "AUDIT_PROBE_SKIPPED:no-node（判据本身不受影响）" >&2
+    return 0
+  fi
+  if [ ! -f "$_emitter" ]; then
+    echo "AUDIT_PROBE_SKIPPED:no-emitter（找不到 ${_emitter}）" >&2
+    return 0
+  fi
+  node "$_emitter" "dbt_audit:${MATERIALIZE_AUDIT_NAME:-audit}" "$1" "$2" \
+    || echo "AUDIT_PROBE_FAILED（投递失败，判据本身不受影响）" >&2
+}
+
+# ── audit 档的判据面（纯函数，materialize.test.sh 从这里抽）──────────────────────────
+# 汇总行（`Done. PASS=97 WARN=2 ERROR=2 SKIP=0 TOTAL=101`）→ 去掉时间戳前缀后的尾巴。
+audit_summary() { grep -aE 'Done\. PASS=' "$1" 2>/dev/null | tail -1 | sed -E 's/^.*Done\. //'; }
+# 失败/出错的测试名（去重，空格分隔）。
+audit_failed_tests() {
+  grep -aE '(Failure in test|Database Error in test) ' "$1" 2>/dev/null \
+    | grep -oE 'audit_[a-z0-9_]+' | sort -u | tr '\n' ' '
+}
+# 空转判据（#3202）：dbt 在选择器匹配 0 节点时 **退出 0** 并打印 `Nothing to do`，
+# 旧行为会照打 MATERIALIZE_OK —— 「绿着但一个审计都没跑」。返回 0 = 真空转。
+audit_is_noop() {
+  grep -q 'Nothing to do' "$1" 2>/dev/null && return 0
+  grep -qE 'Done\. PASS=' "$1" 2>/dev/null || return 0
+  return 1
+}
+
 if [ "$SCOPE" = audit ]; then
   # 分段（2026-11-09，issue #1697）：56 条全史对账 > openship 单命令 **90 分钟硬上限**（实测
   # `Command timed out after 5400000ms`；job 自身 timeout 设 4h 也压不过这个上限）⇒ 必须拆成
@@ -781,10 +815,21 @@ if [ "$SCOPE" = audit ]; then
   else
     echo $? >"$_rc"
   fi ) | tee "$_log"
-  if [ "$(cat "$_rc")" != 0 ]; then
-    echo "MATERIALIZE_FAILED:dbt_build（audit 全史对账）；retry 由 openship job 配置承担" >&2
+  _rcv=$(cat "$_rc")
+  # 空转判红（#3202）：选择器匹配 0 节点 / 未产出 Done. 行 ⇒ 一个审计都没跑，不许报 OK。
+  if audit_is_noop "$_log"; then
+    echo "MATERIALIZE_FAILED:noop（audit 选择器匹配 0 节点或未产出 Done. 行：${_sel}）" >&2
+    audit_emit ERR "noop: selector matched no nodes (${_sel})"
     exit 1
   fi
+  if [ "$_rcv" != 0 ]; then
+    _failed=$(audit_failed_tests "$_log")
+    echo "MATERIALIZE_FAILED:dbt_build（audit 全史对账）；retry 由 openship job 配置承担" >&2
+    # 判红行投 OO（#3202）：审计失败此前只体现在 job 状态，企微收不到（红了 3 天零告警）。
+    audit_emit ERR "failed: ${_failed:-（未解析到测试名）}｜$(audit_summary "$_log")"
+    exit 1
+  fi
+  audit_emit OK "$(audit_summary "$_log")"
   echo "MATERIALIZE_OK scope=audit"
   exit 0
 fi

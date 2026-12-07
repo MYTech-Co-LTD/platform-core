@@ -83,3 +83,27 @@ export async function emitFailure(check, detail, opts = {}) {
   }
   return r
 }
+
+// ── CLI（供 shell 侧调用，如 scripts/lemeng/materialize.sh 的 audit 档）──────────────────
+// 用法：node scripts/probe-emit.mjs <check> <OK|WARN|ERR> <detail…>
+// 退出码：0 = 已投递；1 = 未投递（缺凭据/网络失败）——调用方据此决定是否额外判红。
+// ⚠️ 只投事实、不改调用方判定：本 CLI 不代替 audit 自身的红绿。
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  const [check, verdict, ...rest] = process.argv.slice(2)
+  if (!check || !verdict) {
+    console.error('用法：node probe-emit.mjs <check> <OK|WARN|ERR> <detail>')
+    process.exit(2)
+  }
+  const VERDICTS = /** @type {const} */ (['OK', 'WARN', 'ERR', 'UNKNOWN'])
+  const v = verdict.toUpperCase()
+  if (!VERDICTS.includes(/** @type {any} */ (v))) {
+    console.error(`probe-emit: verdict 必须是 ${VERDICTS.join('/')}，实得 ${verdict}`)
+    process.exit(2)
+  }
+  const r = await emitProbe({ check, verdict: /** @type {'OK'|'WARN'|'ERR'|'UNKNOWN'} */ (v), detail: rest.join(' ') })
+  if (!r.ok) {
+    console.error(`probe-emit: 未投递（${check}）：${r.error ?? 'unknown'}`)
+    process.exit(1)
+  }
+  console.log(`probe-emit: 已投递 ${check} ${verdict.toUpperCase()}`)
+}
