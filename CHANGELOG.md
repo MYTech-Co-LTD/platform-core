@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.444.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.444.0...v0.444.1) - 2026-12-08
+- 【修复】goals: 守恒对账两侧同源加已封版窗口——原先是拿日快照比活数据 ([#3206](https://github.com/MYTech-Co-LTD/platform-core/pull/3206), [c1c43dc](https://github.com/MYTech-Co-LTD/platform-core/commit/c1c43dcbccff7262f4f678c1d76407584ab602f8))
+
+
 ## [0.444.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.443.1...v0.444.0) - 2026-12-07
 - 【新增】data: 审计档补两级可见性——空转判红 + 红绿探针投 OO ([#3205](https://github.com/MYTech-Co-LTD/platform-core/pull/3205), [2364198](https://github.com/MYTech-Co-LTD/platform-core/commit/23641983d1271467d2af21636dc4c7beade3ecd7))
 - 【修复】goals: 四条 goal 审计的复算侧补账套面——与 goals.yml 的 v1/v2 取数面同义 ([#3204](https://github.com/MYTech-Co-LTD/platform-core/pull/3204), [ba6b593](https://github.com/MYTech-Co-LTD/platform-core/commit/ba6b5936111dd2485dbe18890bd24ced40ba4cdf))
