@@ -354,17 +354,35 @@
               </button>
             </div>
 
-            <!-- 添加按钮 - 始终显示在最后 -->
+            <!-- 添加按钮 - 媒体（拍照/相册/视频） -->
             <div
               class="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center bg-gray-50 hover:border-[#4D6BFE] transition-colors cursor-pointer relative"
             >
               <i class="fa fa-plus text-2xl text-gray-400"></i>
-              <!-- 隐藏的原生文件输入 -->
               <input
                 ref="fileInputRef"
                 type="file"
                 multiple
-                accept="image/*,video/*,.xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                accept="image/*,video/*"
+                class="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+                style="font-size: 999px"
+                @change="handleFileInputChange"
+              />
+            </div>
+
+            <!-- 添加按钮 - 表格文件（2026-12-10）：
+                 微信/系统相册选择器只要收到 image/* 就只给「拍照/相册」，
+                 Excel 必须用**不带图片类型的独立 input** 才会拉起「文件」选择器。 -->
+            <div
+              class="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center gap-1 bg-gray-50 hover:border-[#4D6BFE] transition-colors cursor-pointer relative"
+            >
+              <i class="fa fa-file-excel-o text-2xl text-[#1D6F42]"></i>
+              <span class="text-[10px] text-gray-500">表格</span>
+              <input
+                ref="fileDocInputRef"
+                type="file"
+                multiple
+                accept=".xls,.xlsx,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                 class="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
                 style="font-size: 999px"
                 @change="handleFileInputChange"
@@ -373,7 +391,7 @@
           </div>
 
           <!-- 只留上限，不留教程（DESIGN.md Copy Discipline） -->
-          <p class="text-xs text-gray-400 mt-2">单个文件不超过 2G</p>
+          <p class="text-xs text-gray-400 mt-2">图片 ≤10MB，视频/表格 ≤100MB</p>
         </div>
       </t-card>
     </div>
@@ -452,8 +470,9 @@ console.info('售后工单提交页面已加载', new Date().toISOString())
 // 员工信息验证
 const employeeVerified = ref(false)
 
-// 文件输入框引用
+// 文件输入框引用（媒体 / 表格分开：只有不带 image/* 的 input 才会拉起「文件」选择器）
 const fileInputRef = ref<HTMLInputElement | null>(null)
+const fileDocInputRef = ref<HTMLInputElement | null>(null)
 
 // 上传中状态
 const isUploading = ref(false)

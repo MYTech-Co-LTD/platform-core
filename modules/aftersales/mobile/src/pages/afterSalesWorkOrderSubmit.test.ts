@@ -119,6 +119,19 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     expect(settlementOrdersQuery).toHaveBeenCalledWith(STORE.id, undefined)
   })
 
+  it('附件入口分离：媒体 input 不带 Excel，Excel 走独立 input（才能拉起「文件」选择器）', async () => {
+    empQuery.mockResolvedValue([REGISTERED])
+    const w = mount(Submit, { global })
+    await flushPromises()
+    const inputs = w.findAll('input[type="file"]')
+    expect(inputs).toHaveLength(2)
+    // 微信/系统相册选择器只要收到 image/* 就只给拍照/相册 ⇒ Excel 必须独立、不带媒体类型。
+    expect(inputs[0]!.attributes('accept')).toBe('image/*,video/*')
+    expect(inputs[0]!.attributes('accept')).not.toContain('.xlsx')
+    expect(inputs[1]!.attributes('accept')).toContain('.xlsx')
+    expect(w.text()).toContain('表格')
+  })
+
   it('选店 ⇒ 按店拉结算单；选单选行 ⇒ 报损数量上界取**选中行**的数量', async () => {
     empQuery.mockResolvedValue([REGISTERED])
     const w = mount(Submit, { global })
