@@ -93,6 +93,26 @@ describePg('导入层（需要 DATABASE_URL）', () => {
     expect(links.rows[0].n).toBe(1)                                      // 只有 S001 落链
   })
 
+  it('门店一个都映射不上 ⇒ 整行不迁（no_resolved_store），不落 0 门店的「已通过」员工（2026-12-10 人裁）', async () => {
+    // 只有一家未映射门店的人：迁进来就是「登记已通过、但哪家店都不能提单」——比不入库更糟。
+    const stat = await importEmployee(pool, ORG, [
+      cleanEmployee({ ...FIXTURE_EMPLOYEE, _id: '591-900', openId: 'oONLYBAD', store_info: 'S999' }),
+    ], { storeCodeMap: new Map([['S001', 'LM001']]) })
+    expect(stat).toMatchObject({ fetched: 1, imported: 0, skipped: 1 })
+    expect(stat.reasons['no_resolved_store']).toBe(1)
+    const rows = await pool.query(`select 1 from aftersales.employee where org = $1`, [ORG])
+    expect(rows.rows).toHaveLength(0)
+  })
+
+  it('部分门店未映射 ⇒ 行照常导入，只丢该段（与 no_resolved_store 的分界：至少一家店能落）', async () => {
+    const stat = await importEmployee(pool, ORG, [
+      cleanEmployee({ ...FIXTURE_EMPLOYEE, _id: '591-901', openId: 'oPARTIAL', store_info: 'S001，S999' }),
+    ], { storeCodeMap: new Map([['S001', 'LM001']]) })
+    expect(stat).toMatchObject({ fetched: 1, imported: 1, skipped: 0 })
+    expect(stat.reasons['unresolved_store_ref']).toBe(1)
+    expect(stat.reasons['no_resolved_store']).toBeUndefined()
+  })
+
   it('--store-map：门店引用直接落 dim_branch.code；未命中的段计入 unresolved_store_ref（2026-11-23，issue #2729）', async () => {
     const map = new Map([
       ['S001', 'LM001'],

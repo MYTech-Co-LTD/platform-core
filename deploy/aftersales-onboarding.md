@@ -109,6 +109,9 @@ DATABASE_URL=… WUJI_APPID=… WUJI_KEY_STORE_INFO=… WUJI_API_PATH=/api/publi
   - `duplicate_openid` **必须不出现**：出现 = 同一 openid 有多行，移动端「我的登记」会随机读一行
     （门店可能错）——人工合并后迁移才算完成；
   - `no_openid` = 没有 openid 的行（移动端永远认不出这个人），逐条确认是否该留在花名册里；
+  - `no_resolved_store` = 门店一个都没映射上、**整行没导入**的行数（2026-12-10 人裁「没有匹配的就不迁」）。
+    落库成 0 门店 = 登记已通过却哪家店都不能提单，比不入库更糟。逐人确认：维表补店后重跑即可补上（幂等），
+    或书面裁决「该店与维表某店同店」后补映射；
 - 导入后不变量（只读复核，应 0 行）：
   `select open_id, count(*) from aftersales.employee where org = '<casdoor_org>' and open_id <> ''
    group by open_id having count(*) > 1;`
