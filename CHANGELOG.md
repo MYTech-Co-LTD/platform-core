@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.445.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.445.0...v0.445.1) - 2026-12-10
+- 【修复】aftersales: Excel 上传占位归入文件区并补全 MIME ([#3215](https://github.com/MYTech-Co-LTD/platform-core/pull/3215), [6059a33](https://github.com/MYTech-Co-LTD/platform-core/commit/6059a33d38cf9f0841862210b1aaef263495f15c))
+
+
 ## [0.445.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.444.2...v0.445.0) - 2026-12-10
 - 【新增】aftersales: 移动端附件区拆成图片/视频与文件两区 ([#3213](https://github.com/MYTech-Co-LTD/platform-core/pull/3213), [d6c7760](https://github.com/MYTech-Co-LTD/platform-core/commit/d6c7760f9a1be878fd37ad80af66558112b99b6d))
 - 【修复】goals: 守恒对账去掉 DuckDB 方言（strftime 触发跨引擎 numeric 限制） ([#3209](https://github.com/MYTech-Co-LTD/platform-core/pull/3209), [0a5b655](https://github.com/MYTech-Co-LTD/platform-core/commit/0a5b6558e8a29837029c87c23a79efc14abb26c5))
