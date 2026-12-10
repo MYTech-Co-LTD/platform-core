@@ -65,6 +65,9 @@ describePg('工单页对齐无极（#2884）', () => {
       store_level_code: '',
       store_level_name: '',
       store_level_source: '',
+      settlement_lot_no: '',
+      submission_quality: '',
+      loss_category_name: '',
       ...over,
     }
     const res = await pool.query<{ id: string }>(
@@ -74,14 +77,16 @@ describePg('工单页对齐无极（#2884）', () => {
          status, amount_type, amount_minor, refund_ratio, operator, remark, opinion,
          watermark_at, related_order, processed_at, store_affiliation,
          brand_code, brand_name, brand_source, brand_origin,
-         store_level_code, store_level_name, store_level_source)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25)
+         store_level_code, store_level_name, store_level_source,
+         settlement_lot_no, submission_quality, loss_category_name)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
        returning id`,
       [ORG, t.code, t.product_name, t.store_name, t.damage_quantity, t.basic_quantity,
         t.settlement_price_minor, t.status, t.amount_type, t.amount_minor, t.refund_ratio,
         t.operator, t.remark, t.opinion, t.watermark_at, t.related_order, t.processed_at,
         t.store_affiliation, t.brand_code, t.brand_name, t.brand_source, t.brand_origin,
-        t.store_level_code, t.store_level_name, t.store_level_source],
+        t.store_level_code, t.store_level_name, t.store_level_source,
+        t.settlement_lot_no, t.submission_quality, t.loss_category_name],
     )
     return Number(res.rows[0]!.id)
   }
@@ -594,6 +599,26 @@ describePg('工单页对齐无极（#2884）', () => {
     await wb.xlsx.load(Buffer.from(await res.arrayBuffer()))
     const ws = wb.getWorksheet('售后工单')!
     expect([1, 2, 3].map((c) => ws.getRow(1).getCell(c).value)).toEqual(['赔付金额', '工单编号', '报损金额'])
+  })
+
+  it('导出含批次号 / 提报规范性（标签）/ 损耗类别（快照名）', async () => {
+    await createTicket({
+      code: 'AS-90000398', settlement_lot_no: 'LOT-A、LOT-B',
+      submission_quality: 'normal', loss_category_name: '运输损耗',
+    })
+    const res = await appManage.request('/tickets/export?range=filtered&code=AS-90000398&columns=code,lotNo,submissionQuality,lossCategory')
+    expect(res.status).toBe(200)
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(Buffer.from(await res.arrayBuffer()))
+    const ws = wb.getWorksheet('售后工单')!
+    expect([1, 2, 3, 4].map((c) => ws.getRow(1).getCell(c).value))
+      .toEqual(['工单编号', '批次号', '提报规范性', '损耗类别'])
+    const row = ws.getRow(2)
+    expect(row.getCell(2).value).toBe('LOT-A、LOT-B')
+    // code → 字典标签（默认项 normal 的标签）
+    expect(row.getCell(3).value).toBe('正常提交')
+    // 损耗类别导出名称快照，不查字典
+    expect(row.getCell(4).value).toBe('运输损耗')
   })
 
   it('导出新增发货数量与单价两列', async () => {

@@ -18,6 +18,8 @@ export const EXPORT_FIELDS: readonly ExportField[] = [
   { key: 'productName', header: '商品', width: 20 },
   { key: 'storeName', header: '门店', width: 18 },
   { key: 'relatedOrder', header: '关联订单', width: 18 },
+  // 2026-12-10：批次号 / 提报规范性 / 损耗类别补进导出（之前只在详情里）。
+  { key: 'lotNo', header: '批次号', width: 20 },
   { key: 'arrivalAt', header: '到货时间', width: 18 },
   { key: 'damageQuantity', header: '报损数量', width: 10, numFmt: '#,##0.00' },
   // 2026-12-03：发货数量（建单冻结的结算行数量）与单价（结算价冻结值，缺失回落档案价）。
@@ -27,6 +29,8 @@ export const EXPORT_FIELDS: readonly ExportField[] = [
   { key: 'refundAmount', header: '赔付金额', width: 12, numFmt: '#,##0.00' },
   { key: 'amountType', header: '售后类型', width: 10 },
   { key: 'refundRatio', header: '比例', width: 10, numFmt: '0.00%' },
+  { key: 'submissionQuality', header: '提报规范性', width: 12 },
+  { key: 'lossCategory', header: '损耗类别', width: 12 },
   { key: 'operator', header: '处理人', width: 12 },
   { key: 'opinion', header: '售后意见', width: 30 },
   { key: 'watermarkAt', header: '水印时间', width: 12 },
