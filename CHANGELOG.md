@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.448.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.0...v0.448.1) - 2026-12-10
+- 【修复】aftersales: wuji 员工导入认领同 openid 的已登记行，不再插重复行 ([#3223](https://github.com/MYTech-Co-LTD/platform-core/pull/3223), [70b5c8b](https://github.com/MYTech-Co-LTD/platform-core/commit/70b5c8b9c626652659a6b149e4431286cf6c923d))
+
+
 ## [0.448.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.447.0...v0.448.0) - 2026-12-10
 - 【新增】aftersales: 导出补批次号/提报规范性/损耗类别三列 ([#3221](https://github.com/MYTech-Co-LTD/platform-core/pull/3221), [616aca9](https://github.com/MYTech-Co-LTD/platform-core/commit/616aca92190ba5e80b2b34706edcb050b4345332))
 
