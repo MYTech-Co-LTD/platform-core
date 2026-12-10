@@ -248,46 +248,39 @@
         </div>
       </t-card>
 
-      <!-- 附件上传 -->
-      <t-card class="mb-4 rounded-xl shadow-sm" title="上传图片/视频/表格">
+      <!-- 附件上传：图片/视频 与 文件 分两区（2026-12-10）。
+           两类入口的 accept 必须分开：带 image/* 的选择器只给拍照/相册，Excel 拉不起「文件」。 -->
+      <t-card class="mb-4 rounded-xl shadow-sm" title="附件">
         <label class="block text-sm font-medium text-gray-700 mb-3">
           <span class="text-[#E5484D]">*</span>附件上传
         </label>
         <div class="upload-wrapper">
-          <!-- 图片网格 -->
+          <!-- ① 图片 / 视频 -->
+          <div class="text-xs text-gray-500 mb-2">图片/视频</div>
           <div class="grid grid-cols-4 gap-2">
-            <!-- 已上传的缩略图 -->
             <div
-              v-for="(attachment, index) in attachments"
-              :key="index"
+              v-for="item in mediaItems"
+              :key="item.index"
               class="relative aspect-square rounded-lg overflow-hidden bg-gray-100"
               style="transform: translateZ(0)"
             >
               <!-- 图片缩略图 -->
               <img
-                v-if="attachment.type === 'image'"
-                :src="attachment.previewUrl"
-                :alt="attachment.name"
+                v-if="item.a.type === 'image'"
+                :src="item.a.previewUrl"
+                :alt="item.a.name"
                 class="w-full h-full object-cover"
               />
-              <!-- 表格附件：没有预览图，显示文件名 -->
-              <div
-                v-else-if="attachment.type === 'file'"
-                class="w-full h-full flex flex-col items-center justify-center bg-gray-100 px-1"
-              >
-                <i class="fa fa-file-excel-o text-2xl text-[#1D6F42]"></i>
-                <span class="text-[10px] text-gray-500 truncate w-full text-center mt-1">{{ attachment.name }}</span>
-              </div>
               <!-- 视频缩略图 -->
               <div v-else class="relative w-full h-full bg-gray-200">
                 <video
-                  :src="attachment.previewUrl"
+                  :src="item.a.previewUrl"
                   class="w-full h-full object-cover"
                   muted
                   playsinline
                   preload="metadata"
                 />
-                <div v-if="attachment.uploadStatus !== 'uploading'" class="absolute inset-0 flex items-center justify-center bg-black/40">
+                <div v-if="item.a.uploadStatus !== 'uploading'" class="absolute inset-0 flex items-center justify-center bg-black/40">
                   <div class="w-10 h-10 bg-white/90 rounded-full flex items-center justify-center">
                     <i class="fa fa-play text-gray-700 text-sm ml-0.5"></i>
                   </div>
@@ -296,45 +289,29 @@
 
               <!-- 上传进度蒙版 -->
               <div
-                v-if="attachment.uploadStatus === 'uploading' || (attachment.uploadProgress !== undefined && attachment.uploadProgress < 100)"
+                v-if="item.a.uploadStatus === 'uploading' || (item.a.uploadProgress !== undefined && item.a.uploadProgress < 100)"
                 class="absolute inset-0 bg-black/60 flex items-center justify-center"
                 style="z-index: 50;"
               >
-                <!-- 圆形进度条 -->
                 <div class="relative w-12 h-12">
                   <svg class="w-12 h-12 transform -rotate-90" viewBox="0 0 36 36">
-                    <!-- 背景圆 -->
+                    <circle cx="18" cy="18" r="14" fill="none" stroke="rgba(255, 255, 255, 0.2)" stroke-width="3" />
                     <circle
-                      cx="18"
-                      cy="18"
-                      r="14"
-                      fill="none"
-                      stroke="rgba(255, 255, 255, 0.2)"
-                      stroke-width="3"
-                    />
-                    <!-- 进度圆 -->
-                    <circle
-                      cx="18"
-                      cy="18"
-                      r="14"
-                      fill="none"
-                      :stroke-dasharray="`${attachment.uploadProgress || 0}, 100`"
-                      stroke="#fff"
-                      stroke-width="3"
-                      stroke-linecap="round"
+                      cx="18" cy="18" r="14" fill="none"
+                      :stroke-dasharray="`${item.a.uploadProgress || 0}, 100`"
+                      stroke="#fff" stroke-width="3" stroke-linecap="round"
                       style="transition: stroke-dasharray 0.2s ease;"
                     />
                   </svg>
-                  <!-- 进度文字 -->
                   <div class="absolute inset-0 flex items-center justify-center">
-                    <span class="text-white text-xs font-bold">{{ attachment.uploadProgress || 0 }}%</span>
+                    <span class="text-white text-xs font-bold">{{ item.a.uploadProgress || 0 }}%</span>
                   </div>
                 </div>
               </div>
 
               <!-- 上传失败状态 -->
               <div
-                v-if="attachment.uploadStatus === 'failed'"
+                v-if="item.a.uploadStatus === 'failed'"
                 class="absolute inset-0 bg-[#E5484D]/80 flex items-center justify-center"
                 style="z-index: 50;"
               >
@@ -344,9 +321,8 @@
                 </div>
               </div>
 
-              <!-- 删除按钮 -->
               <button
-                @click="handleRemoveAttachment(index)"
+                @click="handleRemoveAttachment(item.index)"
                 class="absolute top-1 right-1 w-5 h-5 bg-black/50 text-white rounded-full flex items-center justify-center hover:bg-[#E5484D] transition-colors"
                 style="z-index: 100 !important;"
               >
@@ -354,7 +330,7 @@
               </button>
             </div>
 
-            <!-- 添加按钮 - 媒体（拍照/相册/视频） -->
+            <!-- 添加：拍照 / 相册 / 视频 -->
             <div
               class="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center bg-gray-50 hover:border-[#4D6BFE] transition-colors cursor-pointer relative"
             >
@@ -369,15 +345,72 @@
                 @change="handleFileInputChange"
               />
             </div>
+          </div>
 
-            <!-- 添加按钮 - 表格文件（2026-12-10）：
-                 微信/系统相册选择器只要收到 image/* 就只给「拍照/相册」，
-                 Excel 必须用**不带图片类型的独立 input** 才会拉起「文件」选择器。 -->
+          <!-- ② 文件（Excel 等） -->
+          <div class="text-xs text-gray-500 mt-4 mb-2">文件</div>
+          <div class="grid grid-cols-4 gap-2">
+            <div
+              v-for="item in fileItems"
+              :key="item.index"
+              class="relative aspect-square rounded-lg overflow-hidden bg-gray-100"
+              style="transform: translateZ(0)"
+            >
+              <!-- 后缀占位缩略图：一眼看出是 XLSX / XLS / PDF -->
+              <div class="w-full h-full flex flex-col items-center justify-center bg-gray-100 px-1">
+                <span class="text-[11px] font-bold text-white bg-[#1D6F42] rounded px-1.5 py-0.5 tnum">{{ fileExt(item.a.name) }}</span>
+                <span class="text-[9px] text-gray-500 truncate w-full text-center mt-1">{{ item.a.name }}</span>
+              </div>
+
+              <!-- 上传进度蒙版 -->
+              <div
+                v-if="item.a.uploadStatus === 'uploading' || (item.a.uploadProgress !== undefined && item.a.uploadProgress < 100)"
+                class="absolute inset-0 bg-black/60 flex items-center justify-center"
+                style="z-index: 50;"
+              >
+                <div class="relative w-12 h-12">
+                  <svg class="w-12 h-12 transform -rotate-90" viewBox="0 0 36 36">
+                    <circle cx="18" cy="18" r="14" fill="none" stroke="rgba(255, 255, 255, 0.2)" stroke-width="3" />
+                    <circle
+                      cx="18" cy="18" r="14" fill="none"
+                      :stroke-dasharray="`${item.a.uploadProgress || 0}, 100`"
+                      stroke="#fff" stroke-width="3" stroke-linecap="round"
+                      style="transition: stroke-dasharray 0.2s ease;"
+                    />
+                  </svg>
+                  <div class="absolute inset-0 flex items-center justify-center">
+                    <span class="text-white text-xs font-bold">{{ item.a.uploadProgress || 0 }}%</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 上传失败状态 -->
+              <div
+                v-if="item.a.uploadStatus === 'failed'"
+                class="absolute inset-0 bg-[#E5484D]/80 flex items-center justify-center"
+                style="z-index: 50;"
+              >
+                <div class="text-white text-center">
+                  <i class="fa fa-exclamation-triangle text-2xl mb-1"></i>
+                  <p class="text-xs">上传失败</p>
+                </div>
+              </div>
+
+              <button
+                @click="handleRemoveAttachment(item.index)"
+                class="absolute top-1 right-1 w-5 h-5 bg-black/50 text-white rounded-full flex items-center justify-center hover:bg-[#E5484D] transition-colors"
+                style="z-index: 100 !important;"
+              >
+                <i class="fa fa-times text-xs"></i>
+              </button>
+            </div>
+
+            <!-- 添加：文件（独立 input，accept 不带 image/* 才会拉起「文件」选择器） -->
             <div
               class="aspect-square rounded-lg border-2 border-dashed border-gray-300 flex flex-col items-center justify-center gap-1 bg-gray-50 hover:border-[#4D6BFE] transition-colors cursor-pointer relative"
             >
-              <i class="fa fa-file-excel-o text-2xl text-[#1D6F42]"></i>
-              <span class="text-[10px] text-gray-500">表格</span>
+              <i class="fa fa-file-o text-2xl text-gray-400"></i>
+              <span class="text-[10px] text-gray-500">文件</span>
               <input
                 ref="fileDocInputRef"
                 type="file"
@@ -391,7 +424,7 @@
           </div>
 
           <!-- 只留上限，不留教程（DESIGN.md Copy Discipline） -->
-          <p class="text-xs text-gray-400 mt-2">图片 ≤10MB，视频/表格 ≤100MB</p>
+          <p class="text-xs text-gray-400 mt-2">图片 ≤10MB，视频/文件 ≤100MB</p>
         </div>
       </t-card>
     </div>
@@ -573,6 +606,19 @@ const addAttachment = composable.addAttachment
 const removeAttachment = composable.removeAttachment
 const submitWorkOrder = composable.submitWorkOrder
 const resetForm = composable.resetForm
+
+// 附件分两区展示（2026-12-10）：媒体 / 文件；index 用**原数组下标**（删除按它定位）。
+const mediaItems = computed(() =>
+  attachments.value.map((a, index) => ({ a, index })).filter((x) => x.a.type !== 'file'),
+)
+const fileItems = computed(() =>
+  attachments.value.map((a, index) => ({ a, index })).filter((x) => x.a.type === 'file'),
+)
+/** 文件缩略图的后缀角标：`对账单.xlsx` → `XLSX`；无后缀回 `FILE`。 */
+const fileExt = (name: string): string => {
+  const ext = (name.split('.').pop() || '').trim().toUpperCase()
+  return ext ? ext.slice(0, 4) : 'FILE'
+}
 
 // 提交中状态，防止重复提交
 const isSubmitting = ref(false)
