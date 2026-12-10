@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.448.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.447.0...v0.448.0) - 2026-12-10
+- 【新增】aftersales: 导出补批次号/提报规范性/损耗类别三列 ([#3221](https://github.com/MYTech-Co-LTD/platform-core/pull/3221), [616aca9](https://github.com/MYTech-Co-LTD/platform-core/commit/616aca92190ba5e80b2b34706edcb050b4345332))
+
+
 ## [0.447.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.446.0...v0.447.0) - 2026-12-10
 - 【新增】aftersales: 选项字典与损耗类别，规则并入售后设置 ([#3219](https://github.com/MYTech-Co-LTD/platform-core/pull/3219), [8876423](https://github.com/MYTech-Co-LTD/platform-core/commit/8876423cd2db73920937a56eae072ee0773bfbbc))
 
