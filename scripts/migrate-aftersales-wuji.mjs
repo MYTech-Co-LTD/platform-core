@@ -5,8 +5,11 @@
 // 用法：npx tsx scripts/migrate-aftersales-wuji.mjs --org <casdoor_org> [--tables t1,t2] [--store-map <csv>] [--employee-status-default approved|pending] [--apply]
 //         [--sample N] [--sample-out DIR] [--groupbuy-unit fen|yuan]
 // 默认 dry-run：拉取 + 清洗 + 打印报告，不写库（--apply 才写）。
+// 员工认领预检（2026-12-10）：同一公众号下 openid 不变，线上已自己登记过的员工会被源行**认领**
+// （落到原行，不另插一行）。dry-run 带上只读 DATABASE_URL 即可看到「谁被认领、门店怎么变」；
+// 认领后门店会被清空的行，--apply 直接拒绝执行。
 // env：WUJI_APPID / WUJI_DATA_ORIGIN（默认 https://data.wujisite.com）/ WUJI_KEY_<大写表名>；
-//      DATABASE_URL（--apply 必填）。键值只在 env，绝不进仓/日志/提交。
+//      DATABASE_URL（--apply 必填；dry-run 给了则多做一步**只读**的认领预检）。键值只在 env，绝不进仓/日志/提交。
 // 必须用 tsx：纯核是 .ts；pg 经 createRequire 锚到 apps/server 解析（scripts/ 不属于 workspace
 // 包——与 migrate-tenant-module-to-subs.mjs 同一坑，D6 切换时实测踩过）。
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
@@ -106,16 +109,46 @@ async function main() {
     console.log('[store-map] 未提供 --store-map：员工门店落 aftersales.store 本地 id（与 dim_branch.code 不同源，仅应急）')
   }
 
-  if (!APPLY) {
-    console.log(`[dry-run] 清洗完成（不写库）：${Object.entries(cleaned).map(([k, v]) => `${k}=${v.length}`).join(' ')}`)
-    console.log('[dry-run] 工单金额和（对账期望，单位分）：', expectedTicketSums(cleaned.ticket))
-    return
+  // 库连接：--apply 必有（上面已校验）；dry-run 给了 DATABASE_URL 也连——**只读**的认领预检要用。
+  let pool
+  if (process.env.DATABASE_URL) {
+    const requireFromServer = createRequire(new URL('../apps/server/package.json', import.meta.url))
+    const { Pool } = requireFromServer('pg')
+    pool = new Pool({ connectionString: process.env.DATABASE_URL })
   }
-
-  const requireFromServer = createRequire(new URL('../apps/server/package.json', import.meta.url))
-  const { Pool } = requireFromServer('pg')
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL })
   try {
+    // 认领预检（2026-12-10 无感迁移；纯核 = planEmployeeClaims，只读不写）：
+    // 同一公众号下 openid 不变 ⇒ 线上已自己登记过的员工，源行会**认领**原行（不另插一行）。
+    // 认领是导入里唯一覆盖线上数据的一步，必须在写库之前看见：谁被认领、门店集合怎么变。
+    if (pool && TABLES.includes('employee_info')) {
+      const claims = await imp.planEmployeeClaims(pool, ORG, cleaned.employee, { storeCodeMap })
+      // 「把线上门店清空」的认领：源侧门店一个都没进映射——认领后这个人从「能提单」变成「没有门店」。
+      const wipes = claims.filter((c) => c.before.storeCodes.length > 0 && c.after.storeCodes.length === 0)
+      console.log(`[plan] 线上已登记、将被源行认领的员工 ${claims.length} 人` +
+        (claims.length > 0 ? '（员工 id <- 源 id：门店 前 -> 后 / 审批态 前 -> 后）' : ''))
+      for (const c of claims) {
+        console.log(`  ${wipes.includes(c) ? '[!!] ' : ''}employee ${c.employeeId} <- ${c.sourceId}` +
+          `  [${c.before.storeCodes.join(',')}] -> [${c.after.storeCodes.join(',')}]` +
+          `  ${c.before.approveStatus} -> ${c.after.approveStatus}`)
+      }
+      if (wipes.length > 0) {
+        console.log(`[plan] [!!] ${wipes.length} 人认领后将没有任何门店（源侧门店全部未进 --store-map）：` +
+          `${wipes.map((c) => c.employeeId).join(', ')}`)
+      }
+      if (APPLY && wipes.length > 0) {
+        throw new Error(`拒绝执行：${wipes.length} 名线上已登记员工在认领后会失去全部门店。` +
+          '先把他们的无忌门店补进 --store-map（或确认该员工已不在岗）再重跑。')
+      }
+    } else if (TABLES.includes('employee_info')) {
+      console.log('[plan] 未设 DATABASE_URL：跳过认领预检——看不到会合并哪些线上已登记员工；dry-run 建议也带上只读 DATABASE_URL')
+    }
+
+    if (!APPLY) {
+      console.log(`[dry-run] 清洗完成（不写库）：${Object.entries(cleaned).map(([k, v]) => `${k}=${v.length}`).join(' ')}`)
+      console.log('[dry-run] 工单金额和（对账期望，单位分）：', expectedTicketSums(cleaned.ticket))
+      return
+    }
+
     // 导入顺序 = FK 依赖序（T4 的 archive_* 接在 ticket 之后）
     const stats = []
     if (TABLES.includes('region_info')) stats.push(await imp.importRegion(pool, ORG, cleaned.region))
@@ -129,6 +162,16 @@ async function main() {
     if (TABLES.includes('after_sales_work_order')) stats.push(await imp.importTicket(pool, ORG, cleaned.ticket))
     for (const s of stats) {
       console.log(`[import] ${s.table}: fetched=${s.fetched} imported=${s.imported} skipped=${s.skipped} reasons=${JSON.stringify(s.reasons)}`)
+    }
+    // 认领 / openid 重复：不埋在 reasons 的 JSON 里，单独点出来（一个是可回退的凭据，一个是必须人工处理的红）
+    const sum = (key) => stats.reduce((n, s) => n + (s.reasons[key] ?? 0), 0)
+    if (sum('merged_by_openid') > 0) {
+      console.log(`[import] 认领 ${sum('merged_by_openid')} 名线上已登记员工；前像/后像在 aftersales.audit` +
+        `（action = employee.import.merge），据此可回退`)
+    }
+    if (sum('duplicate_openid') > 0) {
+      console.log(`[import] DUPLICATE_OPENID=${sum('duplicate_openid')}：同一 openid 有多行，移动端「我的登记」会随机读一行` +
+        '——人工合并后迁移才算完成')
     }
     const counts = await reconcileCounts(pool, ORG, [
       ...(TABLES.includes('region_info') ? [{ table: 'region', source: cleaned.region.length }] : []),
@@ -146,7 +189,7 @@ async function main() {
       }
     }
   } finally {
-    await pool.end()
+    if (pool) await pool.end()
   }
 }
 

@@ -12,6 +12,7 @@ import type { Pool } from 'pg'
 import type {
   CleanEmployee, CleanEmployeeApproval, CleanProduct, CleanRegion, CleanRule, CleanStore, CleanTicket,
 } from './clean'
+import { writeAudit } from '../domain/audit'
 
 export interface ImportStat {
   table: string
@@ -97,6 +98,155 @@ export interface ImportEmployeeOpts {
   storeCodeMap?: ReadonlyMap<string, string>
 }
 
+/** pg 的最小查询面（Pool 与 PoolClient 都满足）。 */
+type Db = { query: (sql: string, params?: unknown[]) => Promise<any> }
+
+/** 导入脚本在审计里的 actor：固定前缀标「脚本跑的」，与真人操作（userId / openid）区分（同 GC_JOB_ACTOR）。 */
+export const IMPORT_ACTOR = 'script:migrate-aftersales-wuji'
+
+/** 门店引用解析：有 storeCodeMap ⇒ 产出 dim_branch.code；无 ⇒ 旧行为（aftersales.store 本地 id）。
+ *  未命中计入 unresolved（调用方记 reasons——丢的是「链」不是「行」，但必须可见）。 */
+function resolveStoreCodes(
+  r: CleanEmployee, opts: ImportEmployeeOpts, stores: Map<string, number> | null,
+): { codes: string[]; unresolved: number } {
+  const codes: string[] = []
+  let unresolved = 0
+  if (opts.storeCodeMap) {
+    for (const sid of r.storeSourceIds) {
+      const code = opts.storeCodeMap.get(sid)
+      if (code === undefined) unresolved++
+      else codes.push(code)
+    }
+  } else {
+    const resolved = r.storeSourceIds.map((sid) => stores?.get(sid) ?? null)
+    unresolved = resolved.filter((id) => id === null).length
+    for (const id of resolved) if (id !== null) codes.push(String(id))
+  }
+  return { codes, unresolved }
+}
+
+/** 员工门店链的快照替换（先清后插——源是全量，重跑收敛；§2.5 规范化）。 */
+async function replaceEmployeeStores(db: Db, org: string, employeeId: number, codes: string[]): Promise<void> {
+  await db.query(`delete from aftersales.employee_store where org = $1 and employee_id = $2`, [org, employeeId])
+  for (const code of codes) {
+    await db.query(
+      `insert into aftersales.employee_store (org, employee_id, store_code) values ($1, $2, $3)
+       on conflict (org, employee_id, store_code) do nothing`,
+      [org, employeeId, code],
+    )
+  }
+}
+
+async function readStoreCodes(db: Db, org: string, employeeId: number): Promise<string[]> {
+  const res = await db.query(
+    `select store_code from aftersales.employee_store where org = $1 and employee_id = $2 order by store_code`,
+    [org, employeeId])
+  return (res.rows as Array<{ store_code: string }>).map((x) => x.store_code)
+}
+
+/** 「可认领」的已登记行：同租户、同 openid、还没挂源 id（= 线上自己登记/审批出来的，不是迁移行）。 */
+interface ClaimableEmployee { id: string; name: string; approve_status: string; store_code: string }
+
+/** 取可认领行；没有 openid（找不到锚）或已被认领 ⇒ undefined。
+ *  `order by id` 与审批通过的写回口径一致（registration-manage 同样取 id 最小的那行）。 */
+async function findClaimable(pool: Db, org: string, openId: string): Promise<ClaimableEmployee | undefined> {
+  if (!openId) return undefined
+  const res = await pool.query(
+    `select id, name, approve_status, store_code from aftersales.employee
+      where org = $1 and open_id = $2 and source_id = ''
+      order by id limit 1`,
+    [org, openId],
+  )
+  return (res.rows as ClaimableEmployee[])[0]
+}
+
+/**
+ * 认领（2026-12-10 无感迁移）：源行并到「同 openid 的已登记行」上，**不另插一行**。
+ *
+ * 为什么：`employee` 在 (org, open_id) 上**没有唯一约束**（001 只有普通索引），而移动端
+ * 「我的登记」取 `rows[0]`——同 openid 两行 = 读到随机一行（门店可能错），提单资格跟着错。
+ * 同一公众号下 openid 不变 ⇒ 线上已经自己登记过的人，迁进来必须落到原来那一行（id 不变，
+ * 挂在旧 id 上的工单/绑定都不动）。
+ *
+ * 同事务：改档 + 快照替换门店链 + 审计。审计 detail 记前后门店集合与状态——合并是导入里唯一
+ * 会**覆盖线上数据**的一步，前像留在这里才谈得上回退；按 audit 纪律不记手机号明文。
+ */
+async function claimEmployee(
+  pool: Pool, org: string, existing: ClaimableEmployee,
+  r: CleanEmployee, approveStatus: string, primaryStoreCode: string, codes: string[],
+): Promise<number> {
+  const employeeId = Number(existing.id)
+  const client = await pool.connect()
+  try {
+    await client.query('begin')
+    // 前像在事务内读（`existing` 是预检那一刻的快照，并发下可能已变——审计要对的是「实际被覆盖的值」）
+    const beforeRow = (await client.query(
+      `select name, approve_status, store_code from aftersales.employee where org = $1 and id = $2`,
+      [org, employeeId])).rows[0] as { name: string; approve_status: string; store_code: string }
+    const before = await readStoreCodes(client, org, employeeId)
+    await client.query(
+      `update aftersales.employee
+          set source_id = $3, name = $4, phone = $5, approve_status = $6, store_code = $7
+        where org = $1 and id = $2`,
+      [org, employeeId, r.sourceId, r.name, r.phone, approveStatus, primaryStoreCode],
+    )
+    await replaceEmployeeStores(client, org, employeeId, codes)
+    await writeAudit(client, {
+      org, actor: IMPORT_ACTOR, action: 'employee.import.merge', target: String(employeeId),
+      detail: {
+        sourceId: r.sourceId,
+        before: {
+          name: beforeRow.name, approveStatus: beforeRow.approve_status,
+          storeCode: beforeRow.store_code, storeCodes: before,
+        },
+        after: { name: r.name, approveStatus, storeCode: primaryStoreCode, storeCodes: [...new Set(codes)] },
+      },
+    })
+    await client.query('commit')
+    return employeeId
+  } catch (e) {
+    await client.query('rollback').catch(() => {})
+    throw e
+  } finally {
+    client.release()
+  }
+}
+
+/** 认领预检的一行（apply 前的只读视图；before/after 与审计 detail 同形）。 */
+export interface EmployeeClaimPlan {
+  employeeId: number
+  sourceId: string
+  before: { approveStatus: string; storeCodes: string[] }
+  after: { approveStatus: string; storeCodes: string[] }
+}
+
+/**
+ * 认领预检（**只读**）：这批源行里，哪些会认领线上已登记的员工，门店集合会怎么变。
+ * dry-run 没有库就看不到「会合并谁」——而合并恰恰是导入里唯一覆盖线上数据的一步，
+ * 必须在写库之前让人看见（CLI 在 dry-run 里打印；apply 前对「把门店清空」的认领拒绝执行）。
+ * 只看导入不会被跳过的行（与 importEmployee 的跳行判据一致）。
+ */
+export async function planEmployeeClaims(
+  pool: Db, org: string, rows: CleanEmployee[], opts: ImportEmployeeOpts = {},
+): Promise<EmployeeClaimPlan[]> {
+  const stores = opts.storeCodeMap ? null : await sourceIdMap(pool as Pool, org, 'store')
+  const out: EmployeeClaimPlan[] = []
+  for (const r of rows) {
+    if (!r.sourceId || r.approveStatus === null) continue
+    const existing = await findClaimable(pool, org, r.openId)
+    if (!existing) continue
+    const employeeId = Number(existing.id)
+    const { codes } = resolveStoreCodes(r, opts, stores)
+    out.push({
+      employeeId,
+      sourceId: r.sourceId,
+      before: { approveStatus: existing.approve_status, storeCodes: await readStoreCodes(pool, org, employeeId) },
+      after: { approveStatus: r.approveStatus, storeCodes: [...new Set(codes)] },
+    })
+  }
+  return out
+}
+
 export async function importEmployee(
   pool: Pool,
   org: string,
@@ -108,52 +258,51 @@ export async function importEmployee(
   const stores = opts.storeCodeMap ? null : await sourceIdMap(pool, org, 'store')
   for (const r of rows) {
     if (!r.sourceId) { skip(stat, 'no_source_id'); continue }
-    if (r.approveStatus === null) { skip(stat, 'unknown_status'); continue }
+    const approveStatus = r.approveStatus
+    if (approveStatus === null) { skip(stat, 'unknown_status'); continue }
     // 源无审批态字段、按默认值补的：可见计数（不静默），不算跳过（行照常导入）
     if (r.approveStatusDefaulted) stat.reasons['defaulted_status'] = (stat.reasons['defaulted_status'] ?? 0) + 1
+    // 没有 openid 的行照常导入，但移动端永远认不出这个人（身份锚就是 openid）——可见计数，不静默。
+    if (!r.openId) stat.reasons['no_openid'] = (stat.reasons['no_openid'] ?? 0) + 1
     // 门店引用解析成两条路：
     //  · 有 storeCodeMap ⇒ 产出 dim_branch.code（正确编码），未命中计入计数
     //  · 无 ⇒ 旧行为：解析 aftersales.store 本地 id（⚠️ #476：与 dim code 不同源，仅应急）
-    /** @type {string[]} */
-    const codes: string[] = []
-    let unresolved = 0
-    if (opts.storeCodeMap) {
-      for (const sid of r.storeSourceIds) {
-        const code = opts.storeCodeMap.get(sid)
-        if (code === undefined) unresolved++
-        else codes.push(code)
-      }
-    } else {
-      const resolved = r.storeSourceIds.map((sid) => stores?.get(sid) ?? null)
-      unresolved = resolved.filter((id) => id === null).length
-      for (const id of resolved) if (id !== null) codes.push(String(id))
-    }
+    const { codes, unresolved } = resolveStoreCodes(r, opts, stores)
     // 不可解析段：计入 reasons（信息面，**不增 skipped**——行本身已导入，丢的是「链」不是「行」）。
     // 静默丢段 = 对账黑洞：链表没有源侧计数可对，唯一可见性就是这里的计数。
     if (unresolved > 0) stat.reasons['unresolved_store_ref'] = (stat.reasons['unresolved_store_ref'] ?? 0) + unresolved
     // 主门店 = 第一个解析成功的（§2.5：employee.store_code 保留「主门店」语义，可空）
     const primaryStoreCode = codes[0] ?? ''
-    const ins = await pool.query<{ id: string }>(
-      `insert into aftersales.employee (org, source_id, name, phone, open_id, approve_status, store_code)
-       values ($1, $2, $3, $4, $5, $6, $7)
-       on conflict (org, source_id) where source_id <> ''
-       do update set name = excluded.name, phone = excluded.phone, open_id = excluded.open_id,
-                     approve_status = excluded.approve_status, store_code = excluded.store_code
-       returning id`,
-      [org, r.sourceId, r.name, r.phone, r.openId, r.approveStatus, primaryStoreCode],
-    )
-    const employeeId = Number(ins.rows[0].id)
-    // 多门店拆行（§2.5 规范化）：先清后插——重跑收敛（快照式导入，源是全量）。
-    await pool.query(`delete from aftersales.employee_store where org = $1 and employee_id = $2`, [org, employeeId])
-    for (const code of codes) {
-      await pool.query(
-        `insert into aftersales.employee_store (org, employee_id, store_code) values ($1, $2, $3)
-         on conflict (org, employee_id, store_code) do nothing`,
-        [org, employeeId, code],
+    // 2026-12-10 无感迁移：先按 openid 认领线上已登记的行（见 claimEmployee 的头注）。
+    const existing = await findClaimable(pool, org, r.openId)
+    let employeeId: number
+    if (existing) {
+      employeeId = await claimEmployee(pool, org, existing, r, approveStatus, primaryStoreCode, codes)
+      stat.reasons['merged_by_openid'] = (stat.reasons['merged_by_openid'] ?? 0) + 1
+    } else {
+      const ins = await pool.query<{ id: string }>(
+        `insert into aftersales.employee (org, source_id, name, phone, open_id, approve_status, store_code)
+         values ($1, $2, $3, $4, $5, $6, $7)
+         on conflict (org, source_id) where source_id <> ''
+         do update set name = excluded.name, phone = excluded.phone, open_id = excluded.open_id,
+                       approve_status = excluded.approve_status, store_code = excluded.store_code
+         returning id`,
+        [org, r.sourceId, r.name, r.phone, r.openId, approveStatus, primaryStoreCode],
       )
+      employeeId = Number(ins.rows[0].id)
+      await replaceEmployeeStores(pool, org, employeeId, codes)
     }
     stat.imported += 1
   }
+  // 导入后不变量：同一 openid 在租户内只能有一行。没有唯一约束兜底（001 只有普通索引，
+  // 加不了——源 openid 两种拼写可能撞），所以每次导入后数一遍并计入 reasons：非 0 = 有人
+  // 的「我的登记」会随机读到一行，必须人工合并后才能算迁移完成。
+  const dup = await pool.query<{ n: number }>(
+    `select count(*)::int as n from (
+       select open_id from aftersales.employee
+        where org = $1 and open_id <> '' group by open_id having count(*) > 1) t`,
+    [org])
+  if (dup.rows[0]!.n > 0) stat.reasons['duplicate_openid'] = dup.rows[0]!.n
   return stat
 }
 
