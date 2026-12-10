@@ -10,14 +10,14 @@ import {
 } from 'antd'
 import dayjs, { type Dayjs } from 'dayjs'
 import type {
-  Paged, ProcessBody, ProcessResult, QuoteBody, QuoteResult, RuleItem, SubmissionQuality,
-  TicketAttachment, TicketDetail,
+  DictItem, DictionariesResponse, Paged, ProcessBody, ProcessResult, QuoteBody, QuoteResult, RuleItem,
+  SubmissionQuality, TicketAttachment, TicketDetail,
 } from '../../api-types'
 import { ApiError, apiGet, apiSend, messageOf } from '../lib/api'
 import { formatMinor } from '../lib/format'
 import { AttachmentStrip } from './AttachmentStrip'
 import { preloadImageAttachments } from './lib/attachment-cache'
-import { QUALITY_OPTIONS, STATUS_LABEL } from './lib/labels'
+import { STATUS_LABEL } from './lib/labels'
 
 /** 提报时间展示到分（2026-12-02）：工单 created_at，只读。 */
 const fmtMinute = (v: string | null | undefined): string => (v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '—')
@@ -46,6 +46,8 @@ export function ProcessDialog(props: {
 }) {
   const [detail, setDetail] = useState<TicketDetail | null>(null)
   const [rules, setRules] = useState<RuleItem[]>([])
+  /** 字典（2026-12-10）：提报规范性 / 损耗类别都从这里取，硬编码枚举已退役。 */
+  const [dicts, setDicts] = useState<Record<string, DictItem[]>>({})
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
@@ -55,6 +57,8 @@ export function ProcessDialog(props: {
   const [opinion, setOpinion] = useState('')
   // 售后提报规范性（2026-11-28）：必选；门店侧不可见（只存管理端字段）。
   const [quality, setQuality] = useState<SubmissionQuality | null>(null)
+  /** 损耗类别（2026-12-10）：选填；门店侧不可见。 */
+  const [loss, setLoss] = useState<string | null>(null)
   const [watermark, setWatermark] = useState<Dayjs | null>(dayjs())
   const [quote, setQuote] = useState<QuoteResult | null>(null)
   const [quoteError, setQuoteError] = useState<string | null>(null)
@@ -70,6 +74,7 @@ export function ProcessDialog(props: {
     setYuan(null)
     setOpinion('')
     setQuality(null)
+    setLoss(null)
     setWatermark(dayjs())
     setQuote(null)
     setQuoteError(null)
@@ -82,11 +87,16 @@ export function ProcessDialog(props: {
     let alive = true
     setLoading(true)
     setLoadError(null)
-    Promise.all([apiGet<TicketDetail>(`/tickets/${props.ticketId}`), fetchAllRules()])
-      .then(([d, r]) => {
+    Promise.all([
+      apiGet<TicketDetail>(`/tickets/${props.ticketId}`),
+      fetchAllRules(),
+      apiGet<DictionariesResponse>('/dictionaries'),
+    ])
+      .then(([d, r, dict]) => {
         if (!alive) return
         setDetail(d)
         setRules(r)
+        setDicts(dict.dictionaries)
       })
       .catch((e: unknown) => {
         if (alive) setLoadError(messageOf(e))
@@ -109,6 +119,7 @@ export function ProcessDialog(props: {
     setYuan(at === 'fixed' ? (detail.amount_minor ?? 0) / 100 : null)
     setOpinion(detail.opinion ?? '')
     setQuality((detail.submissionQuality as SubmissionQuality | '') || null)
+    setLoss(detail.loss_category_code || null)
     setWatermark(detail.watermark_at ? dayjs(detail.watermark_at) : dayjs())
     setInitializedFor(detail.id)
   }, [props.open, detail, props.ticketId, initializedFor])
@@ -157,16 +168,27 @@ export function ProcessDialog(props: {
   const opinionOk = opinion.trim().length > 0 && opinion.length <= 500
   const ratioOk = amountType !== 'ratio' || (ratio !== null && ratios.length > 0)
   const fixedOk = amountType !== 'fixed' || yuan !== null
-  const canSubmit = !busy && !loading && opinionOk && quality !== null && watermark !== null && ratioOk && fixedOk
+  // 字典选项：只列启用项；已停用的当前值以「（已停用）」保留展示，但提交会被服务端拒绝。
+  const qualityAll = dicts.submission_quality ?? []
+  const qualityEnabled = qualityAll.filter((x) => x.enabled)
+  const qualityOptions = [
+    ...qualityEnabled.map((x) => ({ value: x.code, label: x.label })),
+    ...(quality && !qualityEnabled.some((x) => x.code === quality)
+      ? [{ value: quality, label: `${qualityAll.find((x) => x.code === quality)?.label ?? quality}（已停用）`, disabled: true }]
+      : []),
+  ]
+  const qualityOk = quality !== null && qualityEnabled.some((x) => x.code === quality)
+  const lossOptions = (dicts.loss_category ?? []).filter((x) => x.enabled).map((x) => ({ value: x.code, label: x.label }))
+  const canSubmit = !busy && !loading && opinionOk && qualityOk && watermark !== null && ratioOk && fixedOk
 
   const submit = async (): Promise<void> => {
     if (!canSubmit) return
     const watermarkAt = (watermark as Dayjs).format('YYYY-MM-DD')
     const body: ProcessBody = amountType === 'ratio'
-      ? { amountType: 'ratio', refundRatio: ratio as number, opinion: opinion.trim(), watermarkAt, submissionQuality: quality as SubmissionQuality }
+      ? { amountType: 'ratio', refundRatio: ratio as number, opinion: opinion.trim(), watermarkAt, submissionQuality: quality as SubmissionQuality, lossCategory: loss ?? undefined }
       : amountType === 'fixed'
-        ? { amountType: 'fixed', amountMinor: Math.round((yuan as number) * 100), opinion: opinion.trim(), watermarkAt, submissionQuality: quality as SubmissionQuality }
-        : { amountType: 'reject', opinion: opinion.trim(), watermarkAt, submissionQuality: quality as SubmissionQuality }
+        ? { amountType: 'fixed', amountMinor: Math.round((yuan as number) * 100), opinion: opinion.trim(), watermarkAt, submissionQuality: quality as SubmissionQuality, lossCategory: loss ?? undefined }
+        : { amountType: 'reject', opinion: opinion.trim(), watermarkAt, submissionQuality: quality as SubmissionQuality, lossCategory: loss ?? undefined }
     setBusy(true)
     setError(null)
     try {
@@ -289,17 +311,36 @@ export function ProcessDialog(props: {
           </Space>
 
           <div>
-            <Typography.Text>售后提报规范性</Typography.Text>
-            <div>
-              <Select
-                aria-label="售后提报规范性"
-                style={{ width: 240 }}
-                placeholder="请选择"
-                value={quality}
-                onChange={setQuality}
-                options={QUALITY_OPTIONS}
-              />
-            </div>
+            <Space size={24} align="start" wrap>
+              <div>
+                <Typography.Text>售后提报规范性</Typography.Text>
+                <div>
+                  <Select
+                    aria-label="售后提报规范性"
+                    style={{ width: 240 }}
+                    placeholder="请选择"
+                    value={quality}
+                    onChange={setQuality}
+                    options={qualityOptions}
+                  />
+                </div>
+              </div>
+              <div>
+                <Typography.Text>损耗类别</Typography.Text>
+                <div>
+                  <Select
+                    aria-label="损耗类别"
+                    style={{ width: 240 }}
+                    placeholder="选填"
+                    allowClear
+                    value={loss}
+                    onChange={(v?: string) => setLoss(v ?? null)}
+                    options={lossOptions}
+                    notFoundContent="请先在「售后设置 → 字典」添加损耗类别"
+                  />
+                </div>
+              </div>
+            </Space>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
               仅内部可见，门店侧不会看到。
             </Typography.Text>

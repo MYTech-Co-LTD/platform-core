@@ -504,6 +504,32 @@ describePg('工单页对齐无极（#2884）', () => {
     }
   })
 
+  it('处理可标注损耗类别（字典 code + 名称快照），非法 code 400', async () => {
+    await pool.query(`delete from aftersales.dict_item where org = $1 and dict_key = 'loss_category'`, [ORG])
+    await pool.query(
+      `insert into aftersales.dict_item(org, dict_key, code, label, enabled)
+       values ($1,'loss_category','lc1','运输损耗',true)`, [ORG])
+    const id = await createTicket({})
+    const post = (body: unknown) => appManage.request(`/tickets/${id}/process`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    })
+    const ok = await post({
+      amountType: 'reject', opinion: '核实损耗', watermarkAt: '2026-12-10',
+      submissionQuality: 'normal', lossCategory: 'lc1',
+    })
+    expect(ok.status).toBe(200)
+    const row = await pool.query(
+      `select loss_category_code, loss_category_name from aftersales.ticket where org = $1 and id = $2`,
+      [ORG, id])
+    expect(row.rows[0]).toMatchObject({ loss_category_code: 'lc1', loss_category_name: '运输损耗' })
+
+    const bad = await post({
+      amountType: 'reject', opinion: 'x', watermarkAt: '2026-12-10',
+      submissionQuality: 'not-in-dict',
+    })
+    expect(bad.status).toBe(400)
+  })
+
   it('二次编辑：已处理工单可再次处理（可改判驳回），审计保留两条', async () => {
     const id = await createTicket({})
     const post = (body: unknown) => appManage.request(`/tickets/${id}/process`, {

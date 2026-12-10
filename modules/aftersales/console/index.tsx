@@ -16,7 +16,7 @@ import { useEffect } from 'react'
 import { Layout } from 'antd'
 import { useLocation, useNavigate } from 'react-router-dom'
 import TicketsPage from './tickets'
-import RulesPage from './rules'
+import SettingsPage from './settings'
 import EmployeesPage from './employees'
 import ProductsPage from './products'
 import StoresPage from './stores'
@@ -24,7 +24,7 @@ import ApprovalsPage from './approvals'
 
 const TABS = [
   { key: 'tickets', label: '工单' },
-  { key: 'rules', label: '规则' },
+  { key: 'settings', label: '售后设置' },
   { key: 'employees', label: '人员' },
   { key: 'products', label: '商品' },
   { key: 'stores', label: '门店' },
@@ -54,12 +54,17 @@ export default function AftersalesConsolePage() {
       navigate(`${pathname.replace(/\/links$/, '/employees')}`, { replace: true })
       return
     }
+    // 2026-12-10：规则并入「售后设置」页签；旧深链跳到规则页签。
+    if (last === 'rules') {
+      navigate(`${pathname.replace(/\/rules$/, '/settings')}?tab=rules`, { replace: true })
+      return
+    }
     if (!isTabSegment(last)) navigate(`${pathname}/${DEFAULT_TAB}`, { replace: true })
   }, [last, pathname, navigate])
 
   const PAGES: Record<TabKey, () => React.JSX.Element> = {
     tickets: TicketsPage,
-    rules: RulesPage,
+    settings: SettingsPage,
     employees: EmployeesPage,
     products: ProductsPage,
     stores: StoresPage,

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert, Card, Descriptions, Modal, Space, Spin, Typography } from 'antd'
-import type { TicketAttachment, TicketDetail } from '../../api-types'
+import type { DictItem, DictionariesResponse, TicketAttachment, TicketDetail } from '../../api-types'
 import { apiGet, messageOf } from '../lib/api'
 import { formatMinor } from '../lib/format'
 import { isExcelType } from './lib/attachment-kind'
@@ -23,6 +23,8 @@ export function DetailDialog(props: {
   const [detail, setDetail] = useState<TicketDetail | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** 字典（2026-12-10）：提报规范性的 code → label；取不到时回退静态默认/ code。 */
+  const [dicts, setDicts] = useState<Record<string, DictItem[]>>({})
 
   useEffect(() => {
     if (!props.open) return
@@ -30,12 +32,23 @@ export function DetailDialog(props: {
     setLoading(true)
     setError(null)
     setDetail(null)
-    apiGet<TicketDetail>(`/tickets/${props.ticketId}`)
-      .then((d) => { if (alive) setDetail(d) })
+    Promise.all([
+      apiGet<TicketDetail>(`/tickets/${props.ticketId}`),
+      // 字典失败不阻断详情展示（标签回退到 code）
+      apiGet<DictionariesResponse>('/dictionaries').catch(() => null),
+    ])
+      .then(([d, dict]) => {
+        if (!alive) return
+        setDetail(d)
+        if (dict) setDicts(dict.dictionaries)
+      })
       .catch((e: unknown) => { if (alive) setError(messageOf(e)) })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
   }, [props.open, props.ticketId])
+
+  const qualityLabel = (code: string): string =>
+    (dicts.submission_quality ?? []).find((x) => x.code === code)?.label ?? QUALITY_LABEL[code] ?? code
 
   return (
     <Modal title={detail ? `工单 ${detail.code}` : `工单 #${props.ticketId}`} open={props.open} width={720} footer={null} onCancel={props.onClose}>
@@ -100,7 +113,12 @@ export function DetailDialog(props: {
               {
                 key: 'quality', label: '提报规范性',
                 // 空串 = 未评价（存量单）⇒ 展示 '—'，不把 '' 透给用户
-                children: detail.submissionQuality ? QUALITY_LABEL[detail.submissionQuality] ?? detail.submissionQuality : '—',
+                children: detail.submissionQuality ? qualityLabel(detail.submissionQuality) : '—',
+              },
+              {
+                key: 'loss', label: '损耗类别',
+                // 存名称快照：字典后续改名不影响历史工单展示
+                children: detail.loss_category_name || detail.loss_category_code || '—',
               },
               { key: 'watermark', label: '水印时间', children: detail.watermark_at || '—' },
             ]} />

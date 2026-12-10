@@ -225,7 +225,7 @@
             </label>
             <div class="flex flex-wrap gap-2 mb-2">
               <button
-                v-for="tag in REASON_TAGS"
+                v-for="tag in reasonTags"
                 :key="tag"
                 type="button"
                 class="px-3 py-1 rounded-full text-xs border transition-colors"
@@ -462,7 +462,7 @@ import { useRouter } from 'vue-router'
 import { Message } from '@wujibase/wuji'
 import { useAfterSalesWorkOrder } from '@/composables/useAfterSalesWorkOrder'
 import { countSubmittable } from '@/composables/useWorkOrderSubmit'
-import { employee_info, product_archive } from '@wujibase/wuji-data'
+import { dictionary, employee_info, product_archive } from '@wujibase/wuji-data'
 import dayjs from 'dayjs'
 
 /**
@@ -577,7 +577,9 @@ watch(selectedOrderNo, (no) => {
 // 报损原因快捷标签（2026-11-26 产品重构）：店员高频输入就是这几个词。
 // 标签与文本框**共用同一个字段**——点标签即在文本里增删该词，用户仍可自由编辑，
 // 高亮态由「文本是否包含该词」推出（不做第二份状态，避免两者漂移）。
-const REASON_TAGS = ['压伤', '腐烂', '过期', '破损', '少件'] as const
+/** 报损原因快捷标签（2026-12-10 起字典驱动）：取不到字典时回落这 5 个默认值，不阻断提单。 */
+const DEFAULT_REASON_TAGS = ['压伤', '腐烂', '过期', '破损', '少件']
+const reasonTags = ref<string[]>([...DEFAULT_REASON_TAGS])
 const reasonHas = (tag: string): boolean =>
   String(formData.value.damage_reason ?? '').split('、').map((x) => x.trim()).includes(tag)
 const toggleReasonTag = (tag: string): void => {
@@ -814,6 +816,15 @@ onMounted(async () => {
     selectedLineKey.value = ''
     selectedProduct.value = ''
     productList.value = []
+
+    // ⓪ 报损原因字典：失败回落默认值（提单不能被一个配置接口拖死）
+    try {
+      const d = await dictionary.query(['damage_reason'])
+      const tags = (d.damage_reason ?? []).map((x) => x.label)
+      if (tags.length > 0) reasonTags.value = tags
+    } catch {
+      reasonTags.value = [...DEFAULT_REASON_TAGS]
+    }
 
     // ① 闸门：先读「我的登记快照」。未登记 ⇒ 提示 + 跳登记页，**并且直接 return**——
     //    后面两句（门店 / 商品）一个都不发：未登记的人不该看到可选门店（spec §3.2）。
