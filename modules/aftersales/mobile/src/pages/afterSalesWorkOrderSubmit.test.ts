@@ -129,7 +129,9 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     expect(inputs[0]!.attributes('accept')).toBe('image/*,video/*')
     expect(inputs[0]!.attributes('accept')).not.toContain('.xlsx')
     expect(inputs[1]!.attributes('accept')).toContain('.xlsx')
-    expect(w.text()).toContain('表格')
+    // 2026-12-10：两区分开（图片/视频、文件），不再靠一个「表格」小入口。
+    expect(w.text()).toContain('图片/视频')
+    expect(w.text()).toContain('文件')
   })
 
   it('选店 ⇒ 按店拉结算单；选单选行 ⇒ 报损数量上界取**选中行**的数量', async () => {
@@ -229,6 +231,7 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     // ⑥ 已完成附件的渲染必须走 previewUrl：域侧附件行上没有可读 url，
     //    留着 `.url` 那两处的症状是「附件上传成功但缩略图空白」。
     expect(src).not.toContain('attachment.url')
-    expect(src).toContain('attachment.previewUrl')
+    // 2026-12-10：附件分两区后循环变量是 `item.a`（a = 附件行，index = 原数组下标）。
+    expect(src).toContain('item.a.previewUrl')
   })
 })
