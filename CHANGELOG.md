@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.444.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.444.1...v0.444.2) - 2026-12-10
+- 【修复】aftersales: 移动端 Excel 附件改用独立文件入口 ([#3211](https://github.com/MYTech-Co-LTD/platform-core/pull/3211), [4e66cb7](https://github.com/MYTech-Co-LTD/platform-core/commit/4e66cb73d5a78ceff3a970e278e88975b609b550))
+
+
 ## [0.444.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.444.0...v0.444.1) - 2026-12-08
 - 【修复】goals: 守恒对账两侧同源加已封版窗口——原先是拿日快照比活数据 ([#3206](https://github.com/MYTech-Co-LTD/platform-core/pull/3206), [c1c43dc](https://github.com/MYTech-Co-LTD/platform-core/commit/c1c43dcbccff7262f4f678c1d76407584ab602f8))
 
