@@ -35,6 +35,28 @@ export interface LocalAttachment extends IAttachment {
 }
 
 /**
+ * 附件展示形态分类（占位与真实上传共用）：
+ *   · `image` / `video`：MIME 优先，扩展名兜底；
+ *   · `file`：Excel（MIME 或扩展名）及其余类型。
+ * ⚠️ 不要把未知类型默认成 video——那会让 Excel 在「上传中/失败」时跑进图片区。
+ */
+export function classifyFile(file: File): 'image' | 'video' | 'file' {
+  if (file.type.startsWith('image/')) return 'image'
+  if (file.type.startsWith('video/')) return 'video'
+  if (/\.(jpg|jpeg|png|gif|webp|bmp)$/i.test(file.name)) return 'image'
+  if (/\.(mp4|mov|avi|mkv|webm|flv|wmv|m4v|3gp)$/i.test(file.name)) return 'video'
+  // 部分安卓文件选择器给不出 Excel 的标准 MIME ⇒ 扩展名是第二判据；
+  // 白名单以服务端 routes/attachment.ts 为准（这里只决定展示形态）。
+  if (
+    /\.(xls|xlsx)$/i.test(file.name)
+    || file.type === 'application/vnd.ms-excel'
+    || file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  ) return 'file'
+  // 未知类型按 file 展示：服务端会以 UNSUPPORTED_CONTENT_TYPE 拒绝，错误归属在文件区。
+  return 'file'
+}
+
+/**
  * 文件上传 hook
  */
 export function useFileUpload() {
@@ -67,37 +89,9 @@ export function useFileUpload() {
     // 生成临时文件路径
     const folderPath = `after-sales/temp/${year}/${month}/${day}`
 
-    // 判断文件类型（优先通过 MIME 类型判断）
-    let fileType: 'image' | 'video' | 'file'
-
-    if (file.type.startsWith('image/')) {
-      fileType = 'image'
-    } else if (file.type.startsWith('video/')) {
-      fileType = 'video'
-    } else {
-      // 通过扩展名判断
-      const imageExtensions = /\.(jpg|jpeg|png|gif|webp|bmp)$/i
-      const videoExtensions = /\.(mp4|mov|avi|mkv|webm|flv|wmv|m4v|3gp)$/i
-      const excelExtensions = /\.(xls|xlsx)$/i
-
-      if (imageExtensions.test(file.name)) {
-        fileType = 'image'
-      } else if (videoExtensions.test(file.name)) {
-        fileType = 'video'
-      } else if (
-        excelExtensions.test(file.name)
-        // 部分安卓文件选择器给不出 Excel 的标准 MIME，扩展名是第二判据；
-        // 白名单以服务端 routes/attachment.ts 为准（这里只决定展示形态）
-        || file.type === 'application/vnd.ms-excel'
-        || file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-      ) {
-        fileType = 'file'
-      } else {
-        // 未知类型仍按 file 处理：服务端会以 UNSUPPORTED_CONTENT_TYPE 拒绝，
-        // 不再静默塞进 video（那会让用户以为是视频上传失败）
-        fileType = 'file'
-      }
-    }
+    // 占位与真实上传**共用同一份分类**：此前占位默认 'video'，Excel 在上传期间会先出现在
+    // 「图片/视频」区，失败后还留在那里（2026-12-10 实测反馈）。
+    const fileType = classifyFile(file)
 
     // 上限按类型分档（2026-11-26）：2GB 是移植时从源系统抄来的，对售后凭证毫无意义。
     // 照片压缩后通常 <1MB，10MB 是给「压不动」的格式留余量；视频客户端不转码，100MB 兜底。
@@ -184,8 +178,8 @@ export function useFileUpload() {
   const addAttachment = async (file: File, index?: number): Promise<LocalAttachment> => {
     const localId = crypto.randomUUID()
 
-    // 先创建一个占位附件，显示上传中状态
-    const fileType = file.type.startsWith('image/') ? 'image' : 'video'
+    // 先创建一个占位附件，显示上传中状态（类型判定与 uploadSingleFile 同源）
+    const fileType = classifyFile(file)
     const placeholder: LocalAttachment = {
       localId,
       type: fileType,

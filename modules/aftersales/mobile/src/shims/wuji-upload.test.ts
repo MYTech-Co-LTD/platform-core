@@ -46,6 +46,21 @@ describe('shims/wuji-upload', () => {
     expect(JSON.parse(String(calls[0]!.init?.body)).contentType).toBe('video/mp4')
   })
 
+  it('Excel 空 MIME / octet-stream ⇒ 预签名与直传都按扩展名补 Office MIME', async () => {
+    const empty = new File([new Uint8Array([1])], '对账单.xlsx', { type: '' })
+    await uploadFile(empty, 'p')
+    expect(JSON.parse(String(calls[0]!.init?.body)).contentType)
+      .toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    expect(calls[1]!.init?.headers).toEqual({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+
+    calls.length = 0
+    const octet = new File([new Uint8Array([1])], 'old.xls', { type: 'application/octet-stream' })
+    await uploadFile(octet, 'p')
+    expect(JSON.parse(String(calls[0]!.init?.body)).contentType).toBe('application/vnd.ms-excel')
+  })
+
   it('ZOS 未配置（503）⇒ 上抛，让页面能提示而不是留一张传不上去的工单', async () => {
     globalThis.fetch = vi.fn(async () => json(503, { error: 'ZOS_NOT_CONFIGURED' })) as unknown as typeof fetch
     await expect(uploadImage(new File([], 'a.jpg', { type: 'image/jpeg' }), 'p')).rejects.toMatchObject({
