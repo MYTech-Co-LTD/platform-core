@@ -271,6 +271,10 @@ export async function importEmployee(
     // 不可解析段：计入 reasons（信息面，**不增 skipped**——行本身已导入，丢的是「链」不是「行」）。
     // 静默丢段 = 对账黑洞：链表没有源侧计数可对，唯一可见性就是这里的计数。
     if (unresolved > 0) stat.reasons['unresolved_store_ref'] = (stat.reasons['unresolved_store_ref'] ?? 0) + unresolved
+    // 「没有匹配的就不迁」（2026-12-10 人裁）：门店一个都没解析出来的行**不导入**。
+    // 落库成 0 门店 = 登记为已通过却哪家店都不能提单（归属是执法性的），比不入库更糟——
+    // 不入库至少计数可见（no_resolved_store），维表补店后重跑即可补上（幂等）。
+    if (codes.length === 0) { skip(stat, 'no_resolved_store'); continue }
     // 主门店 = 第一个解析成功的（§2.5：employee.store_code 保留「主门店」语义，可空）
     const primaryStoreCode = codes[0] ?? ''
     // 2026-12-10 无感迁移：先按 openid 认领线上已登记的行（见 claimEmployee 的头注）。
