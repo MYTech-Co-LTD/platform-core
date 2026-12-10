@@ -30,20 +30,34 @@
       ⇒ 导入按 `--employee-status-default`（默认 `approved`）补，计数进 `defaulted_status`
 - [ ] 拉真样本核对字段名：`migration/clean.ts` 的 KEYS 是**暂定清单**，Task 3 要求逐表对真样本钉死
 - [ ] 门店编码映射决策（见下，**最重要**）
+- [ ] **线上已有登记员工时必读（2026-12-10 无感迁移）**：同一公众号下 openid 不变 ⇒ 源行会**认领**
+      同 openid 的线上登记行（`source_id` 为空）——落到原行（id 不变，工单/绑定不动），**不另插一行**
+      （两行同 openid 时移动端「我的登记」随机读一行，门店可能错）。认领会用源侧快照覆盖该行的
+      姓名/手机/审批态/门店集合：**合并是导入里唯一覆盖线上数据的一步**，前像留在审计里可回退。
 - 接龙金额单位：**不导入 group_buying_\***，此 gate 不适用（`--tables` 不含它即不会触发 `GROUPBUY_UNIT_UNPROVEN`）
 
 **命令（默认 dry-run，`--apply` 才写库）**
 ```sh
 # 1) 拉样（只读，落盘供核对字段名）
 npx tsx scripts/migrate-aftersales-wuji.mjs --org <casdoor_org> --sample 50 --sample-out /tmp/wuji-sample
-# 2) dry-run：拉取 + 清洗 + 打印（不写库）；--store-map 也会在这里校验并打印覆盖率
-npx tsx scripts/migrate-aftersales-wuji.mjs --org <casdoor_org> --tables employee_info,after_sales_rule \
+# 2) dry-run + 认领预检：拉取 + 清洗 + 打印（不写库）。带上只读 DATABASE_URL 才算得出
+#    「哪些线上已登记员工会被认领、门店怎么变」；--store-map 也在这里校验并打印覆盖率
+DATABASE_URL=… npx tsx scripts/migrate-aftersales-wuji.mjs --org <casdoor_org> --tables employee_info,after_sales_rule \
   --store-map /path/to/store-map.csv
-# 3) apply
-npx tsx scripts/migrate-aftersales-wuji.mjs --org <casdoor_org> --tables employee_info,after_sales_rule \
+# 3) apply（认领后门店会被清空的行 ⇒ 整批拒绝执行，见下）
+DATABASE_URL=… npx tsx scripts/migrate-aftersales-wuji.mjs --org <casdoor_org> --tables employee_info,after_sales_rule \
   --store-map /path/to/store-map.csv --apply
 # 4) 对账：clean 产物 vs 库内计数/金额和（reconcile）；skip reasons 必须为空或逐条解释
 ```
+
+**`[plan]` 怎么读（apply 前必须看）**
+
+每行 `employee <id> <- <源 id>  [门店 前] -> [门店 后]  审批态 前 -> 后` = 这名线上已登记的员工会被认领：
+
+- 门店集合 / 审批态变了 ⇒ 确认**以无极花名册为准**（花名册是快照，之后的变更一律走平台）；
+- `[!!] … -> []`：源侧门店一个都没进映射——认领后这个人**从「能提单」变成「没有门店」**。
+  `--apply` 对这种行**拒绝执行（整批不写）**：先把他的无忌门店补进 CSV 再重跑；
+- 没带 `DATABASE_URL` 的 dry-run 看不到认领（只打印计数），不算预检。
 
 **门店清单保密（防竞对枚举，2026-11-24 用户裁定）**
 
@@ -89,6 +103,15 @@ DATABASE_URL=… WUJI_APPID=… WUJI_KEY_STORE_INFO=… WUJI_API_PATH=/api/publi
 
 **对账判据**
 - 每张导入表：`fetched = imported + skipped`，且 `skipped/reasons` 为空或已逐条说明；
+- `[import] employee` 的 `reasons`（2026-12-10 起多了三个计数）：
+  - `merged_by_openid` = 被认领的线上登记行数。前像/后像在 `aftersales.audit`
+    （`action = 'employee.import.merge'`，按员工 id 回查）——**回退依据**；
+  - `duplicate_openid` **必须不出现**：出现 = 同一 openid 有多行，移动端「我的登记」会随机读一行
+    （门店可能错）——人工合并后迁移才算完成；
+  - `no_openid` = 没有 openid 的行（移动端永远认不出这个人），逐条确认是否该留在花名册里；
+- 导入后不变量（只读复核，应 0 行）：
+  `select open_id, count(*) from aftersales.employee where org = '<casdoor_org>' and open_id <> ''
+   group by open_id having count(*) > 1;`
 - 抽 5 名员工、5 条规则与源系统逐字段比对（金额/比例/状态码是重点）。
 
 ## 2. Gate 2：账号与授权
@@ -186,7 +209,8 @@ DATABASE_URL=… WUJI_APPID=… WUJI_KEY_STORE_INFO=… WUJI_API_PATH=/api/publi
 ## 7. 回迁通路（#151 挂起）
 
 迁移脚本骨架保留、默认 dry-run；#151 不关闭。**越晚越痛**，三条已知：
-1. **员工重复**：冷启动若有人自建/登记，补迁时需按手机号人工合并；
+1. **员工重复**：线上**登记**的行带 openid——补迁时按 openid 自动**认领**（落到原行，见 Gate 1 的
+   `[plan]`）；console **自建**且没填 openid 的行认不出来，仍需按手机号人工合并；
 2. **规则两套**：导入的规则与后来手工建的规则语义可能重叠，需人工收敛；
 3. **历史附件永久缺失**：源侧 COS 若被清理，补迁也补不回图片——需按需同步归档源侧。
 
