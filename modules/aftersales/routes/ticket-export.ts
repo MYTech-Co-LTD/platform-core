@@ -167,7 +167,8 @@ export function registerTicketExport(r: ModuleHono, ctx: RouteCtx): void {
     const rawColumns = (c.req.query('columns') ?? '').trim()
     const keys = rawColumns ? rawColumns.split(',').map((s) => s.trim()).filter(Boolean) : allKeys
     if (keys.length === 0 || keys.some((k) => !allKeys.includes(k))) return c.json({ error: 'INVALID_COLUMNS' }, 400)
-    const columns = EXPORT_COLUMNS.filter((x) => keys.includes(x.key))
+    // 2026-12-10：列顺序按**勾选顺序**从左到右（此前按白名单固定序，忽略用户的勾选顺序）。
+    const columns = keys.map((k) => EXPORT_COLUMNS.find((x) => x.key === k)!)
 
     const { sql: where, params } = rangeWhere(org, parsed)
     const countRes = await ctx.pool.query<{ n: number }>(

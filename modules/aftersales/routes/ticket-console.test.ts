@@ -561,6 +561,15 @@ describePg('工单页对齐无极（#2884）', () => {
     expect((await appManage.request('/tickets/export?range=nope')).status).toBe(400)
   })
 
+  it('导出列顺序按请求顺序（勾选顺序），不按白名单固定序', async () => {
+    const res = await appManage.request('/tickets/export?range=all&columns=refundAmount,code,damageAmount')
+    expect(res.status).toBe(200)
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(Buffer.from(await res.arrayBuffer()))
+    const ws = wb.getWorksheet('售后工单')!
+    expect([1, 2, 3].map((c) => ws.getRow(1).getCell(c).value)).toEqual(['赔付金额', '工单编号', '报损金额'])
+  })
+
   it('导出新增发货数量与单价两列', async () => {
     await createTicket({ code: 'AS-90000399', basic_quantity: '8.000000', settlement_price_minor: 320 })
     const res = await appManage.request('/tickets/export?range=selected&ids=&columns=code,shippedQuantity,unitPrice')
