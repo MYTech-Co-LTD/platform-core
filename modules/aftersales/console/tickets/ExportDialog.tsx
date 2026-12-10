@@ -2,7 +2,7 @@
 //
 // 字段默认全选并记住上次选择（localStorage）；「含附件」默认不勾——多数导出只要表格。
 import { useEffect, useState } from 'react'
-import { Alert, Checkbox, Modal, Space, Typography } from 'antd'
+import { Alert, Button, Checkbox, Modal, Space, Typography } from 'antd'
 import { EXPORT_FIELDS } from '../../export-fields'
 import { ExportError, runExport } from './lib/export'
 import type { ExportPhase, ExportProgress, ExportRange } from './lib/export'
@@ -17,8 +17,9 @@ function readColumns(): string[] {
     if (raw) {
       const parsed: unknown = JSON.parse(raw)
       if (Array.isArray(parsed)) {
-        const valid = parsed.filter((k): k is string => typeof k === 'string' && ALL_KEYS.includes(k))
-        if (valid.length > 0) return valid
+        // 数组顺序 = 勾选顺序；**空数组也是合法的已存状态**（用户点过「清空选择」），
+        // 不能回落到全选——否则「归零」下次打开又全亮了。
+        return parsed.filter((k): k is string => typeof k === 'string' && ALL_KEYS.includes(k))
       }
     }
   } catch {
@@ -71,12 +72,20 @@ export function ExportDialog(props: {
     }
   }
 
+  /** 单个字段勾选/取消：**追加到末尾** = 勾选顺序；取消只移除、不打乱其余顺序。 */
+  const toggleColumn = (key: string): void => {
+    setAndPersist(columns.includes(key) ? columns.filter((k) => k !== key) : [...columns, key])
+  }
+
   const rangeText = props.range === 'selected'
     ? `选中 ${props.ids.length} 条`
     : props.range === 'filtered' ? '当前筛选结果' : '全部工单'
 
   const start = async (): Promise<void> => {
-    if (columns.length === 0) return
+    if (columns.length === 0) {
+      setError('请至少选择一个导出字段')
+      return
+    }
     setBusy(true)
     setError(null)
     setDone(null)
@@ -125,12 +134,23 @@ export function ExportDialog(props: {
               全选
             </Checkbox>
           </div>
-          <Checkbox.Group
-            value={columns}
-            onChange={(v) => setAndPersist(v.map(String))}
-            style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 8 }}
-            options={EXPORT_FIELDS.map((f) => ({ label: f.header, value: f.key }))}
-          />
+          {/* 2026-12-10：不用 Checkbox.Group——它按选项顺序回值，拿不到「勾选顺序」。
+              逐个 Checkbox + toggleColumn 才能记录先后，导出列顺序即勾选顺序。 */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6, marginTop: 8 }}>
+            {EXPORT_FIELDS.map((f) => (
+              <Checkbox key={f.key} checked={columns.includes(f.key)} onChange={() => toggleColumn(f.key)}>
+                {f.header}
+              </Checkbox>
+            ))}
+          </div>
+          <div style={{ marginTop: 8, display: 'flex', gap: 8, alignItems: 'center' }}>
+            <Button size="small" onClick={() => setAndPersist([])} disabled={columns.length === 0}>
+              清空选择
+            </Button>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              已选 {columns.length} 项，导出按勾选顺序从左到右排列
+            </Typography.Text>
+          </div>
         </div>
 
         <Checkbox
