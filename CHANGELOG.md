@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.446.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.445.1...v0.446.0) - 2026-12-10
+- 【新增】aftersales: 导出字段按勾选顺序排列并支持清空 ([#3217](https://github.com/MYTech-Co-LTD/platform-core/pull/3217), [d2ecb90](https://github.com/MYTech-Co-LTD/platform-core/commit/d2ecb90cda63f042f4985bcce7253f71c7884286))
+
+
 ## [0.445.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.445.0...v0.445.1) - 2026-12-10
 - 【修复】aftersales: Excel 上传占位归入文件区并补全 MIME ([#3215](https://github.com/MYTech-Co-LTD/platform-core/pull/3215), [6059a33](https://github.com/MYTech-Co-LTD/platform-core/commit/6059a33d38cf9f0841862210b1aaef263495f15c))
 
