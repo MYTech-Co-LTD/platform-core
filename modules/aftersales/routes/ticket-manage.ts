@@ -11,6 +11,7 @@ import {
 } from '../domain/ticket'
 import type { TicketStatus } from '../domain/ticket'
 import { writeAudit } from '../domain/audit'
+import { listDict } from '../domain/dictionary'
 // 分页常量与解析器在 routes/context.ts（四域共享层）——本文件不再留本地副本，
 // 避免与管理端/访客端两份实现静默漂移（见 context.ts 的 parsePageParam 注释）。
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, parseIdParam, parsePageParam , consoleBaseUrl} from './context'
@@ -27,8 +28,9 @@ const DateOnly = z.string()
     return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s
   }, 'watermarkAt 不是有效日期')
 
-/** 售后提报规范性（2026-11-28）：处理时必选，门店侧不可见（guest 接口不 SELECT 本列）。 */
-const SubmissionQuality = z.enum(['normal', 'false_claim', 'late', 'duplicate', 'incomplete'])
+/** 提报规范性 / 损耗类别（2026-12-10 起字典驱动）：处理时校验「本租户字典里存在且启用」。 */
+const SubmissionQuality = z.string().trim().min(1).max(64)
+const LossCategory = z.string().trim().max(64).optional()
 
 /**
  * 处理动作（2026-11-26 改，issue #2884）：三路金额 + 两件必填事实。
@@ -45,6 +47,7 @@ const ProcessBody = z.discriminatedUnion('amountType', [
     opinion: z.string().trim().min(1).max(500),
     watermarkAt: DateOnly,
     submissionQuality: SubmissionQuality,
+    lossCategory: LossCategory,
   }),
   z.object({
     amountType: z.literal('fixed'),
@@ -52,12 +55,14 @@ const ProcessBody = z.discriminatedUnion('amountType', [
     opinion: z.string().trim().min(1).max(500),
     watermarkAt: DateOnly,
     submissionQuality: SubmissionQuality,
+    lossCategory: LossCategory,
   }),
   z.object({
     amountType: z.literal('reject'),
     opinion: z.string().trim().min(1).max(500),
     watermarkAt: DateOnly,
     submissionQuality: SubmissionQuality,
+    lossCategory: LossCategory,
   }),
 ])
 
@@ -311,7 +316,7 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
               status, amount_type, amount_minor, refund_ratio,
               operator, remark, opinion, related_order, arrival_at, created_at, processed_at,
               watermark_at::text as watermark_at, store_affiliation,
-              submission_quality,
+              submission_quality, loss_category_code, loss_category_name,
               brand_code, brand_name, brand_source, brand_origin,
               store_level_code, store_level_name, store_level_source,
               round(damage_quantity * coalesce(settlement_price_minor, basic_unit_price_minor))::bigint
@@ -413,6 +418,23 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
       // 2026-12-03：不再限制 pending——已处理/已驳回允许二次编辑；
       // 并发保护改为「processed_at 未变」（下方 update 的 where）。
 
+      // 2026-12-10：提报规范性 / 损耗类别走字典校验（同一事务内读，保证与本提交一致）。
+      const qualityItems = await listDict(client, org, 'submission_quality')
+      if (!qualityItems.some((x) => x.code === body.submissionQuality && x.enabled)) {
+        await client.query('rollback')
+        return c.json({ error: 'INVALID_BODY', message: '提报规范性选项不存在或已停用，请刷新后重选' }, 400)
+      }
+      let lossLabel = ''
+      if (body.lossCategory) {
+        const lossItems = await listDict(client, org, 'loss_category')
+        const hit = lossItems.find((x) => x.code === body.lossCategory && x.enabled)
+        if (!hit) {
+          await client.query('rollback')
+          return c.json({ error: 'INVALID_BODY', message: '损耗类别选项不存在或已停用，请刷新后重选' }, 400)
+        }
+        lossLabel = hit.label
+      }
+
       let outcome
       try {
         outcome = resolveProcess(
@@ -443,7 +465,8 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
         `update aftersales.ticket
             set status = $3, amount_type = $4, amount_minor = $5, refund_ratio = $6,
                 operator = $7, opinion = $8, watermark_at = $9::date,
-                submission_quality = $10, processed_at = now()
+                submission_quality = $10, processed_at = now(),
+                loss_category_code = $12, loss_category_name = $13
           where org = $1 and id = $2
             and date_trunc('milliseconds', processed_at) is not distinct from $11::timestamptz
           returning processed_at`,
@@ -459,6 +482,8 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
           body.watermarkAt,
           body.submissionQuality,
           row.processed_at,
+          body.lossCategory ?? '',
+          lossLabel,
         ],
       )
       if (upd.rowCount === 0) {
@@ -474,7 +499,7 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
           fromStatus: row.status, toStatus: outcome.status,
           amountType: outcome.amountType, amountMinor: outcome.amountMinor,
           refundRatio: outcome.refundRatio, watermarkAt: body.watermarkAt,
-          submissionQuality: body.submissionQuality,
+          submissionQuality: body.submissionQuality, lossCategoryCode: body.lossCategory ?? '',
         },
       })
       await client.query('commit')

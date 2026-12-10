@@ -26,8 +26,11 @@ export type TicketStatus = 'pending' | 'completed' | 'cancelled'
 export type AmountType = 'ratio' | 'fixed'
 export type ApproveStatus = 'pending' | 'approved' | 'rejected'
 
-/** 售后提报规范性（2026-11-28）：处理时必选，**仅管理端可见**（访客接口不返回该字段）。 */
-export type SubmissionQuality = 'normal' | 'false_claim' | 'late' | 'duplicate' | 'incomplete'
+/**
+ * 售后提报规范性的 code。2026-12-10 起由字典驱动（默认 5 项保留原 code），
+ * 不再是固定枚举；合法性由服务端按本租户字典校验。**仅管理端可见**。
+ */
+export type SubmissionQuality = string
 
 /** 品牌选项（动态，来自 data.v_brand_registry ∪ 工单历史快照；不再有租户业务枚举）。 */
 export interface BrandOption {
@@ -108,6 +111,22 @@ export interface TicketSettlement {
   settlement_lot_no?: string
   /** 结算行单位（建单时冻结）；null = 源数据无单位。**仅管理端接口返回**。 */
   settlement_unit?: string | null
+  /** 损耗类别（2026-12-10，处理时标注；空串 = 未标注）。**仅管理端接口返回**。 */
+  loss_category_code?: string
+  loss_category_name?: string
+}
+
+/** 选项字典的一行（按租户维护；code 稳定、label 可改、停用不删除）。 */
+export interface DictItem {
+  code: string
+  label: string
+  enabled: boolean
+}
+
+/** GET /dictionaries 的响应。 */
+export interface DictionariesResponse {
+  dictionaries: Record<string, DictItem[]>
+  defs: Record<string, { label: string; multi: boolean }>
 }
 
 /** `GET /tickets/:id`：列表行 + 详情独有的字段 + 附件（附件 URL 由服务端预签名，未配 ZOS 时为 null） */
@@ -264,9 +283,9 @@ export interface ProductItem {
  * 2026-11-26：`opinion`（售后意见，必填 ≤500）与 `watermarkAt`（水印日期，必填）替代 `remark`。
  */
 export type ProcessBody =
-  | { amountType: 'ratio'; refundRatio: number; opinion: string; watermarkAt: string; submissionQuality: SubmissionQuality }
-  | { amountType: 'fixed'; amountMinor: number; opinion: string; watermarkAt: string; submissionQuality: SubmissionQuality }
-  | { amountType: 'reject'; opinion: string; watermarkAt: string; submissionQuality: SubmissionQuality }
+  | { amountType: 'ratio'; refundRatio: number; opinion: string; watermarkAt: string; submissionQuality: SubmissionQuality; lossCategory?: string }
+  | { amountType: 'fixed'; amountMinor: number; opinion: string; watermarkAt: string; submissionQuality: SubmissionQuality; lossCategory?: string }
+  | { amountType: 'reject'; opinion: string; watermarkAt: string; submissionQuality: SubmissionQuality; lossCategory?: string }
 
 /** `POST /tickets/:id/quote` 的请求体（只关心金额三路，不要求意见/水印）。 */
 export type QuoteBody =

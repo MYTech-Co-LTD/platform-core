@@ -40,6 +40,10 @@ api:
     - { method: POST,   path: /rules,     scope: aftersales:manage }
     - { method: PUT,    path: /rules/:id, scope: aftersales:manage }
     - { method: DELETE, path: /rules/:id, scope: aftersales:manage }
+    # ── 选项字典（2026-12-10）：报损原因 / 提报规范性 / 损耗类别，按租户维护 ──
+    - { method: GET,  path: /dictionaries,     scope: aftersales:manage }
+    - { method: PUT,  path: /dictionaries/:key, scope: aftersales:manage }
+    - { method: GET,  path: /guest/dictionaries, scope: aftersales:guest }
     # ── 主数据·管理端（aftersales:manage）──
     # 资源名刻意通用（stores/products/employees）——spec §1.2「可搬迁」纪律，
     # 接龙二期若成为第二消费者，这组端点可整体搬去独立档案模块。
@@ -88,7 +92,7 @@ frontend:
   console:
     - { path: /console/aftersales, title: 售后管理, icon: ToolOutlined, scope: aftersales:manage, entry: ./console/index.tsx }
     - { path: /console/aftersales/tickets, title: 工单, description: 门店报上来的售后单：查状态、看退款额、跟进处理。,  scope: aftersales:manage, entry: ./console/index.tsx }
-    - { path: /console/aftersales/rules, title: 规则, description: 售后怎么判：什么情况退、退多少、要不要审批。改这里即时生效。,  scope: aftersales:manage, entry: ./console/index.tsx }
+    - { path: /console/aftersales/settings, title: 售后设置, description: 字典（报损原因/提报规范性/损耗类别）与售后规则。,  scope: aftersales:manage, entry: ./console/index.tsx }
     - { path: /console/aftersales/employees, title: 人员, description: 员工档案、注册审批与身份绑定；身份绑定从 identity_link 派生，不落员工表。,  scope: aftersales:manage, entry: ./console/index.tsx }
     - { path: /console/aftersales/products, title: 商品, description: 商品档案（编码/名称/规格），售后判定要用到。,  scope: aftersales:manage, entry: ./console/index.tsx }
     - { path: /console/aftersales/stores, title: 门店, description: 门店档案（编号/名称/地址），售后单与员工都挂在门店下。,  scope: aftersales:manage, entry: ./console/index.tsx }

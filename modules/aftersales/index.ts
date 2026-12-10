@@ -8,6 +8,7 @@ import { registerTicketExport } from './routes/ticket-export'
 import { registerTicketDelete } from './routes/ticket-delete'
 import { registerTicketGuest } from './routes/ticket-guest'
 import { registerRule } from './routes/rule'
+import { registerDictionary } from './routes/dictionary'
 import { registerMasterData } from './routes/masterdata'
 import { registerAttachmentGuest, registerAttachmentGc, registerAttachmentManage } from './routes/attachment'
 import { registerRegistrationGuest } from './routes/registration-guest'
@@ -38,6 +39,7 @@ export default defineModule({
     registerTicketDelete(r, ctx)
     registerTicketGuest(r, ctx)
     registerRule(r, ctx)
+    registerDictionary(r, ctx)
     registerMasterData(r, ctx)
     registerAttachmentGuest(r, ctx)
     registerAttachmentManage(r, ctx)

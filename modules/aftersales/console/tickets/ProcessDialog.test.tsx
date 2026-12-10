@@ -42,6 +42,18 @@ const rules = {
   size: 100,
 }
 
+const DICT = {
+  dictionaries: {
+    submission_quality: [
+      { code: 'normal', label: '正常提交', enabled: true },
+      { code: 'false_claim', label: '虚假报损', enabled: true },
+      { code: 'late', label: '逾期提报', enabled: true },
+    ],
+    loss_category: [{ code: 'lc1', label: '运输损耗', enabled: true }],
+  },
+  defs: {},
+}
+
 let fetchMock: ReturnType<typeof vi.fn>
 
 beforeEach(() => {
@@ -71,6 +83,7 @@ beforeEach(() => {
       return json({ ok: true, id: 7, status: 'completed', amountType: 'ratio', amountMinor: 225 })
     }
     if (url.includes('/tickets/7')) return json(detail)
+    if (url.includes('/dictionaries')) return json(DICT)
     if (url.includes('/rules')) return json(rules)
     return json({ error: 'NOT_FOUND' }, 404)
   })
@@ -102,10 +115,10 @@ async function pickRatio(label: string): Promise<void> {
   fireEvent.click(await screen.findByText(label))
 }
 
-/** 售后提报规范性（必选）：DOM 里最后一个 combobox 就是它。 */
+/** 售后提报规范性（必选）：倒数第二个 combobox（其后还有「损耗类别」）。 */
 async function pickQuality(label = '正常提交'): Promise<void> {
   const boxes = await screen.findAllByRole('combobox')
-  fireEvent.mouseDown(boxes[boxes.length - 1]!)
+  fireEvent.mouseDown(boxes[boxes.length - 2]!)
   fireEvent.click(await screen.findByText(label))
 }
 
@@ -145,7 +158,8 @@ describe('ProcessDialog', () => {
           attachments: [{ id: 9, objectKey: 'k', contentType: 'image/jpeg', sizeBytes: 10, url: 'https://x/1.jpg' }],
         })
       }
-      if (url.includes('/rules')) return json(rules)
+      if (url.includes('/dictionaries')) return json(DICT)
+    if (url.includes('/rules')) return json(rules)
       if (url.includes('/quote')) return json({ amountMinor: 0, damageAmountMinor: 900 })
       return json({ error: 'NOT_FOUND' }, 404)
     })
@@ -168,7 +182,8 @@ describe('ProcessDialog', () => {
           created_at: '2026-12-02T03:04:05Z',
         })
       }
-      if (url.includes('/rules')) return json(rules)
+      if (url.includes('/dictionaries')) return json(DICT)
+    if (url.includes('/rules')) return json(rules)
       if (url.includes('/quote')) return json({ amountMinor: 0, damageAmountMinor: 900 })
       return json({ error: 'NOT_FOUND' }, 404)
     })
@@ -191,7 +206,8 @@ describe('ProcessDialog', () => {
       if (url.includes('/quote')) {
         return json({ status: 'completed', amountType: 'ratio', amountMinor: 225, refundRatio: 0.1, damageAmountMinor: 900 })
       }
-      if (url.includes('/rules')) return json(rules)
+      if (url.includes('/dictionaries')) return json(DICT)
+    if (url.includes('/rules')) return json(rules)
       if (url.includes('/tickets/7')) {
         return json({
           ...detail,
@@ -226,7 +242,8 @@ describe('ProcessDialog', () => {
           ],
         })
       }
-      if (url.includes('/rules')) return json(rules)
+      if (url.includes('/dictionaries')) return json(DICT)
+    if (url.includes('/rules')) return json(rules)
       if (url.includes('/quote')) return json({ amountMinor: 0, damageAmountMinor: 900 })
       return json({ error: 'NOT_FOUND' }, 404)
     })
@@ -278,7 +295,8 @@ describe('ProcessDialog', () => {
     m.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('/process')) return json({ error: 'ALREADY_PROCESSED' }, 409)
       if (url.includes('/tickets/7')) return json(detail)
-      if (url.includes('/rules')) return json(rules)
+      if (url.includes('/dictionaries')) return json(DICT)
+    if (url.includes('/rules')) return json(rules)
       return json({ amountMinor: 0, damageAmountMinor: 900 }, 200)
     })
     const onConflict = open()

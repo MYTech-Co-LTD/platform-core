@@ -301,6 +301,21 @@ export const product_archive = {
   },
 }
 
+/** 字典项（移动端只读形状） */
+export interface DictEntry {
+  code: string
+  label: string
+}
+
+/** 选项字典（2026-12-10）：提单页的报损原因快捷标签来自租户字典；只读启用项。 */
+export const dictionary = {
+  async query(keys: string[]): Promise<Record<string, DictEntry[]>> {
+    const qs = new URLSearchParams({ keys: keys.join(',') })
+    const body = await apiGet<{ dictionaries: Record<string, DictEntry[]> }>(`/guest/dictionaries?${qs}`)
+    return body.dictionaries
+  },
+}
+
 /** 选单页行形状（#500 段③）：与模块根 api-types.ts 的 SettlementOrder **形状对齐**
  *  （刻意不跨包 import——mobile 的构建隔离是「整包搬」纪律的一部分）。 */
 export interface SettlementLineRow {

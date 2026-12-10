@@ -8,7 +8,7 @@ import TDesign, { Select } from 'tdesign-vue-next'
  * 否则报 `Cannot access 'X' before initialization`。计划 Task 6 的订正表第 5 条已实证过这一点，
  * 而 Task 8 的测试初稿同样缺这一步 —— 这里按订正执行。
  */
-const { replace, back, success, warning, woCreate, empQuery, storeQuery, productQuery, settlementOrdersQuery } = vi.hoisted(() => ({
+const { replace, back, success, warning, woCreate, empQuery, storeQuery, productQuery, settlementOrdersQuery, dictQuery } = vi.hoisted(() => ({
   replace: vi.fn(),
   back: vi.fn(),
   success: vi.fn(),
@@ -18,6 +18,7 @@ const { replace, back, success, warning, woCreate, empQuery, storeQuery, product
   storeQuery: vi.fn(),
   productQuery: vi.fn(),
   settlementOrdersQuery: vi.fn(),
+  dictQuery: vi.fn(),
 }))
 
 vi.mock('vue-router', () => ({ useRouter: () => ({ replace, back }), useRoute: () => ({ query: {} }) }))
@@ -30,6 +31,7 @@ vi.mock('@/shims/wuji-data', () => ({
     create: (...a: unknown[]) => woCreate(...a),
     settlementOrders: (...a: unknown[]) => settlementOrdersQuery(...a),
   },
+  dictionary: { query: (...a: unknown[]) => dictQuery(...a) },
 }))
 // F2 的用例要**真**走一次上传失败（失败件留在列表里正是 F2 的前提），所以上传 shim 在这里
 // 换成可控替身——其余用例不碰上传，不受影响。
@@ -85,6 +87,7 @@ beforeEach(() => {
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:local-preview')
   globalThis.URL.revokeObjectURL = vi.fn()
   empQuery.mockReset()
+  dictQuery.mockReset().mockResolvedValue({ damage_reason: [] })
   storeQuery.mockReset().mockResolvedValue([STORE])
   settlementOrdersQuery.mockReset().mockResolvedValue([ORDER])
   ;(globalThis as unknown as { defineWujiPageMeta?: unknown }).defineWujiPageMeta = vi.fn()

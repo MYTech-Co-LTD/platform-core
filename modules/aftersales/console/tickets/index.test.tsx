@@ -110,6 +110,9 @@ beforeEach(() => {
     if (url.includes('/tickets/counts')) return json(counts)
     if (url.includes('/tickets?')) return json({ items: [row(1), row(2)], total: 5, page: 1, size: 20 })
     if (url.includes('/tickets/1')) return json(detail)
+    if (url.includes('/dictionaries')) {
+      return json({ dictionaries: { submission_quality: [{ code: 'normal', label: '正常提交', enabled: true }], loss_category: [] }, defs: {} })
+    }
     if (url.includes('/rules')) return json({ items: [], total: 0, page: 1, size: 100 })
     return json({ error: 'NOT_FOUND' }, 404)
   })
