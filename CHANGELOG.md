@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.447.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.446.0...v0.447.0) - 2026-12-10
+- 【新增】aftersales: 选项字典与损耗类别，规则并入售后设置 ([#3219](https://github.com/MYTech-Co-LTD/platform-core/pull/3219), [8876423](https://github.com/MYTech-Co-LTD/platform-core/commit/8876423cd2db73920937a56eae072ee0773bfbbc))
+
+
 ## [0.446.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.445.1...v0.446.0) - 2026-12-10
 - 【新增】aftersales: 导出字段按勾选顺序排列并支持清空 ([#3217](https://github.com/MYTech-Co-LTD/platform-core/pull/3217), [d2ecb90](https://github.com/MYTech-Co-LTD/platform-core/commit/d2ecb90cda63f042f4985bcce7253f71c7884286))
 
