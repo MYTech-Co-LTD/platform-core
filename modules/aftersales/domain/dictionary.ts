@@ -9,7 +9,6 @@
 //   · 项 = code（稳定）+ label（可改）+ enabled；停用不删除 ⇒ 被引用过的项老单仍可读。
 //   · 某键没有任何行 ⇒ 回代码默认值（不写库；避免建租户时写种子）。
 //   · 按 org 隔离；唯一键 (org, dict_key, code)。
-import { randomUUID } from 'node:crypto'
 import type { Pool } from 'pg'
 import { writeAudit } from './audit'
 
@@ -135,7 +134,10 @@ export async function replaceDict(
     const labelKey = label.toLowerCase()
     if (seenLabels.has(labelKey)) throw { error: 'INVALID_DICT_ITEM', message: `选项名称重复：${label}` } satisfies DictWriteError
     seenLabels.add(labelKey)
-    const code = x.code ? String(x.code).trim() : `c${randomUUID().replace(/-/g, '').slice(0, 12)}`
+    // 浏览器端也会 import 本文件的常量（console 设置页）⇒ 不能用 node:crypto；
+    // code 只要求同键内唯一，不是安全凭据，时间戳 + 随机尾足够。
+    const code = x.code ? String(x.code).trim()
+      : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
     if (!CODE_RE.test(code)) throw { error: 'INVALID_DICT_ITEM', message: `选项编码不合法：${code}` } satisfies DictWriteError
     if (seenCodes.has(code)) throw { error: 'INVALID_DICT_ITEM', message: `选项编码重复：${code}` } satisfies DictWriteError
     seenCodes.add(code)
