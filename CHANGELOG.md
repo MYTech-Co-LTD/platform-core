@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.445.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.444.2...v0.445.0) - 2026-12-10
+- 【新增】aftersales: 移动端附件区拆成图片/视频与文件两区 ([#3213](https://github.com/MYTech-Co-LTD/platform-core/pull/3213), [d6c7760](https://github.com/MYTech-Co-LTD/platform-core/commit/d6c7760f9a1be878fd37ad80af66558112b99b6d))
+- 【修复】goals: 守恒对账去掉 DuckDB 方言（strftime 触发跨引擎 numeric 限制） ([#3209](https://github.com/MYTech-Co-LTD/platform-core/pull/3209), [0a5b655](https://github.com/MYTech-Co-LTD/platform-core/commit/0a5b6558e8a29837029c87c23a79efc14abb26c5))
+
+
 ## [0.444.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.444.1...v0.444.2) - 2026-12-10
 - 【修复】aftersales: 移动端 Excel 附件改用独立文件入口 ([#3211](https://github.com/MYTech-Co-LTD/platform-core/pull/3211), [4e66cb7](https://github.com/MYTech-Co-LTD/platform-core/commit/4e66cb73d5a78ceff3a970e278e88975b609b550))
 
