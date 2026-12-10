@@ -13,6 +13,7 @@ import { ticketsXlsx } from '../domain/xlsx'
 import type { XlsxRow } from '../domain/xlsx'
 import { EXPORT_FIELDS } from '../export-fields'
 import { parseTicketFilters, ticketWhere } from './ticket-query'
+import { listDict } from '../domain/dictionary'
 import type { TicketFilters } from './ticket-query'
 import type { ModuleHono, RouteCtx } from './context'
 
@@ -36,6 +37,9 @@ interface ExportRow {
   store_name: string
   product_name: string
   related_order: string
+  settlement_lot_no: string
+  submission_quality: string
+  loss_category_name: string
   damage_quantity: string
   /** 建单冻结的结算行数量（2026-12-03 导出新增） */
   basic_quantity: string
@@ -96,6 +100,7 @@ function rangeWhere(org: string, r: Extract<RangeParse, { ok: true }>): { sql: s
 
 const TICKET_COLUMNS_SQL = `
   select id, code, status, store_name, product_name, related_order,
+         settlement_lot_no, submission_quality, loss_category_name,
          damage_quantity, basic_quantity,
          coalesce(settlement_price_minor, basic_unit_price_minor)::bigint as unit_price_minor,
          amount_minor, amount_type, refund_ratio, operator, opinion,
@@ -122,7 +127,7 @@ function toYuan(minor: string | number | null): number | null {
   return Number.isFinite(n) ? n / 100 : null
 }
 
-function rowToXlsx(r: ExportRow): XlsxRow {
+function rowToXlsx(r: ExportRow, qualityLabels: Record<string, string>): XlsxRow {
   return {
     code: r.code,
     status: STATUS_LABEL[r.status] ?? r.status,
@@ -131,6 +136,7 @@ function rowToXlsx(r: ExportRow): XlsxRow {
     productName: r.product_name,
     storeName: r.store_name,
     relatedOrder: r.related_order,
+    lotNo: r.settlement_lot_no ?? '',
     arrivalAt: cstDateTime(r.arrival_at),
     damageQuantity: Number(r.damage_quantity),
     shippedQuantity: Number(r.basic_quantity),
@@ -140,6 +146,9 @@ function rowToXlsx(r: ExportRow): XlsxRow {
     amountType: r.amount_type ? (AMOUNT_TYPE_LABEL[r.amount_type] ?? r.amount_type) : '',
     // Excel 的百分比格式吃「小数比例」：0.1 显示 10.00%，不是 0.10。
     refundRatio: r.refund_ratio === null ? null : Number(r.refund_ratio),
+    // 提报规范性导出**标签**：code 对用户不可读；历史 code 找不到标签时回退 code。
+    submissionQuality: qualityLabels[r.submission_quality] ?? r.submission_quality,
+    lossCategory: r.loss_category_name ?? '',
     operator: r.operator ?? '',
     opinion: r.opinion,
     watermarkAt: r.watermark_at,
@@ -187,7 +196,16 @@ export function registerTicketExport(r: ModuleHono, ctx: RouteCtx): void {
         limit $${params.length + 1}`,
       [...params, MAX_EXPORT_ROWS],
     )
-    const buf = await ticketsXlsx(columns, rowsRes.rows.map(rowToXlsx))
+    // 字典标签一次性取（按 org）；取不到就回 code（导出不能被字典接口拖死）。
+    let qualityLabels: Record<string, string> = {}
+    try {
+      qualityLabels = Object.fromEntries(
+        (await listDict(ctx.pool, org, 'submission_quality')).map((x) => [x.code, x.label]),
+      )
+    } catch {
+      qualityLabels = {}
+    }
+    const buf = await ticketsXlsx(columns, rowsRes.rows.map((r) => rowToXlsx(r, qualityLabels)))
     const filename = `售后工单_${fileStamp()}.xlsx`
     return c.body(new Uint8Array(buf), 200, {
       'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
