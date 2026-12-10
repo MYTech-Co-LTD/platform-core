@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.448.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.1...v0.448.2) - 2026-12-10
+- 【修复】aftersales: 门店一个都映射不上的员工整行不导入 ([#3226](https://github.com/MYTech-Co-LTD/platform-core/pull/3226), [08c7832](https://github.com/MYTech-Co-LTD/platform-core/commit/08c78327843245ab0534c34f7a38c0c0e9a5a1b6))
+
+
 ## [0.448.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.0...v0.448.1) - 2026-12-10
 - 【修复】aftersales: wuji 员工导入认领同 openid 的已登记行，不再插重复行 ([#3223](https://github.com/MYTech-Co-LTD/platform-core/pull/3223), [70b5c8b](https://github.com/MYTech-Co-LTD/platform-core/commit/70b5c8b9c626652659a6b149e4431286cf6c923d))
 
