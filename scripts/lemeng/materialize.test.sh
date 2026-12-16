@@ -365,6 +365,11 @@ elif [ "$1" = run ]; then
     printf 'Completed successfully\n'
     exit 0
   fi
+  if [ "${STUB_DBT_PASS0:-0}" = 1 ]; then
+    # 汇总行存在但 PASS=0（dbt 退出 0）：audit 档空转的第三种形态（#3246）。
+    printf 'Completed successfully\nDone. PASS=0 WARN=0 ERROR=0 SKIP=0 TOTAL=0\n'
+    exit 0
+  fi
   if [ -n "$_fail_nodes" ]; then
     printf 'Completed with 1 error, 0 partial successes, and 0 warnings:\nFailure in test %s\n' "$_fail_nodes"
     printf 'Done. PASS=20 WARN=0 ERROR=1 SKIP=0 TOTAL=21\n'
@@ -410,7 +415,8 @@ run_mat() { # $1=用例名 → 假 docker 跑 materialize.sh，stdout/stderr 落
   DATA_PLANE_DOMAINS="${DOMAINS_FIXTURE-lemeng}" \
   STUB_STATE="$_w/state" STUB_ENV_DIR="$STUB_E2E/envdir" STUB_TARGET_DIR="$STUB_E2E/repo/dbt/target" \
   STUB_DBT_FAIL="${STUB_DBT_FAIL:-0}" STUB_DBT_NO_SUMMARY="${STUB_DBT_NO_SUMMARY:-0}" \
-  STUB_DBT_NOOP="${STUB_DBT_NOOP:-0}" \
+  STUB_DBT_NOOP="${STUB_DBT_NOOP:-0}" STUB_DBT_PASS0="${STUB_DBT_PASS0:-0}" \
+  OO_BASE='' OO_ORG='' OO_AUTH='' OO_READ_URL='' OO_READ_ORG='' OO_READ_TOKEN='' \
   STUB_DBT_FAIL_DOMAINS="${STUB_DBT_FAIL_DOMAINS:-}" \
   STUB_DBT_FAIL_ONCE="${STUB_DBT_FAIL_ONCE:-0}" STUB_DBT_FAILED_NODES="${STUB_DBT_FAILED_NODES:-}" \
   STUB_DBT_KEEP_RESULTS="${STUB_DBT_KEEP_RESULTS:-0}" STUB_DBT_RESULTS_NO_ARGS="${STUB_DBT_RESULTS_NO_ARGS:-0}" \
@@ -589,6 +595,28 @@ check "全量空跑 ⇒ 零落账（不写 load_log）" \
 check "全量空跑 ⇒ 末行不是 MATERIALIZE_OK" \
   sh -c '! tail -n 1 "$1" | grep -qx "MATERIALIZE_OK"' _ "$STUB_E2E/noop/out"
 
+# ★ #3246 audit 档空转防护（与 backfill 档对齐）：dbt 退出 0 但不许假绿
+# ① 选择器匹配 0 节点（Nothing to do）→ MATERIALIZE_FAILED:noop，非零退出，日志无 MATERIALIZE_OK
+SCOPE_FIXTURE=audit
+STUB_DBT_NOOP=1
+st=$(run_mat audit_noop)
+STUB_DBT_NOOP=0
+check "audit 空转（Nothing to do）⇒ 退出码 1" sh -c '[ "$1" = 1 ]' _ "$st"
+check "audit 空转（Nothing to do）⇒ MATERIALIZE_FAILED:noop" sh -c 'grep -q "MATERIALIZE_FAILED:noop" "$1"' _ "$STUB_E2E/audit_noop/err"
+check "audit 空转（Nothing to do）⇒ 日志无 MATERIALIZE_OK" sh -c '! grep -q "MATERIALIZE_OK" "$1"' _ "$STUB_E2E/audit_noop/out"
+# ② Done. PASS=0 汇总行（dbt 退出 0）→ 同样判 noop，不许 MATERIALIZE_OK
+STUB_DBT_PASS0=1
+st=$(run_mat audit_pass0)
+STUB_DBT_PASS0=0
+check "audit PASS=0 汇总 ⇒ 退出码 1" sh -c '[ "$1" = 1 ]' _ "$st"
+check "audit PASS=0 汇总 ⇒ MATERIALIZE_FAILED:noop" sh -c 'grep -q "MATERIALIZE_FAILED:noop" "$1"' _ "$STUB_E2E/audit_pass0/err"
+check "audit PASS=0 汇总 ⇒ 日志无 MATERIALIZE_OK" sh -c '! grep -q "MATERIALIZE_OK" "$1"' _ "$STUB_E2E/audit_pass0/out"
+# ③ 正常 PASS>0 → 仍 MATERIALIZE_OK（防改过头）
+st=$(run_mat audit_ok)
+check "audit 正常（PASS>0）⇒ 退出码 0" sh -c '[ "$1" = 0 ]' _ "$st"
+check "audit 正常（PASS>0）⇒ 末行 MATERIALIZE_OK scope=audit" sh -c 'tail -n 1 "$1" | grep -qx "MATERIALIZE_OK scope=audit"' _ "$STUB_E2E/audit_ok/out"
+unset SCOPE_FIXTURE
+
 # 落账本身失败（psql 非零）：告警不翻车——退出码契约维持三态（0/missing_env/dbt_build）
 STUB_EXEC_FAIL=1
 st=$(run_mat warn)
@@ -647,6 +675,10 @@ printf 'Nothing to do.\n' > "$T"
 if audit_is_noop "$T"; then ok "★ 只有 Nothing to do 也判空转"; else bad "★ 只有 Nothing to do 也判空转"; fi
 printf '06:04:43  Done. PASS=97 WARN=2 ERROR=2\n' > "$T"
 if audit_is_noop "$T"; then bad "有 Done. PASS= 则不算空转"; else ok "有 Done. PASS= 则不算空转"; fi
+printf 'Completed successfully\n06:04:43  Done. PASS=0 WARN=0 ERROR=0 SKIP=0 TOTAL=0\n' > "$T"
+if audit_is_noop "$T"; then ok "★ Done. PASS=0 判空转（#3246：旧行为会照打 MATERIALIZE_OK）"; else bad "★ Done. PASS=0 判空转"; fi
+printf 'Done. PASS=0 WARN=0 ERROR=0 SKIP=0 TOTAL=0\nDone. PASS=3 WARN=0 ERROR=0 SKIP=0 TOTAL=3\n' > "$T"
+if audit_is_noop "$T"; then bad "末行 Done. PASS>0 不算空转（取最后一行汇总）"; else ok "末行 Done. PASS>0 不算空转（取最后一行汇总）"; fi
 printf 'x\n  Failure in test audit_lemeng__goal__a (tests/lemeng/audit_lemeng__goal__a.sql)\n  Failure in test audit_lemeng__goal__a (dup)\n  Database Error in test audit_lemeng__goal__b (tests/lemeng/audit_lemeng__goal__b.sql)\n' > "$T"
 check "audit_failed_tests 去重并列出失败/出错的测试名" \
   sh -c '[ "$1" = "audit_lemeng__goal__a audit_lemeng__goal__b " ]' _ "$(audit_failed_tests "$T")"
