@@ -38,7 +38,17 @@ describe('loadConfig', () => {
       // 数据问数（T5）：渠道凭证未配 = 通道 C 关闭；限速走缺省 60
       dataWecomChannelKey: undefined,
       dataQueryRatePerMin: 60,
+      // 身份源（身份自持 P2b）：未设置 = casdoor
+      identitySource: 'casdoor',
     })
+  })
+
+  it('PLATFORM_IDENTITY_SOURCE：未设置 / 空串 / 非法值一律 casdoor（fail-closed）；只有显式 platform 才是 platform', () => {
+    expect(loadConfig({ ...baseEnv }).identitySource).toBe('casdoor')
+    for (const raw of ['', 'casdoor', 'PLATFORM', ' platform ', 'pg']) {
+      expect(loadConfig({ ...baseEnv, PLATFORM_IDENTITY_SOURCE: raw }).identitySource).toBe('casdoor')
+    }
+    expect(loadConfig({ ...baseEnv, PLATFORM_IDENTITY_SOURCE: 'platform' }).identitySource).toBe('platform')
   })
 
   // T5 新增的必填字段：合法缺省 / 显式合法值 / 非法值 fail-fast 三档。

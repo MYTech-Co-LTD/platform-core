@@ -89,6 +89,7 @@ function configWithCasdoor(casdoorUrl: string): AppConfig {
     },
     publicOrigin: 'http://127.0.0.1:13001',
     seedDemo: true, // platform.tenant 种 acme/beta + 域名 acme.test / beta.test（multi 靠域名分流）
+    identitySource: 'casdoor', // 身份源缺省（身份自持 P2b）：走适配器包住 MockCasdoor
     dataWecomChannelKey: 'test-channel-key', // 不给 ⇒ wecom 闸直接放行 ⇒ C 用例静默假绿
     dataQueryRatePerMin: 60,
   }

@@ -6,6 +6,8 @@
 //   - TENANT_MODE ∈ {multi, single}，否则抛错；
 //   - single 模式 PLATFORM_ORG 必填（multi 模式租户 org 由域名解析得出，可缺省）；
 //   - PLATFORM_SESSION_SECRET ≥ 32 字符（会话签名密钥强度下限；密钥专用不复用于其他 JWT）。
+import { resolveIdentitySource, type IdentitySource } from './identity/identity-source'
+
 export type TenantMode = 'multi' | 'single'
 
 export interface CasdoorConfig {
@@ -53,6 +55,11 @@ export interface AppConfig {
   dataWecomChannelKey?: string
   /** per-key 限速（次/分钟），缺省 60。 */
   dataQueryRatePerMin: number
+  /**
+   * 身份源（身份自持 ADR §8.1，开关 PLATFORM_IDENTITY_SOURCE）：casdoor = 经适配器包住现有 CasdoorClient
+   * （缺省）；platform = 平台库。未设置或非法值一律按 casdoor——漏配时走老路，不会悄悄切到新库。
+   */
+  identitySource: IdentitySource
 }
 
 /** 可注入的 env 源（键 → 值/未设置），默认进程环境 */
@@ -121,5 +128,6 @@ export function loadConfig(env: Env = process.env): AppConfig {
     seedDemo: env.SEED_DEMO === '1',
     dataWecomChannelKey: optional('DATA_WECOM_CHANNEL_KEY'),
     dataQueryRatePerMin,
+    identitySource: resolveIdentitySource(env.PLATFORM_IDENTITY_SOURCE),
   }
 }

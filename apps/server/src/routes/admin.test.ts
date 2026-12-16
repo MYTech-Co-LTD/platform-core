@@ -16,6 +16,7 @@ import { runMigrations } from '../migrate'
 import { seedDemo } from '../seed'
 import { resolveTenantMiddleware, type TenantEnv } from '../tenant'
 import { sessionMiddleware, type CasdoorFactory, type SessionEnv } from '../session-middleware'
+import { identityOf } from '../identity/test-util'
 import { adminRoutes, ANCHOR_USER, type AdminRoutesDeps } from './admin'
 
 const dbUrl = process.env.DATABASE_URL
@@ -787,7 +788,8 @@ const ADMIN_SECRET = 'test-admin-secret-0123456789abcdef' // ≥32 字符，测�
 function makeAdminApp(pool: Pool) {
   return new Hono<TenantEnv & SessionEnv>()
     .use('*', resolveTenantMiddleware({ pool, mode: 'multi', platformOrg: '' }))
-    .use('*', sessionMiddleware({ casdoor: neverCasdoor, sessionSecret: ADMIN_SECRET }))
+    // 身份自持 P2b：会话中间件只认 IdentityStore 工厂（测试经适配器包一层）；管理路由的改接在 P2c，仍传 Casdoor 工厂
+    .use('*', sessionMiddleware({ identity: identityOf(neverCasdoor), sessionSecret: ADMIN_SECRET }))
     .route('/api/platform/admin', adminRoutes({
       casdoor: neverCasdoor, sessionSecret: ADMIN_SECRET, pool,
       permissions: () => [], modules: () => [],

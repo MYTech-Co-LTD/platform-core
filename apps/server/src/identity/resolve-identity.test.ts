@@ -1,7 +1,7 @@
 // resolve-identity.test.ts — 「取账号、取授权、算 scopes」唯一入口的行为（ADR §4.1.2）。不需要数据库。
 import { describe, expect, it } from 'vitest'
 import type { IdentityAccount, IdentityGrant, IdentityStore } from '@platform/auth-core'
-import { resolveIdentity } from './resolve-identity'
+import { resolveIdentity, resolveIdentityByWecom } from './resolve-identity'
 
 const universe = ['tenant:admin', 'ticket:view', 'ticket:edit']
 
@@ -67,5 +67,37 @@ describe('resolveIdentity', () => {
       throw boom
     }
     await expect(resolveIdentity(store, 'alice', universe)).rejects.toBe(boom)
+  })
+})
+
+describe('resolveIdentityByWecom（企微回调与渠道 C 用：经 findAccountByWecom 找账号）', () => {
+  /** 只实现 findAccountByWecom 与 getGrants；getUser 被调到就红——这条入口不该按账号名查 */
+  function wecomStore(byWecom: Record<string, IdentityAccount>, grants: IdentityGrant[]): IdentityStore {
+    const store = fakeStore([], grants)
+    store.findAccountByWecom = async (userid) => byWecom[userid] ?? null
+    store.getUser = async () => {
+      throw new Error('resolveIdentityByWecom 不该走 getUser')
+    }
+    return store
+  }
+
+  it('按企微 ID 找到账号；权限按账号名算（平台库里企微 ID 与账号名可以不是同一个串）', async () => {
+    const alice = account('alice', false, ['ops'])
+    const got = await resolveIdentityByWecom(
+      wecomStore({ 'wx-alice': alice }, [{ code: 'ticket:edit', users: ['alice'], roles: [] }]),
+      'wx-alice',
+      universe,
+    )
+    expect(got).toEqual({ account: alice, roles: ['ops'], scopes: ['ticket:edit'] })
+  })
+
+  it('找不到 → null；存储故障原样抛', async () => {
+    expect(await resolveIdentityByWecom(wecomStore({}, []), 'nobody', universe)).toBeNull()
+    const boom = new Error('db down')
+    const store = wecomStore({}, [])
+    store.findAccountByWecom = async () => {
+      throw boom
+    }
+    await expect(resolveIdentityByWecom(store, 'wx-alice', universe)).rejects.toBe(boom)
   })
 })

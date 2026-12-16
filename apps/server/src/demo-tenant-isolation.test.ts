@@ -59,6 +59,7 @@ describePg('demo 模块租户隔离（spec-1 §2：org 不可互见）', () => {
       },
       publicOrigin: 'http://127.0.0.1:13000',
       seedDemo: true, // 种 acme/beta 两租户 + demo 启用（显式指定 tenant_module 旧表源）
+      identitySource: 'casdoor', // 身份源缺省（身份自持 P2b）：走适配器包住 MockCasdoor
       // 数据问数 per-key 限速（T5 加的**必填**字段）：本组用例不走 PAT 通道，取 loadConfig 的缺省值
       dataQueryRatePerMin: 60,
     }

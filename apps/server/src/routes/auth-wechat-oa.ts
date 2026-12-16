@@ -49,14 +49,13 @@ import { Hono } from 'hono'
 import type { Pool } from 'pg'
 import {
   buildWechatOaSilentUrl,
-  effectiveScopes,
   signSession,
   wechatOaOpenidForCode,
-  type CasdoorPermission,
-  type CasdoorUser,
 } from '@platform/auth-core'
 import type { TenantEnv } from '../tenant'
-import { serializeSessionCookie, type CasdoorFactory, type SessionEnv } from '../session-middleware'
+import type { IdentityStoreFactory } from '../identity/identity-store-factory'
+import { resolveIdentity, type ResolvedIdentity } from '../identity/resolve-identity'
+import { serializeSessionCookie, type SessionEnv } from '../session-middleware'
 import { warnRateLimitDeny, type LoginLimiter } from '../rate-limit'
 
 const CALLBACK_PATH = '/api/platform/auth/wechat-oa/callback'
@@ -100,10 +99,12 @@ export interface WechatOaRoutesDeps {
   /** 微信 snsapi_base 端点 fetch 注入口（默认 globalThis.fetch；测试注入假微信 API） */
   wechatFetch?: typeof globalThis.fetch
   /**
-   * Casdoor 工厂（与 session-middleware 同形状，app.ts 传同一实例）：两态分流按租户 org 取
-   * client 查正式态账户/权限。中间态（无 link）不构造实例——构造即意味着要发 getUser。
+   * 身份存储工厂（与 session-middleware 同一个，app.ts 传同一实例）：两态分流按租户 org 取存储、
+   * 经 resolveIdentity 查正式态账户与权限（ADR §4.1.2）。中间态（无 link）不取存储——取了就意味着要查账号。
    */
-  casdoor: CasdoorFactory
+  identity: IdentityStoreFactory
+  /** 权限码全集。只有平台超管账号用得上（持全集）；未注入按空集处理 */
+  permissionUniverse?: readonly string[]
   /**
    * active 绑定查询（identity-links 读写层，app.ts 绑 pool 注入）：openid → 该外部身份在
    * 本 org 的 active 绑定（任一渠道）。抛错 = DB 故障，与 scopes 取数同姿态 fail-loudly。
@@ -313,22 +314,21 @@ export function wechatOaRoutes(deps: WechatOaRoutesDeps) {
       //（M-4）都会被静默破坏。
       const active = await deps.findActiveLink(t.casdoor_org, openid)
       if (active !== null) {
-        const casdoor = deps.casdoor(t.casdoor_org)
-        // getUser=null 是「明确说没这个人」（真机 200+ok+data:null）→ 悬空；抛错 → 不可达。
-        // 两分判据与 casdoor-client 的 ok/error 契约同源；perms 只在正式态取（降级路不发
-        // 无谓出站调用）
+        const store = deps.identity(t.casdoor_org)
+        // resolveIdentity 返回 null 是「明确说没这个人」（casdoor 源：200+ok+data:null）→ 悬空；
+        // 抛错 → 不可达。两分判据与存储的「不存在 / 故障」契约同源；授权只在账号存在时才取
+        // （降级路不发无谓出站调用）
         let degraded: 'dangling' | 'casdoor-down' | null = null
-        let user: CasdoorUser | null = null
-        let perms: CasdoorPermission[] = []
+        // undefined = 没解析出来（抛错那条路）；null = 账号不存在
+        let resolved: ResolvedIdentity | null | undefined
         try {
-          user = await casdoor.getUser(active.casdoorName)
-          if (user !== null) perms = await casdoor.getPermissions()
+          resolved = await resolveIdentity(store, active.casdoorName, deps.permissionUniverse ?? [])
         } catch {
           degraded = 'casdoor-down'
         }
-        if (user !== null && degraded === null) {
+        if (resolved !== undefined && resolved !== null) {
           // 禁用是账户停用，不是绑定悬空：不给正式 scopes，也不降级成访客（2026-10-27）
-          if (user.isForbidden) {
+          if (resolved.account.isForbidden) {
             log(`callback branch=forbidden tenant=${t.id} openid=${maskOpenid(openid)} acct=${active.casdoorName}`)
             await writeAudit(deps.pool, t.id, openid, 'login.fail', {
               via: 'wechat-oa', reason: 'forbidden', acct: active.casdoorName,
@@ -341,7 +341,7 @@ export function wechatOaRoutes(deps: WechatOaRoutesDeps) {
           const acct = active.casdoorName
           const others = await deps.listActiveExternalIds(t.casdoor_org, acct)
           const ext = [openid, ...others.filter((id) => id !== openid)]
-          const scopes = effectiveScopes(acct, user.roles ?? [], perms)
+          const scopes = resolved.scopes
           log(`callback branch=formal tenant=${t.id} openid=${maskOpenid(openid)} acct=${acct} scopes=${scopes.length}`)
           const now = Math.floor(Date.now() / 1000)
           const token = await signSession(
@@ -353,7 +353,7 @@ export function wechatOaRoutes(deps: WechatOaRoutesDeps) {
               authVia: 'wechat-oa',
               acct,
               ext,
-              roles: user.roles ?? [],
+              roles: resolved.roles,
             },
             deps.sessionSecret,
             now,

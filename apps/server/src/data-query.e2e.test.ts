@@ -87,6 +87,7 @@ function configWithCasdoor(casdoorUrl: string): AppConfig {
     // **必需**：为 platform.tenant 种下 acme/beta 两租户 + 域名 acme.test / beta.test
     // （multi 模式靠域名分流）。acme 当"我自己"，beta 当"别人的主体"。
     seedDemo: true,
+    identitySource: 'casdoor', // 身份源缺省（身份自持 P2b）：走适配器包住 MockCasdoor
     // ★ 通道 C 的渠道凭证。**不给它 ⇒ wecomChannelAuth 会直接 next() 放行**（设计如此：
     //   没开通道 C 的部署不能被锁死）⇒ 企微用例会静默变成"没验到东西"却仍然绿。
     dataWecomChannelKey: 'test-channel-key',

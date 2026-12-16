@@ -21,6 +21,7 @@ import { runMigrations } from '../migrate'
 import { seedDemo } from '../seed'
 import { resolveTenantMiddleware, type TenantEnv } from '../tenant'
 import { sessionMiddleware, type CasdoorFactory, type SessionEnv } from '../session-middleware'
+import { identityOf } from '../identity/test-util'
 import { MAX_LOGIN_BODY_BYTES, authRoutes } from './auth'
 import { USER_FAIL_LIMIT, createLoginLimiter, type LoginLimiter } from '../rate-limit'
 
@@ -61,12 +62,14 @@ function makeApp(
   degradeWarnIntervalMs?: number,
   now?: () => number,
 ) {
+  // 身份自持 P2b：调用点只认 IdentityStore 工厂；测试仍按 Casdoor 形状播种，经适配器包一层
+  const identity = identityOf(casdoor)
   return new Hono<TenantEnv & SessionEnv>()
     .use('*', resolveTenantMiddleware({ pool, mode: 'multi', platformOrg: '' }))
-    .use('*', sessionMiddleware({ casdoor, sessionSecret: SECRET, degradeWarnIntervalMs, now }))
+    .use('*', sessionMiddleware({ identity, sessionSecret: SECRET, degradeWarnIntervalMs, now }))
     .route(
       '/api/platform/auth',
-      authRoutes({ casdoor, sessionSecret: SECRET, pool, limiter }),
+      authRoutes({ identity, sessionSecret: SECRET, pool, limiter }),
     )
 }
 

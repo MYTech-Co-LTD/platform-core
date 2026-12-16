@@ -41,6 +41,7 @@ import { runMigrations } from '../migrate'
 import { seedDemo } from '../seed'
 import { resolveTenantMiddleware, type TenantEnv } from '../tenant'
 import { sessionMiddleware, type CasdoorFactory, type SessionEnv } from '../session-middleware'
+import { identityOf } from '../identity/test-util'
 import { wechatOaRoutes, OA_ANON_ACTOR, safeNextPath } from './auth-wechat-oa'
 import {
   findActiveLink as findActiveLinkStore,
@@ -102,7 +103,8 @@ function makeApp(pool: Pool, opts: MakeAppOpts = {}) {
   return new Hono<TenantEnv & SessionEnv>()
     .use('*', resolveTenantMiddleware({ pool, mode: 'multi', platformOrg: '' }))
     .use('*', sessionMiddleware({
-      casdoor: opts.sessionCasdoor ?? neverCasdoor,
+      // 身份自持 P2b：调用点只认 IdentityStore 工厂；测试仍给 Casdoor 形状的桩，经适配器包一层（绊线照旧是绊线）
+      identity: identityOf(opts.sessionCasdoor ?? neverCasdoor),
       sessionSecret: SECRET,
       guestScopes: opts.guestScopes,
     }))
@@ -115,7 +117,7 @@ function makeApp(pool: Pool, opts: MakeAppOpts = {}) {
         publicOrigin: PUBLIC_ORIGIN,
         enabledGuestScopes: opts.enabledGuestScopes ?? (async () => GUEST_SCOPES),
         wechatFetch: opts.wechatFetch,
-        casdoor: opts.routeCasdoor ?? neverCasdoor,
+        identity: identityOf(opts.routeCasdoor ?? neverCasdoor),
         findActiveLink:
           opts.findActiveLink ?? ((org, externalId) => findActiveLinkStore(pool, org, externalId)),
         listActiveExternalIds:

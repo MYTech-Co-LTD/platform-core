@@ -29,6 +29,7 @@ import { resolveKeyWithTouch } from './api-key-store'
 import { seedDemo } from './seed'
 import { getTenantByHost, resolveTenantMiddleware, type TenantEnv } from './tenant'
 import { sessionMiddleware, type CasdoorFactory, type SessionEnv } from './session-middleware'
+import { createIdentityStoreFactory } from './identity/identity-store-factory'
 import { patIdentityMiddleware } from './pat-auth'
 import { internalIdentityMiddleware } from './internal-identity'
 import { wecomChannelIdentityMiddleware } from './wecom-channel-auth'
@@ -146,6 +147,22 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
     return client
   }
 
+  // 身份存储工厂（身份自持 ADR §4.1、§8.1）：按身份源装配——casdoor 源包住上面的 casdoorFactory，
+  // platform 源造 PgIdentityStore。鉴权链路（会话刷新、三路登录、个人 Key、渠道 C）只认它。
+  // 开关未设或非法一律 casdoor（config.ts），所以漏配时走的就是今天这条路。
+  const identityStoreFor = createIdentityStoreFactory({
+    source: config.identitySource,
+    casdoorFor: casdoorFactory,
+    pool,
+  })
+  // 启动日志打印当前身份源（ADR §8.1）——部署后在容器日志里看这一行，就知道这个实例走的是哪条路。
+  // 切到 platform 是需要人确认的大事（导入与比对要先做完），所以用 warn。
+  if (config.identitySource === 'platform') {
+    console.warn('[boot] 身份源=platform（PLATFORM_IDENTITY_SOURCE）：鉴权链路改读平台库——确认已按 ADR §8.3 完成导入与比对')
+  } else {
+    console.info('[boot] 身份源=casdoor（PLATFORM_IDENTITY_SOURCE 未设置或取 casdoor）：鉴权链路经适配器走现有 Casdoor')
+  }
+
   // ② demo 种子（SEED_DEMO=1；幂等收敛，重跑安全）。**必须先于装载**：装载器的权限码
   //    供给按 platform.tenant 取租户 org，全新库上租户还不存在时会一个码都建不出来
   //    （本设计引入的次序约束，见 docs/superpowers/specs/2026-09-11-*）
@@ -190,6 +207,15 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
       sessionSecret: config.sessionSecret,
     })
   }
+
+  // 权限码全集（身份自持 ADR §4.1.2）：平台内置码 + 已装载模块码（含平台专属码）。
+  // 鉴权链路把它交给 resolveIdentity——只有平台超管账号按它持全集，普通账号的权限来自授权行。
+  // 管理路由（⑧b）拿同一份对象做「可授权的码」宇宙。
+  const adminPermissionUniverse = [
+    ...PLATFORM_BUILTIN_PERMISSIONS,
+    ...runtime.modules.flatMap((m) => m.manifest.permissions),
+  ]
+  const permissionUniverse: readonly string[] = adminPermissionUniverse.map((p) => p.code)
 
   const app = new Hono<TenantEnv & SessionEnv>()
 
@@ -259,7 +285,8 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
   // Casdoor 无账户——查了必 userGone 清会话，7 天 TTL 实际活不过 5 分钟），改由 loader 的
   // enabledGuestScopes 按当前租户已启用模块重算（停用模块即掉码）；runtime 已在 ③ 产出
   app.use('*', sessionMiddleware({
-    casdoor: casdoorFactory,
+    identity: identityStoreFor,
+    permissionUniverse,
     sessionSecret: config.sessionSecret,
     guestScopes: runtime.enabledGuestScopes,
     // 正式态（wechat-oa 带 acct）的 ext 绑定集合重算（账户统一 Task 5）：与 wechat-oa 路由
@@ -270,7 +297,7 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
   // ⑥.5 PAT / 企微 / 内部身份三通道的鉴权（**必须在 sessionMiddleware 之后、runtime.mount 之前**）：
   //   · 内部身份：/api/agent/mcp 网关解析一次后签发的 x-internal-identity（HMAC）
   //   · PAT（通道 B）：Bearer dkq_… → 用户 → 实时 scopes
-  //   · 企微（通道 C）：渠道凭证 + X-Wecom-Userid → Casdoor 反查
+  //   · 企微（通道 C）：渠道凭证 + X-Wecom-Userid → 按企微 userid 反查账号（经身份存储）
   // 三条通道里：内部身份只作用于 /api/modules/*（模块路由）；PAT / 企微两条同时服务
   // /api/modules/* 与 /api/agent/*（网关）。三条都遵守 first-setter-wins：
   // session 已注入 identity 时它们直接放行——**系统内通道不经这里**。
@@ -285,11 +312,13 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
   // 实例只建一份：/api/modules/* 与 /api/agent/* 共用同一份配置与同一份 PAT 限速窗口。
   const patAuth = patIdentityMiddleware({
     resolveKey: resolveKeyWithTouch(pool),
-    casdoor: casdoorFactory,
+    identity: identityStoreFor,
+    permissionUniverse,
     ratePerMin: config.dataQueryRatePerMin,
   })
   const wecomChannelAuth = wecomChannelIdentityMiddleware({
-    casdoor: casdoorFactory,
+    identity: identityStoreFor,
+    permissionUniverse,
     channelKey: config.dataWecomChannelKey,
   })
   app.use('/api/modules/*', patAuth)
@@ -341,13 +370,15 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
   // 按份数放大，却额外放大第 1 层（user 桶），无任何收益（预算口径见 rate-limit.ts 的 Door）
   const limiter = createLoginLimiter()
   app.route('/api/platform/auth', authRoutes({
-    casdoor: casdoorFactory,
+    identity: identityStoreFor,
+    permissionUniverse,
     sessionSecret: config.sessionSecret,
     pool,
     limiter,
   }))
   app.route('/api/platform/auth/wecom', wecomRoutes({
-    casdoor: casdoorFactory,
+    identity: identityStoreFor,
+    permissionUniverse,
     sessionSecret: config.sessionSecret,
     pool,
     limiter,
@@ -368,7 +399,8 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
     limiter,
     publicOrigin: config.publicOrigin,
     enabledGuestScopes: runtime.enabledGuestScopes,
-    casdoor: casdoorFactory,
+    identity: identityStoreFor,
+    permissionUniverse,
     findActiveLink: (org, externalId) => findActiveLink(pool, org, externalId),
     listActiveExternalIds: (org, casdoorName) => listActiveExternalIds(pool, org, casdoorName),
   }))
@@ -378,10 +410,6 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
   // 权限码宇宙 = 平台内置码（tenant:admin）+ 已装载模块码——**但 platformOnly 码要过滤掉**：
   // 那是平台专属码（如 forms:global-manage），装载器仍供给到各 org 让平台运营在 Casdoor 授予，
   // 租户管理员看不到、授不了。过滤与显式拒绝的单一实现在 admin-permissions.ts。
-  const adminPermissionUniverse = [
-    ...PLATFORM_BUILTIN_PERMISSIONS,
-    ...runtime.modules.flatMap((m) => m.manifest.permissions),
-  ]
   app.route('/api/platform/admin', adminRoutes({
     casdoor: casdoorFactory,
     sessionSecret: config.sessionSecret,
