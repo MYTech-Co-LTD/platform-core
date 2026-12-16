@@ -25,6 +25,20 @@ describe('mergeMeasureResults（多度量外连接）', () => {
     ])
   })
 
+  it('★ 合计行（P4-1）：各列合计以结构化 totals 返回（键 = 列头，缺 ⇒ null），渲染层不做算术', () => {
+    const out = mergeMeasureResults(measures, [
+      ok(['brand_name', 'value'], [['熊喵', 10]], { total: '17.50' }),
+      ok(['brand_name', 'value'], [['熊喵', 3]]),
+    ])
+    expect(out.kind).toBe('ok')
+    if (out.kind !== 'ok') return
+    expect(out.totals).toEqual({ 销售额: '17.50', 订单数: null })
+    expect(out.total).toBe('销售额 17.50、订单数 -')
+    // 全部列都没有合计 ⇒ totals 不出现（旧报表回包形状不变）
+    const none = mergeMeasureResults(measures, [ok(['brand_name', 'value'], []), ok(['brand_name', 'value'], [])])
+    expect(none.kind === 'ok' && none.totals).toBeUndefined()
+  })
+
   it('★ 任一度量 denied ⇒ 整面板 denied；否则返回第一个 error', () => {
     expect(mergeMeasureResults(measures, [ok(['k', 'value'], []), { kind: 'denied' }]).kind).toBe('denied')
     expect(mergeMeasureResults(measures, [{ kind: 'error', text: 'A' }, { kind: 'error', text: 'B' }])).toEqual({ kind: 'error', text: 'A' })

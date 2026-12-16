@@ -9,7 +9,7 @@
 //     「渲染器能力」与「平台代码」脱钩 ⇒ 库里加了图型而渲染器不认 = **静默空白**。
 import { z } from 'zod'
 import { VALUE_FORMATS, type ValueFormat } from './value-formats'
-import { tokenIssue } from './report-token-parse'
+import { parseTokens, tokenIssue } from './report-token-parse'
 
 export const CHART_TYPES = ['line', 'bar', 'table', 'cross_table', 'waterfall', 'bullet', 'sparkline', 'kpi', 'text', 'ai_text', 'hierarchy_table'] as const
 export const MAX_PANELS = 24
@@ -130,6 +130,25 @@ const BarPanel = z.object({
 const TableColumnsSchema = z.array(z.string().trim().min(1).max(64)).min(1).max(32)
   .refine((cols) => new Set(cols).size === cols.length, { message: 'DUPLICATE_COLUMN' })
 
+/**
+ * 着色规则（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.4）：只染「状态量」，判定在
+ * `report-format.ts` 的 `threeToneOf`（一个实现）。模板只**引用**参照（时间进度指标 / 同表另一列 / 内联阈值），
+ * 不重声明口径（路线图硬规则 1）。阈值内联与 `bullet` 的内联 `target` 同一先例。
+ */
+export const ToneSchema = z.discriminatedUnion('kind', [
+  /** ÷ 时间进度（另一个指标）三色：≥1 绿、≥0.8 琥珀、其余红。 */
+  z.object({ kind: z.literal('pace'), paceMetricId: z.string().min(1).max(128) }).strict(),
+  /** ÷ 同表另一列（按列头找）三色，如配销比 ÷ 配销比目标。 */
+  z.object({ kind: z.literal('vs_target'), targetLabel: z.string().min(1).max(60) }).strict(),
+  /** ÷ 固定阈值三色，如毛利率 ÷ 12%。 */
+  z.object({ kind: z.literal('vs_floor'), floor: z.number().finite() }).strict(),
+  /** 低于阈值标红，其余不着色。 */
+  z.object({ kind: z.literal('below_floor'), floor: z.number().finite() }).strict(),
+  /** 负数标红。 */
+  z.object({ kind: z.literal('negative') }).strict(),
+])
+export type MeasureTone = z.infer<typeof ToneSchema>
+
 const TableMeasure = z.object({
   metricId: z.string().min(1).max(128),
   /** 列头（缺省 = 词表指标标题）。 */
@@ -141,6 +160,10 @@ const TableMeasure = z.object({
   target: z.number().finite().optional(),
   /** 条件格式（W2）：按 target 达标绿/未达标红；必须带 target（superRefine）。 */
   colorSemantics: z.enum(['target']).optional(),
+  /** 着色规则（P4-1）：声明后优先于 W2 的 `colorSemantics`。 */
+  tone: ToneSchema.optional(),
+  /** 整列浅灰（次要列，如配销比目标）。 */
+  muted: z.boolean().optional(),
 }).strict()
 
 /** 交叉表（R3 组件①）：行维度（1–2）+ 列维度（1），单元格 = 指标合计。 */
@@ -249,6 +272,14 @@ const TablePanel = z.object({
    * 只允许与 `measures` 同用（单度量表的行是原始粒度，排序截断没有「榜」的语义）。
    */
   topN: z.number().int().min(1).max(100).optional(),
+  /** 列显示名（P4-1）：键 = 回包列名或度量列头；只影响展示。 */
+  columnLabels: z.record(z.string().trim().min(1).max(64), z.string().trim().min(1).max(60)).optional(),
+  /** 不渲染的列（P4-1）：如键列 `system_book`、辅助列。 */
+  hide: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
+  /** 合计行（P4-1）：末行「合计」，各度量列显示回包的 `total`（服务端算，渲染层不做算术）。 */
+  summary: z.literal('total').optional(),
+  /** 表尾行（P4-1）：把 `column = equals` 的那一行数据（如 mart 自带的「合计」）挪到表尾。 */
+  footerRow: z.object({ column: z.string().trim().min(1).max(64), equals: z.string().trim().min(1).max(64) }).strict().optional(),
 }).strict()
 
 /**
@@ -276,6 +307,8 @@ const HierarchyTablePanel = z.object({
   page: z.number().int().min(1).max(MAX_PAGES).optional(),
   /** 自上而下的树层（2–4 层，由粗到细）。 */
   levels: z.array(HierarchyLevel).min(2).max(4),
+  /** 首列（名称列）标题；缺省「战区 / 小区 / 门店」（P4-1）。 */
+  labelColumn: z.string().trim().min(1).max(60).optional(),
 }).strict()
 
 const KpiPanel = z.object({
@@ -286,6 +319,16 @@ const KpiPanel = z.object({
   args: ArgsSchema,
   format: z.enum(VALUE_FORMATS),
   decimals: Decimals.optional(),
+  /** 数据状态徽标（P4-1）：已完成 / 部分 / 缺失 / 未就绪。 */
+  badge: z.boolean().optional(),
+  /** 副行（P4-1）：L2 token 文本，如 `{{metric:a|fmt:wan}} / {{metric:b|fmt:wan}} · 进度 {{metric:p|fmt:percent|decimals:0}}`。 */
+  subLine: z.string().trim().min(1).max(240).optional(),
+  /** 大数字着色（P4-1）。 */
+  tone: ToneSchema.optional(),
+  /** 悬停卡（P4-1）：总目标 / 总完成 / 完成率。 */
+  hover: z.boolean().optional(),
+  /** 「计算过程」入口的位置：`link` = 卡面链接（既有）；`hover` = 进悬停卡。 */
+  receipt: z.enum(['link', 'hover']).optional(),
   compare: z.enum(['auto', 'prev_period', 'prev_month', 'none']).default('auto'),
   /** 额外展示「去年同期」对比（同比）；默认关闭，避免所有 KPI 多一倍查询。 */
   compareYoY: z.boolean().optional(),
@@ -351,8 +394,36 @@ const ReportPageSchema = z.object({
   title: z.string().trim().min(1).max(60).optional(),
 }).strict()
 
+/**
+ * 报表级呈现选项（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.2）。全部可选：不声明 = 既有样子。
+ * 只有版式与文案，不含任何口径（路线图硬规则 1 / 5：版式走模板 + 槽位，L5 任意 HTML/CSS 永不做）。
+ */
+const PresentationSchema = z.object({
+  header: z.object({
+    /** 徽标：按期初 / 末期与今天比给「进行中 / 已结束」（纯日期，不读目标期状态）。 */
+    badge: z.literal('period').optional(),
+    /** 副标题的组成（按顺序）：日期范围 / 数据更新 / 最近查询。 */
+    subtitle: z.array(z.enum(['range', 'data_updated', 'last_collected'])).min(1).optional(),
+    /** 返回入口；只允许站内路径（不做开放跳转）。 */
+    back: z.object({
+      label: z.string().trim().min(1).max(20),
+      href: z.string().trim().min(1).max(200).refine((h) => h.startsWith('/') && !h.startsWith('//'), { message: 'BACK_HREF_MUST_BE_LOCAL' }),
+    }).strict().optional(),
+  }).strict().optional(),
+  /** false = 不渲染时间切换条与「当前视图」说明（期间仍按 `period` 生效）。 */
+  periodBar: z.boolean().optional(),
+  /** false = 不渲染「打印」按钮（浏览器菜单仍可打印）。 */
+  print: z.boolean().optional(),
+  /** 表格密度：`compact` = 行高 33px、字号 12（DESIGN.md 决策记录 2026-12-16）。 */
+  density: z.enum(['compact']).optional(),
+  /** 空值文案（缺省 `-`）。 */
+  emptyText: z.string().trim().min(1).max(4).optional(),
+}).strict()
+export type ReportPresentation = z.infer<typeof PresentationSchema>
+
 export const ReportSpecSchema = z.object({
   period: PeriodSchema.optional(),
+  presentation: PresentationSchema.optional(),
   filters: z.array(ReportFilterSchema).max(20).optional(),
   pages: z.array(ReportPageSchema).min(1).max(MAX_PAGES).optional(),
   panels: z.array(z.discriminatedUnion('chart', [LinePanel, BarPanel, TablePanel, CrossTablePanel, WaterfallPanel, BulletPanel, SparklinePanel, KpiPanel, TextPanel, AiTextPanel, HierarchyTablePanel])).max(MAX_PANELS),
@@ -518,6 +589,14 @@ export const ReportSpecSchema = z.object({
     if (p.metricId !== undefined) metricIds.add(p.metricId)
     if (p.chart === 'kpi' && p.denominatorMetricId !== undefined) metricIds.add(p.denominatorMetricId)
   }
+  // P4-1：着色与副行引用的时间进度指标，同样是「报表内已声明的指标」——声明即引用，引用即授权面。
+  for (const p of spec.panels) {
+    const tones: MeasureTone[] = []
+    if (p.chart === 'table' && p.measures !== undefined) for (const m of p.measures) if (m.tone !== undefined) tones.push(m.tone)
+    if (p.chart === 'hierarchy_table') for (const lv of p.levels) for (const m of lv.measures) if (m.tone !== undefined) tones.push(m.tone)
+    if (p.chart === 'kpi' && p.tone !== undefined) tones.push(p.tone)
+    for (const t of tones) if (t.kind === 'pace') metricIds.add(t.paceMetricId)
+  }
   spec.panels.forEach((p, i) => {
     if (p.chart !== 'text') return
     const issue = tokenIssue(p.content, metricIds)
@@ -528,6 +607,41 @@ export const ReportSpecSchema = z.object({
       })
     }
   })
+  // P4-1：KPI 副行 = L2 token 文本，与 text 面板同一条纪律（语法合法 + 只引用报表内指标）。
+  spec.panels.forEach((p, i) => {
+    if (p.chart !== 'kpi' || p.subLine === undefined) return
+    const parsed = parseTokens(p.subLine)
+    if (!parsed.ok) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['panels', i, 'subLine'], message: `KPI_SUBLINE_TOKEN_INVALID: ${parsed.detail}` })
+      return
+    }
+    for (const t of parsed.tokens) {
+      if (!metricIds.has(t.metricId)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['panels', i, 'subLine'], message: `KPI_SUBLINE_METRIC_NOT_IN_REPORT: ${t.metricId}` })
+        return
+      }
+    }
+  })
+  // P4-1：着色与表尾行的引用完整性。
+  spec.panels.forEach((p, i) => {
+    if (p.chart === 'table' && p.measures !== undefined) {
+      const labels = new Set(p.measures.map((m) => m.label ?? m.metricId))
+      p.measures.forEach((m, mi) => {
+        if (m.tone?.kind === 'vs_target' && !labels.has(m.tone.targetLabel)) {
+          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['panels', i, 'measures', mi, 'tone'], message: 'TONE_TARGET_LABEL_NOT_FOUND' })
+        }
+      })
+    }
+    if (p.chart === 'table' && p.footerRow !== undefined) {
+      const dims = p.slice?.dimensions ?? p.dims
+      if (!dims.includes(p.footerRow.column)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['panels', i, 'footerRow'], message: 'FOOTER_ROW_COLUMN_NOT_DIM' })
+      }
+    }
+  })
+  if (spec.presentation?.header?.subtitle?.includes('range') === true && spec.period === undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['presentation', 'header', 'subtitle'], message: 'HEADER_RANGE_REQUIRES_PERIOD' })
+  }
   // 层级表（P2）：层序 / 父子维度衔接 / 各层列形状——写侧给人话，不留到观看时才发现整棵树对不上。
   spec.panels.forEach((p, i) => {
     if (p.chart !== 'hierarchy_table') return
@@ -643,6 +757,8 @@ const V2AiTextBlock = z.object({
 export const ReportSpecV2Schema = z.object({
   ir: z.literal(2),
   period: PeriodSchema.optional(),
+  /** 报表级呈现选项与 IR 版本无关 ⇒ v2 原样透传（面板级的呈现字段暂只在 v1 面板上，v2 块需要时再加）。 */
+  presentation: PresentationSchema.optional(),
   filters: z.array(ReportFilterSchema).max(20).optional(),
   pages: z.array(ReportPageSchema).min(1).max(MAX_PAGES).optional(),
   datasets: z.array(V2Dataset).min(1).max(MAX_PANELS),
@@ -744,6 +860,7 @@ export function flattenReportSpecV2(v2: ReportSpecV2): { ok: true; spec: ReportS
   }
   return parseReportSpec({
     ...(v2.period === undefined ? {} : { period: v2.period }),
+    ...(v2.presentation === undefined ? {} : { presentation: v2.presentation }),
     ...(v2.filters === undefined ? {} : { filters: v2.filters }),
     ...(v2.pages === undefined ? {} : { pages: v2.pages }),
     panels,
