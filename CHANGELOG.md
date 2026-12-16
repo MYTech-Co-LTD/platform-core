@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.450.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.449.0...v0.450.0) - 2026-12-16
+- 【新增】data: 商品 TOP 榜改小时级——近两个月增量搭 retail_derived 车道，日档全史表照旧 ([#3253](https://github.com/MYTech-Co-LTD/platform-core/pull/3253), [ec1b06e](https://github.com/MYTech-Co-LTD/platform-core/commit/ec1b06e112dbe03766c02eaf14f6d2f6b8a80b3b))
+- 【新增】auth: 平台库身份存储与迁移 026（身份自持 P1，不接线） ([#3250](https://github.com/MYTech-Co-LTD/platform-core/pull/3250), [05be194](https://github.com/MYTech-Co-LTD/platform-core/commit/05be19459fad00907c75b27d3b7f6e3c50018a92))
+
+
 ## [0.449.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.6...v0.449.0) - 2026-12-16
 - 【修复】lemeng: audit 档 PASS=0 汇总仍报 MATERIALIZE_OK（假绿） ([#3247](https://github.com/MYTech-Co-LTD/platform-core/pull/3247), [3be3786](https://github.com/MYTech-Co-LTD/platform-core/commit/3be37860a37d97cfa016724f7509f916bcba97d9))
 - 【新增】data: 目标看板指标声明数据来源，面板页脚显示各自的数据日期与更新时间 ([#3245](https://github.com/MYTech-Co-LTD/platform-core/pull/3245), [371715f](https://github.com/MYTech-Co-LTD/platform-core/commit/371715fa3132dcb2cfe07229ad59b16e4df4d17d))
