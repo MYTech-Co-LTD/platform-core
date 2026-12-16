@@ -18,104 +18,16 @@
 -- 两账套同一 item_code 合并为一行；品牌列保留「这个商品在哪些品牌卖过」。
 --
 -- 粒度：(period, item_code)。bizday = 当月 1 号，供报表期间窗口过滤复用既有机制。
+--
+-- 【2026-12-16 起的分工，spec 2026-12-16-goal-live-compute-design.md §9.2】本表是**全史日档**：
+-- 每天由 data.dbt_tables（CST 02:30）全量重建，历史回填靠它自愈。口径实现搬进了宏
+-- `item_code_monthly()`（上面那几条腿只写那一处）；近两个月另有一份小时级增量
+-- `mart_item_code_month_open`（同一个宏、带下界）。指标读的是两者的生效视图
+-- `mart_item_code_monthly_effective`，不直接读本表。
+-- ⚠️ 改口径改宏，别在本文件里写 SQL（主体列那一层包装除外）。
 
-with item_dim as (
-    select system_book, item_num::varchar as item_num, item_code, item_name
-    from {{ ref('dim_item_latest') }}
-),
-
-brand as (
-    select system_book, brand_name
-    from {{ ref('dim_brand') }}
-),
-
--- 四条腿先各自聚合到 (月, 账套, 商品号)，再统一 pivot：商品号在不同 mart 里类型不同
--- （text / bigint / integer，2026-12-06 实测），这里一律 cast 成 varchar 再 join。
-legs as (
-    select
-        {{ month_key('bizday') }} as period,
-        system_book::varchar as system_book,
-        item_num::varchar as item_num,
-        'sale_amount'::varchar as measure,
-        sum(net_amount)::numeric(20,4) as value
-    from {{ ref('fct_retail_item_sale') }}
-    group by 1, 2, 3
-
-    union all
-    select
-        {{ month_key('bizday') }}, system_book::varchar, item_num::varchar, 'sale_profit',
-        sum(profit_money_no_coupon)::numeric(20,4)
-    from {{ ref('fct_retail_item_profit') }}
-    group by 1, 2, 3
-
-    union all
-    select
-        {{ month_key('bizday') }}, system_book::varchar, item_num::varchar, 'out_amount',
-        sum(r_net)::numeric(20,4)
-    from {{ ref('fct_transfer_item') }}
-    group by 1, 2, 3
-
-    union all
-    select
-        {{ month_key('bizday') }}, system_book::varchar, item_num::varchar, 'out_profit',
-        sum(g_gross)::numeric(20,4)
-    from {{ ref('fct_transfer_item') }}
-    group by 1, 2, 3
-),
-
-joined as (
-    select
-        l.period,
-        coalesce(nullif(d.item_code, ''), '#num:' || l.item_num) as item_code,
-        coalesce(d.item_name, '未登记商品 ' || l.item_num)       as item_name,
-        b.brand_name,
-        l.measure,
-        l.value
-    from legs l
-    left join item_dim d
-      on d.system_book = l.system_book
-     and d.item_num = l.item_num
-    left join brand b
-      on b.system_book = l.system_book
-),
-
-names as (
-    select period, item_code, max(item_name) as item_name
-    from joined
-    group by 1, 2
-),
-
-brands as (
-    select period, item_code, string_agg(brand_name, '、' order by brand_name) as brand_names
-    from (select distinct period, item_code, brand_name from joined where brand_name is not null) x
-    group by 1, 2
-),
-
-pivot as (
-    select
-        period,
-        item_code,
-        sum(case when measure = 'sale_amount' then value else 0 end)::numeric(20,4) as sale_amount,
-        sum(case when measure = 'sale_profit' then value else 0 end)::numeric(20,4) as sale_profit,
-        sum(case when measure = 'out_amount'  then value else 0 end)::numeric(20,4) as out_amount,
-        sum(case when measure = 'out_profit'  then value else 0 end)::numeric(20,4) as out_profit
-    from joined
-    group by 1, 2
-)
-
-select
-    {{ subject_org() }} as org,
-    p.period,
-    (p.period || '-01')::date as bizday,
-    p.item_code,
-    n.item_name,
-    coalesce(b.brand_names, '—') as brand_names,
-    p.sale_amount,
-    p.sale_profit,
-    p.out_amount,
-    p.out_profit
-from pivot p
-left join names n
-  on n.period = p.period and n.item_code = p.item_code
-left join brands b
-  on b.period = p.period and b.item_code = p.item_code
+-- 主体列 org 在这里加，不藏在宏里（门禁规则 ⑩：模型文件里要看得见 `as org`）。
+select {{ subject_org() }} as org, q.*
+from (
+    {{ item_code_monthly() }}
+) q

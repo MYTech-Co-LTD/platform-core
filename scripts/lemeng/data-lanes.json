@@ -14,7 +14,7 @@
     "nonretail_1h": {
       "schedule": { "startMinuteCst": 5, "maxGapMinutes": 15 },
       "domains": {
-        "retail_derived": ["fct_order_event", "fct_retail_item_sale", "fct_retail_quantity"],
+        "retail_derived": ["fct_order_event", "fct_retail_item_sale", "fct_retail_quantity", "mart_item_code_month_open"],
         "purchase": ["fct_purchase"],
         "inventory": ["fct_inventory_snapshot"],
         "member": ["fct_member_summary"],
