@@ -42,6 +42,7 @@ function configWith(casdoorUrl: string, adminPwd: string): AppConfig {
     publicOrigin: 'http://127.0.0.1:13004',
     // 必需：platform.tenant 种下 acme 租户（single 模式按 casdoor_org='acme' 解析，无行即抛）
     seedDemo: true,
+    identitySource: 'casdoor', // 身份源缺省（身份自持 P2b）：走适配器包住 MockCasdoor
     dataQueryRatePerMin: 60,
   }
 }
