@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.451.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.450.2...v0.451.0) - 2026-12-16
+- 【修复】data: 零售明细 08:50 重采加落盘前哨兵②「新 ⊇ 旧」（独立 recollect 变体） ([#3260](https://github.com/MYTech-Co-LTD/platform-core/pull/3260), [13c89ce](https://github.com/MYTech-Co-LTD/platform-core/commit/13c89ce1904f95acd40cfc43cc7fd22b73484c6c))
+- 【新增】auth: Casdoor 适配器、身份源开关解析与存储工厂（身份自持 P2a，不接线） ([#3258](https://github.com/MYTech-Co-LTD/platform-core/pull/3258), [9b39a1a](https://github.com/MYTech-Co-LTD/platform-core/commit/9b39a1aaf70fbc799f5bf7b6a492743f275873ac))
+
+
 ## [0.450.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.450.1...v0.450.2) - 2026-12-16
 - 【修复】data: publish-dims 取价面加 union 列对齐回归守卫与主键重复归因硬闸 ([#3256](https://github.com/MYTech-Co-LTD/platform-core/pull/3256), [17004f3](https://github.com/MYTech-Co-LTD/platform-core/commit/17004f30b39c092ab7512e289dd4e72c1ca88583))
 
