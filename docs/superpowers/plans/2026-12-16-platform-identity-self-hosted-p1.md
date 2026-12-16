@@ -1404,7 +1404,7 @@ function assertName(raw: string): string {
 同时在 `toAccount` 函数之后、`export class PgIdentityStore` 之前加两个模块级辅助函数（本任务与 Task 7 都用）：
 
 ```ts
-/** 是不是 pg 的某个错误码（23505 = 唯一/检查约束，23503 = 外键） */
+/** 是不是 pg 的某个错误码（23505 = 唯一约束，23503 = 外键；检查约束是 23514，本文件不拦它） */
 function isPgError(err: unknown, code: string): boolean {
   return err instanceof DatabaseError && err.code === code
 }
@@ -2019,13 +2019,13 @@ DATABASE_URL='postgres://platform:platform@127.0.0.1:5432/platform_identity_p1' 
 
 Expected: 逐包一行、共 14 行，全以 `✓` 开头，接着 `test-all: 14 个包全绿`；随后守卫单测的末尾是 `Test Files  96 passed`，退出码 0。本机约 3 分钟（`data` 包最慢）。包数与守卫用例数会随 main 漂移——判据是「没有 `✗`、退出码 0」。
 
-一个已知的负载敏感用例：`@platform/server` 里的 `routes/auth-wecom.test.ts`「★ 坏 code 流量自己把租户失败计数推满 ⇒ 第 N+1 次 429」要连打 300 次上游，机器忙时会报 `Test timed out in 5000ms`（单独跑只要 0.3 秒；演练三遍里红过一遍）。**只有它一条红**的时候，单独重跑 server 包确认：
+一族已知的负载敏感用例：`@platform/server` 里的 `routes/auth-wecom.test.ts` 有六条以 `★` 开头、「…自己把…推满 ⇒ 第 N+1 次…」的限速用例，各要连打 300 次上游。机器忙时其中会有一条报 `Test timed out in 5000ms`，哪一条不固定（单独跑每条只要约 0.3 秒；演练与正式执行的四遍全量里红过两遍，是两条不同的）。**只有这一族的用例红**的时候，单独重跑 server 包确认：
 
 ```bash
 DATABASE_URL='postgres://platform:platform@127.0.0.1:5432/platform_identity_p1' pnpm --filter @platform/server test
 ```
 
-Expected: 没有 failed、退出码 0（演练时是 `Test Files  54 passed`、`Tests  755 passed | 1 skipped`——那 1 个 skipped 是既有的）。它再红，或者红的是别的用例，就停下查原因——不要改那条用例，它不在本 PR 范围里。
+Expected: 没有 failed、退出码 0（演练时是 `Test Files  54 passed`、`Tests  755 passed | 1 skipped`——那 1 个 skipped 是既有的）。重跑后仍有红、或者红的是这一族之外的用例，就停下查原因——不要去改那一族用例，它们不在本 PR 范围里。
 
 - [ ] **Step 2: 类型检查与守卫（与 CI 的 gates job 同款命令）**
 

@@ -87,7 +87,7 @@ function toAccount(r: AccountRow): IdentityAccount {
   }
 }
 
-/** 是不是 pg 的某个错误码（23505 = 唯一/检查约束，23503 = 外键） */
+/** 是不是 pg 的某个错误码（23505 = 唯一约束，23503 = 外键；检查约束是 23514，本文件不拦它） */
 function isPgError(err: unknown, code: string): boolean {
   return err instanceof DatabaseError && err.code === code
 }
