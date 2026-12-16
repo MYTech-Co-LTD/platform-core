@@ -14,6 +14,7 @@ Casdoor 后台运营，租户管理员在 console 自建页管理——spec D4 �
 
 | 要做什么 | 先读 |
 |---|---|
+| **动身份存储的来源**——账号 / 角色 / 权限授予 / 模块订阅从哪读写（身份自持迁移，#3240） | `docs/superpowers/specs/2026-12-16-platform-identity-self-hosted-design.md`（ADR + 设计：取舍已人裁、分 PR 落地；**未切换时每个 PR 必须行为不变——合并即自动部署到山海生产**）；权限接入本身仍走 `.claude/skills/platform-permission` |
 | 改架构 / 模块协议 / 任何结构性改动 | `docs/architecture.md`（架构不变量）+ `docs/module-protocol.md`（模块接入契约） |
 | 新接一个业务模块 | `docs/module-onboarding.md`（接入步骤/全字段参考/验收清单/故障速查）；协议语义正典仍是 `docs/module-protocol.md` |
 | 接采集任务 / 改采集链路 / 改调度 / 源退役（**流程执法**） | `.claude/skills/collect-source`（A→I 逐段判停门 + 开工三查；判据数值与台账的唯一事实源仍是下行正典） |
