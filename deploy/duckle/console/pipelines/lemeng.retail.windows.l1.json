@@ -265,7 +265,7 @@
     "label": "逐天跑整天重采子管线",
     "componentId": "ctl.foreach",
     "properties": {
-     "pipelineRef": "${workspace}/pipelines/lemeng.retail_order_line.day.json",
+     "pipelineRef": "${workspace}/pipelines/lemeng.retail_order_line.day.recollect.json",
      "itemKey": "hour",
      "concurrency": 1,
      "retryAttempts": 4,
