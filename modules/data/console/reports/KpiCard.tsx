@@ -18,45 +18,60 @@ import type { DateRange } from '../../domain/report-period'
 import {
   comparisonCovered, coverageOfQueryResult, coverageQueryBodyOf, type CoverageInfo,
 } from '../../domain/report-query'
-import { formatDelta, formatValue, toneOf } from '../../domain/report-format'
+import {
+  DATA_STATUS_COLOR, DATA_STATUS_LABEL, TONE_COLOR, dataStatusOf, formatDelta, formatValue, threeToneOf, toneOf,
+  type DataStatus,
+} from '../../domain/report-format'
+import { parseTokens } from '../../domain/report-token-parse'
 import type { KpiPanel, PeriodSpec } from '../../domain/report-spec'
 import type { ReportReceipt } from '../../domain/report-receipt'
+import { resetTotalCache, totalOf } from './kpi-totals'
+import './report-presentation.css'
 
 /**
- * 合计查询缓存（30s + in-flight 去重）。
- *
- * 一张报表的 8 张 KPI 会复用同一批指标：销售额被 3 张卡用、订单数/报损/费用各被 2 张用；
- * 同比/环比又各查一遍 ⇒ 不去重就是 ~36 次合计查询（2026-11-10 现场：报表首屏几十秒）。
- * 只缓存**成功的合计**；失败/异常立即剔除，不把一次瞬时错误钉 30 秒。
+ * KPI 值的组成（P4-1）：值 + 分子 / 分母合计 + 来源水位。老式样只用 `value`；
+ * 副行、徽标、悬停卡用的都是**同一次**取数已经拿到的数，不多发请求。
+ * 分子 / 分母各自走显式合计（`kpi-totals.ts`），比率在这里相除（历史行为，逐字不变）。
  */
-const TOTAL_TTL_MS = 30_000
-const totalCache = new Map<string, { at: number; value: Promise<number | null> }>()
-
-/** 单个指标的显式合计。回包没有 `total` 字段（不可加 / 空集为 null）⇒ 一律 null。 */
-async function totalOf(metricId: string, args: Record<string, unknown>): Promise<number | null> {
-  const bodyKeys = { metricId, args: { ...args, total: true } }
-  const key = JSON.stringify(bodyKeys)
-  const hit = totalCache.get(key)
-  if (hit !== undefined && Date.now() - hit.at < TOTAL_TTL_MS) return hit.value
-  const value = (async (): Promise<number | null> => {
-    const body = await apiSend('/query', 'POST', bodyKeys) as { total?: number | string | null }
-    if (body.total === undefined || body.total === null) return null
-    const n = Number(body.total) // pg numeric 常以字符串回来
-    return Number.isFinite(n) ? n : null
-  })()
-  totalCache.set(key, { at: Date.now(), value })
-  value.catch(() => { totalCache.delete(key) })
-  return value
+interface KpiParts {
+  value: number | null
+  num: number | null
+  /** 单指标卡为 undefined。 */
+  den: number | null | undefined
+  watermark: string | null
+  materializedAt: string | null
 }
 
-/** KPI 值：单指标 = 合计；比率 = 分子 ÷ 分母（任一环节缺数 ⇒ null）。 */
-async function valueOf(panel: KpiPanel, args: Record<string, unknown>): Promise<number | null> {
-  const numerator = await totalOf(panel.metricId, args)
-  if (numerator === null) return null
-  if (panel.denominatorMetricId === undefined) return numerator
-  const denominator = await totalOf(panel.denominatorMetricId, args)
-  if (denominator === null || denominator === 0) return null
-  return numerator / denominator
+async function partsOf(panel: KpiPanel, args: Record<string, unknown>): Promise<KpiParts> {
+  const numFace = await totalOf(panel.metricId, args)
+  const base = { watermark: numFace.watermark, materializedAt: numFace.materialized_at }
+  if (numFace.total === null) return { value: null, num: null, den: undefined, ...base }
+  if (panel.denominatorMetricId === undefined) return { value: numFace.total, num: numFace.total, den: undefined, ...base }
+  const denFace = await totalOf(panel.denominatorMetricId, args)
+  if (denFace.total === null || denFace.total === 0) return { value: null, num: numFace.total, den: denFace.total, ...base }
+  return { value: numFace.total / denFace.total, num: numFace.total, den: denFace.total, ...base }
+}
+
+const NO_PARTS: KpiParts = { value: null, num: null, den: undefined, watermark: null, materializedAt: null }
+
+/** 北京的今天（`YYYY-MM-DD`）——与数据侧的新鲜度判定同一个格式器，不各算各的钟。 */
+const BEIJING_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' })
+
+/**
+ * 副行（P4-1）：L2 token 文本 → 把每个 `{{metric:…}}` 换成该指标的合计。语法与解析器和 text 面板是同一份；
+ * 取数走 KPI 卡既有的合计查询（同一条授权 / 脱敏 / 审计链），分子 / 分母 / 时间进度命中同一份缓存。
+ * 缺数显示 `—`（不显示 0）。写侧已保证语法合法且指标都在报表内；万一解析失败，显式报出来，不吞成原文。
+ */
+async function subLineOf(text: string, args: Record<string, unknown>): Promise<string> {
+  const parsed = parseTokens(text)
+  if (!parsed.ok) return '副行引用无法解析'
+  let out = text
+  for (const token of parsed.tokens) {
+    const value = token.kind === 'metric' ? (await totalOf(token.metricId, args)).total : null
+    const shown = value === null ? '—' : formatValue(value, token.fmt ?? 'number', token.decimals)
+    out = out.replaceAll(token.raw, shown)
+  }
+  return out
 }
 
 /**
@@ -72,7 +87,7 @@ const coverageCache = new Map<string, { at: number; value: Promise<CoverageInfo 
 /** 测试钩子：清空覆盖探测 / 合计缓存（用例之间 mock 结果不同）。 */
 export function resetCoverageCache(): void {
   coverageCache.clear()
-  totalCache.clear()
+  resetTotalCache()
 }
 
 async function coverageOf(metricId: string, args: Record<string, unknown>): Promise<CoverageInfo | null> {
@@ -137,6 +152,11 @@ export function KpiCard({
   const [detailNote, setDetailNote] = useState<string | null>(null)
   /** 用户手工算的数（R1 差异分解）：只在点「对一下」时随请求发给服务端。 */
   const [userValue, setUserValue] = useState<number | null>(null)
+  // 呈现对齐 data-analysis（P4-1）：徽标 / 副行 / 着色 / 悬停卡。只有声明了的卡才取这些、才渲染。
+  const [parts, setParts] = useState<KpiParts>(NO_PARTS)
+  const [subLine, setSubLine] = useState<string | undefined>(undefined)
+  // undefined = 还没回来；null = 已知没有数。
+  const [pace, setPace] = useState<number | null | undefined>(undefined)
 
   const receiptBody = (withUser?: number | null, format?: 'csv' | 'xlsx') => ({
     panelIndex: receiptCtx!.panelIndex,
@@ -241,14 +261,15 @@ export function KpiCard({
               : `对比期数据覆盖不足（数据自 ${from} 起）`,
         }
       }
-      const value = await valueOf(panel, { ...args, bizday: range })
+      const value = (await partsOf(panel, { ...args, bizday: range })).value
       return { value, note: value === null ? '对比期无数据或基数无定义' : null }
     }
     async function load() {
       try {
-        const cur = await valueOf(panel, args)
+        const cur = await partsOf(panel, args)
         if (!alive) return
-        setCurrent(cur)
+        setCurrent(cur.value)
+        if (presented) setParts(cur)
         if (compareRange !== null) {
           const prev = await baselineOf(compareRange, '环比')
           if (!alive) return
@@ -266,6 +287,7 @@ export function KpiCard({
         // 面板级的错误面由同报表的 line/table 面板承担。
         if (alive) {
           setCurrent(null)
+          if (presented) setParts(NO_PARTS)
           if (compareRange !== null) setPrevious(null)
           if (yoyRange !== null) setYoy(null)
         }
@@ -281,6 +303,26 @@ export function KpiCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panel.metricId, panel.denominatorMetricId, JSON.stringify(args), JSON.stringify(compareRange), JSON.stringify(yoyRange)])
 
+  // 副行与时间进度：点开才需要的两处小取数，各自一次；args 变了跟着重来。合计有 30s 缓存，与上面的主取数共用。
+  const argsKey = JSON.stringify(args)
+  useEffect(() => {
+    if (panel.subLine === undefined) return
+    let alive = true
+    setSubLine(undefined)
+    void subLineOf(panel.subLine, JSON.parse(argsKey) as Record<string, unknown>).then((t) => { if (alive) setSubLine(t) })
+    return () => { alive = false }
+  }, [panel.subLine, argsKey])
+  useEffect(() => {
+    if (panel.tone?.kind !== 'pace') return
+    let alive = true
+    setPace(undefined)
+    void totalOf(panel.tone.paceMetricId, JSON.parse(argsKey) as Record<string, unknown>)
+      .then((f) => { if (alive) setPace(f.total) })
+      .catch(() => { if (alive) setPace(null) })
+    return () => { alive = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [panel.tone?.kind === 'pace' ? panel.tone.paceMetricId : '', argsKey])
+
   const deltaOf = (v: number | null | undefined): string =>
     current === undefined || current === null || v === undefined || v === null
       ? '-'
@@ -290,10 +332,48 @@ export function KpiCard({
       ? 'secondary'
       : toneOf(panel, current, v)
 
+  // 老式样的开关（P4-1）：声明了徽标 / 副行 / 着色 / 悬停卡任一才进入；否则逐字走原样。
+  const presented = panel.badge === true || panel.subLine !== undefined || panel.tone !== undefined || panel.hover === true
+  const numTone = panel.tone?.kind === 'pace'
+    ? threeToneOf(current, pace)
+    : panel.tone?.kind === 'vs_floor' ? threeToneOf(current, panel.tone.floor) : undefined
+  const valueColor = numTone === undefined ? undefined : TONE_COLOR[numTone]
+  const status: DataStatus | undefined = panel.badge === true && parts !== undefined
+    ? dataStatusOf({
+        numerator: parts.num,
+        denominator: parts.den,
+        watermark: parts.watermark,
+        periodTo: typeof (args.bizday as { to?: unknown } | undefined)?.to === 'string'
+          ? (args.bizday as { to: string }).to
+          : BEIJING_DAY.format(new Date()),
+        today: BEIJING_DAY.format(new Date()),
+      })
+    : undefined
+  const receiptOnFace = (panel.receipt ?? 'link') === 'link'
+
   return (
-    <Card size="small" title={panel.title}>
-      <Typography.Title level={3} style={{ margin: 0 }} data-testid="kpi-value">
-        {current === undefined ? '…' : formatValue(current, panel.format)}
+    <Card
+      size="small" title={panel.title}
+      className={presented && panel.hover === true ? 'data-report-kpi-hoverable' : undefined}
+      extra={status === undefined ? undefined : (
+        <span
+          data-testid="kpi-badge" className="data-report-kpi-badge"
+          style={{ color: DATA_STATUS_COLOR[status], background: `${DATA_STATUS_COLOR[status]}14` }}
+        >
+          {DATA_STATUS_LABEL[status]}
+        </span>
+      )}
+    >
+      <div style={{ position: 'relative' }}>
+      <Typography.Title
+        level={3} data-testid="kpi-value"
+        style={{ margin: 0, ...(valueColor === undefined ? {} : { color: valueColor }) }}
+      >
+        {current === undefined
+          ? '…'
+          : current === null
+            ? (presented ? '—' : formatValue(current, panel.format, panel.decimals))
+            : formatValue(current, panel.format, panel.decimals)}
       </Typography.Title>
       {compareRange !== null && (
         <div>
@@ -319,9 +399,15 @@ export function KpiCard({
           </Typography.Text>
         </div>
       )}
-      {receiptCtx !== undefined && (
-        <>
-          <div style={{ marginTop: 6 }}>
+      {panel.subLine !== undefined && (
+        <div className="data-report-kpi-subline" data-testid="kpi-subline">{subLine ?? '…'}</div>
+      )}
+      {panel.hover === true && (
+        <div className="data-report-kpi-hovercard" data-testid="kpi-hover">
+          <div>总目标 {parts.den === undefined || parts.den === null ? '—' : formatValue(parts.den, 'currency_wan')}</div>
+          <div>总完成 {parts.num === null ? '—' : formatValue(parts.num, 'currency_wan')}</div>
+          <div>完成率 {current === undefined || current === null ? '—' : formatValue(current, 'percent', 1)}</div>
+          {receiptCtx !== undefined && !receiptOnFace && (
             <Button
               type="link" size="small" data-testid="kpi-receipt"
               style={{ padding: 0, height: 'auto', fontSize: 12 }}
@@ -329,7 +415,23 @@ export function KpiCard({
             >
               计算过程
             </Button>
-          </div>
+          )}
+        </div>
+      )}
+      </div>
+      {receiptCtx !== undefined && (
+        <>
+          {receiptOnFace && (
+            <div style={{ marginTop: 6 }}>
+              <Button
+                type="link" size="small" data-testid="kpi-receipt"
+                style={{ padding: 0, height: 'auto', fontSize: 12 }}
+                onClick={() => void openReceipt()}
+              >
+                计算过程
+              </Button>
+            </div>
+          )}
           <Drawer
             title={`计算过程 · ${panel.title}`}
             width={420}

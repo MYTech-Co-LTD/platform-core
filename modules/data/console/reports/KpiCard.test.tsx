@@ -162,3 +162,113 @@ describe('计算凭证入口（R1）', () => {
     expect(screen.queryByTestId('kpi-receipt')).toBeNull()
   })
 })
+
+describe('KpiCard 呈现对齐 data-analysis（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.3）', () => {
+  const DEC = { bizday: { from: '2026-12-01', to: '2026-12-31' } }
+  const legacyPanel = (extra: Record<string, unknown> = {}) => {
+    const parsed = parseReportSpec({
+      panels: [{
+        chart: 'kpi', title: '门店零售金额完成率', metricId: 'm:actual', denominatorMetricId: 'm:target', args: {},
+        format: 'percent', decimals: 1, compare: 'none', goodDirection: 'none', span: 4, timeScoped: true,
+        badge: true, hover: true, receipt: 'hover',
+        subLine: '{{metric:m:actual|fmt:wan}} / {{metric:m:target|fmt:wan}} · 进度 {{metric:m:pace|fmt:percent|decimals:0}}',
+        tone: { kind: 'pace', paceMetricId: 'm:pace' },
+        ...extra,
+      }],
+    })
+    if (!parsed.ok) throw new Error(parsed.code)
+    const p = parsed.spec.panels[0]
+    if (p?.chart !== 'kpi') throw new Error('fixture 不是 kpi')
+    return p
+  }
+  /** 按指标 id 给合计回包（与线上 /query 的显式合计形态同形）。 */
+  const mockTotals = (map: Record<string, Record<string, unknown>>) => {
+    m.mockImplementation(async (_path, _method, body) => {
+      const b = (body ?? {}) as { metricId?: string }
+      return map[b.metricId ?? ''] ?? { total: null }
+    })
+  }
+  const full = (over: Record<string, Record<string, unknown>> = {}) => ({
+    'm:actual': { total: 2_382_000, watermark: '2026-12-16', materialized_at: '2026-12-16 20:09' },
+    'm:target': { total: 8_706_143 },
+    'm:pace': { total: 0.516 },
+    ...over,
+  })
+
+  it('★ 副行把 token 换成格式化后的合计；值按 decimals 显示', async () => {
+    mockTotals(full())
+    render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-subline')).toHaveTextContent('238.2万 / 870.6万 · 进度 52%'))
+    expect(screen.getByTestId('kpi-value')).toHaveTextContent('27.4%')
+  })
+
+  it('★ 徽标：有数但没到期末 ⇒ 部分；到期末 ⇒ 已完成；分母为 0 ⇒ 未就绪；无数据 ⇒ 缺失', async () => {
+    mockTotals(full())
+    const first = render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-badge')).toHaveTextContent('部分'))
+    first.unmount()
+    resetCoverageCache() // 合计有 30s 缓存：换 mock 前清掉，否则读到上一段的回包
+    mockTotals(full({ 'm:actual': { total: 2_382_000, watermark: '2026-12-31' } }))
+    const second = render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-badge')).toHaveTextContent('已完成'))
+    second.unmount()
+    resetCoverageCache()
+    mockTotals(full({ 'm:target': { total: 0 } }))
+    const third = render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-badge')).toHaveTextContent('未就绪'))
+    expect(screen.getByTestId('kpi-value')).toHaveTextContent('—')
+    third.unmount()
+    resetCoverageCache()
+    mockTotals(full({ 'm:actual': { total: null, watermark: null } }))
+    const fourth = render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-badge')).toHaveTextContent('缺失'))
+  })
+
+  it('★ 按时间进度着色：0.364 ÷ 0.516 ⇒ 红；≥ 时间进度 ⇒ 绿；都是 DESIGN.md 语义色', async () => {
+    mockTotals(full({ 'm:actual': { total: 3_169_000 } }))
+    const low = render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-value')).toHaveStyle({ color: '#E5484D' }))
+    low.unmount()
+    resetCoverageCache()
+    mockTotals(full({ 'm:actual': { total: 4_800_000 } }))
+    const high = render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-value')).toHaveStyle({ color: '#0FA958' }))
+  })
+
+  it('★ 悬停卡三行；receipt=hover 时「计算过程」只在悬停卡里', async () => {
+    mockTotals(full())
+    render(
+      <KpiCard panel={legacyPanel()} args={DEC} compareRange={null}
+        receiptCtx={{ reportId: 'r1', panelIndex: 0, period: null }} />,
+    )
+    const hover = await screen.findByTestId('kpi-hover')
+    expect(hover).toHaveTextContent('总目标 ¥870.6万')
+    expect(hover).toHaveTextContent('总完成 ¥238.2万')
+    expect(hover).toHaveTextContent('完成率 27.4%')
+    expect(screen.getAllByText('计算过程')).toHaveLength(1)
+    expect(hover).toContainElement(screen.getByText('计算过程'))
+  })
+
+  it('★ 请求预算：分子、分母、时间进度各发一次（副行与着色复用同一份合计）', async () => {
+    mockTotals(full())
+    render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-subline')).toHaveTextContent('52%'))
+    const ids = m.mock.calls.map(([, , body]) => (body as { metricId?: string }).metricId).sort()
+    expect(ids).toEqual(['m:actual', 'm:pace', 'm:target'])
+  })
+
+  it('副行引用的数缺了 ⇒ 该处显示 —（不显示 0）', async () => {
+    mockTotals(full({ 'm:pace': { total: null } }))
+    render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-subline')).toHaveTextContent('238.2万 / 870.6万 · 进度 —'))
+  })
+
+  it('不带新字段的旧 KPI：没有徽标 / 副行 / 悬停卡；缺数仍显示 -', async () => {
+    m.mockImplementation(async () => ({ total: null }))
+    render(<KpiCard panel={panelOf()} args={ARGS} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-value')).toHaveTextContent('-'))
+    expect(screen.queryByTestId('kpi-badge')).toBeNull()
+    expect(screen.queryByTestId('kpi-subline')).toBeNull()
+    expect(screen.queryByTestId('kpi-hover')).toBeNull()
+  })
+})
