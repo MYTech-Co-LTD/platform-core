@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.450.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.450.0...v0.450.1) - 2026-12-16
+- 【修复】ci: 数据单元部署没成功时也撤排空信号（只撤本 job 写入的那份） ([#3254](https://github.com/MYTech-Co-LTD/platform-core/pull/3254), [c860bd3](https://github.com/MYTech-Co-LTD/platform-core/commit/c860bd34ab5a18b7e93ef1eabe9985c8c9c47b4e))
+
+
 ## [0.450.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.449.0...v0.450.0) - 2026-12-16
 - 【新增】data: 商品 TOP 榜改小时级——近两个月增量搭 retail_derived 车道，日档全史表照旧 ([#3253](https://github.com/MYTech-Co-LTD/platform-core/pull/3253), [ec1b06e](https://github.com/MYTech-Co-LTD/platform-core/commit/ec1b06e112dbe03766c02eaf14f6d2f6b8a80b3b))
 - 【新增】auth: 平台库身份存储与迁移 026（身份自持 P1，不接线） ([#3250](https://github.com/MYTech-Co-LTD/platform-core/pull/3250), [05be194](https://github.com/MYTech-Co-LTD/platform-core/commit/05be19459fad00907c75b27d3b7f6e3c50018a92))
