@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.453.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.452.1...v0.453.0) - 2026-12-16
+- 【新增】goals: 目标看板呈现对齐 data-analysis（一）——页头、KPI 卡、表格、模板换装 ([#3268](https://github.com/MYTech-Co-LTD/platform-core/pull/3268), [e2b7685](https://github.com/MYTech-Co-LTD/platform-core/commit/e2b76854d077d1b1986c1ddb552760c5edfc082e))
+
+
 ## [0.452.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.452.0...v0.452.1) - 2026-12-16
 - 【修复】data: 零售重采哨兵②改用 pureSql 自建表物化——ctl.die 的判据读不到未物化的远程惰性源 ([#3266](https://github.com/MYTech-Co-LTD/platform-core/pull/3266), [8ba77d9](https://github.com/MYTech-Co-LTD/platform-core/commit/8ba77d92a7544c6bb8350ed08006888d8586ae38))
 
