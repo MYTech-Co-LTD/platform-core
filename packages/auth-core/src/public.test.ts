@@ -32,5 +32,6 @@ describe('桶文件运行时可加载（事故护栏）', () => {
     expect(typeof barrel.hashPassword).toBe('function')
     expect(typeof barrel.verifyPasswordHash).toBe('function')
     expect(typeof barrel.generatePassword).toBe('function')
+    expect(typeof barrel.scopesFor).toBe('function')
   })
 })
