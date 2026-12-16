@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.448.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.4...v0.448.5) - 2026-12-16
+- 【修复】goals: 目标看板实际值改查询时现算，完成率与事实表新鲜度对齐 ([#3239](https://github.com/MYTech-Co-LTD/platform-core/pull/3239), [9b0c652](https://github.com/MYTech-Co-LTD/platform-core/commit/9b0c6526c1f62494424e30ec5d706d77ecf500a0))
+- 【修复】data: 零售明细整天重采加「落盘前哨兵：重复粒度键」，重复就不换旧文件（#3231） ([#3234](https://github.com/MYTech-Co-LTD/platform-core/pull/3234), [5846c8c](https://github.com/MYTech-Co-LTD/platform-core/commit/5846c8cc13691f9a86fc97bb01a214a6a9b98239))
+
+
 ## [0.448.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.3...v0.448.4) - 2026-12-16
 - 【修复】lemeng: 节点级重试只认本轮自己的失败名单（rc=0 不读共享 run_results） ([#3232](https://github.com/MYTech-Co-LTD/platform-core/pull/3232), [80fb398](https://github.com/MYTech-Co-LTD/platform-core/commit/80fb398f9124bd3f8a7fa5d2d310b294ad3dede2))
 
