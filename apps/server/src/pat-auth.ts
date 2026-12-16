@@ -13,10 +13,11 @@
 // （会话降级的是"本次请求的授权新鲜度"，PAT 降级就等于**没有授权**）。
 import { createMiddleware } from 'hono/factory'
 import type { MiddlewareHandler } from 'hono'
-import { effectiveScopes } from '@platform/auth-core'
+import type { IdentityStoreFactory } from './identity/identity-store-factory'
+import { resolveIdentity } from './identity/resolve-identity'
 import { REQUESTER_CHANNEL, REQUESTER_KEY_ID } from '@platform/sdk'
 import type { Identity, RequesterVars, ResolvedPatKey } from '@platform/sdk'
-import type { CasdoorFactory, SessionEnv } from './session-middleware'
+import type { SessionEnv } from './session-middleware'
 import type { TenantEnv } from './tenant'
 
 /**
@@ -35,7 +36,10 @@ const WINDOW_MS = 60_000
 export type RequesterEnv = TenantEnv & SessionEnv & { Variables: RequesterVars }
 
 export interface PatAuthDeps {
-  casdoor: CasdoorFactory
+  /** 身份存储工厂：按租户 org 取（宿主按身份源装配，ADR §4.1、§8.1）；本中间件每请求实时取账号与权限 */
+  identity: IdentityStoreFactory
+  /** 权限码全集。只有平台超管账号用得上（持全集）；未注入按空集处理 */
+  permissionUniverse?: readonly string[]
   /** 密钥解析源。上移后由宿主的 `api-key-store.ts` 供给（`resolveKeyWithTouch(pool)`）；
    *  **缺失 ⇒ 通道 B fail-closed（503）**——这条兜底保留给「宿主 store 未装配」的异常装配。 */
   resolveKey?: (token: string) => Promise<ResolvedPatKey | null>
@@ -98,13 +102,11 @@ export function patIdentityMiddleware(deps: PatAuthDeps): MiddlewareHandler<Requ
     let scopes: string[]
     let roles: string[] = []
     try {
-      const casdoor = deps.casdoor(tenant.casdoor_org)
-      const user = await casdoor.getUser(key.casdoorUser)
-      if (user === null) return c.json({ error: 'USER_GONE' }, 401)
-      if (user.isForbidden) return c.json({ error: 'USER_DISABLED' }, 401)
-      const perms = await casdoor.getPermissions()
-      roles = user.roles ?? []
-      scopes = effectiveScopes(key.casdoorUser, roles, perms)
+      const resolved = await resolveIdentity(deps.identity(tenant.casdoor_org), key.casdoorUser, deps.permissionUniverse ?? [])
+      if (resolved === null) return c.json({ error: 'USER_GONE' }, 401)
+      if (resolved.account.isForbidden) return c.json({ error: 'USER_DISABLED' }, 401)
+      roles = resolved.roles
+      scopes = resolved.scopes
     } catch {
       // 无缓存可降级 ⇒ fail-closed（没有任何第二套权限状态可以拿来用）
       return c.json({ error: 'CASDOOR_UNAVAILABLE' }, 503)

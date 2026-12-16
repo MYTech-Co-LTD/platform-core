@@ -4,23 +4,26 @@
 //   （内部人员身份的真相源就是企微；绑定码是多余且会漂移的第二份身份状态）。
 // 「绑定」= 一次企微扫码登录：登录那一刻 Casdoor 落企微↔账号关联
 //   （userid 即 Casdoor name，见 apps/server/src/routes/auth-wecom.ts 的注释）。
-// 因此这里**只需** getUser(userid) 一步，无需任何绑定表。
+// 因此这里**只需**按企微 userid 找账号一步（resolveIdentityByWecom），无需任何绑定表。
 //
 // 未配 DATA_WECOM_CHANNEL_KEY 的部署 = 没开通道 C ⇒ 直接放行，不锁死 /api/modules/*。
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createMiddleware } from 'hono/factory'
 import type { MiddlewareHandler } from 'hono'
-import { effectiveScopes } from '@platform/auth-core'
+import type { IdentityStoreFactory } from './identity/identity-store-factory'
+import { resolveIdentityByWecom } from './identity/resolve-identity'
 import { REQUESTER_CHANNEL } from '@platform/sdk'
 import type { Identity } from '@platform/sdk'
 // Env 求交只写一处：从 pat-auth 引（它是类型，不会把两个中间件绑成运行时依赖）。
 import type { RequesterEnv } from './pat-auth'
-import type { CasdoorFactory } from './session-middleware'
 
 export const WECOM_USERID_HEADER = 'x-wecom-userid'
 
 export interface WecomChannelAuthDeps {
-  casdoor: CasdoorFactory
+  /** 身份存储工厂：按租户 org 取（宿主按身份源装配，ADR §4.1、§8.1）；本中间件每请求实时取账号与权限 */
+  identity: IdentityStoreFactory
+  /** 权限码全集。只有平台超管账号用得上（持全集）；未注入按空集处理 */
+  permissionUniverse?: readonly string[]
   /** 渠道服务凭证（openship env isSecret）。未配 ⇒ 通道 C 关闭。 */
   channelKey?: string
 }
@@ -57,15 +60,14 @@ export function wecomChannelIdentityMiddleware(deps: WecomChannelAuthDeps): Midd
     let scopes: string[]
     let roles: string[] = []
     try {
-      const casdoor = deps.casdoor(tenant.casdoor_org)
-      const user = await casdoor.getUser(userid)
-      // 未关联 = Casdoor 里没有这个企微账号 ⇒ fail-closed + 客户端回一句扫码登录指引
-      if (user === null) return c.json({ error: 'WECOM_USER_NOT_LINKED' }, 401)
+      // 企微身份找账号：casdoor 源 = 账号名即 userid（既有语义）；平台源 = 先按企微 ID、再按账号名（ADR §4.5）
+      const resolved = await resolveIdentityByWecom(deps.identity(tenant.casdoor_org), userid, deps.permissionUniverse ?? [])
+      // 未关联 = 身份存储里没有这个企微账号 ⇒ fail-closed + 客户端回一句扫码登录指引
+      if (resolved === null) return c.json({ error: 'WECOM_USER_NOT_LINKED' }, 401)
       // 停用账户：PAT / 会话同一口径，即时 401
-      if (user.isForbidden) return c.json({ error: 'USER_DISABLED' }, 401)
-      const perms = await casdoor.getPermissions()
-      roles = user.roles ?? []
-      scopes = effectiveScopes(userid, roles, perms)
+      if (resolved.account.isForbidden) return c.json({ error: 'USER_DISABLED' }, 401)
+      roles = resolved.roles
+      scopes = resolved.scopes
     } catch {
       return c.json({ error: 'CASDOOR_UNAVAILABLE' }, 503)
     }

@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { Hono } from 'hono'
 import { CasdoorClient } from '@platform/auth-core'
 import { MockCasdoor } from '@platform/auth-core/src/test-util/mock-casdoor'
+import { identityOf } from './identity/test-util'
 import { REQUESTER_CHANNEL, REQUESTER_KEY_ID } from '@platform/sdk'
 import type { ResolvedPatKey } from '@platform/sdk'
 import { patIdentityMiddleware, type PatAuthDeps, type RequesterEnv } from './pat-auth'
@@ -75,7 +76,7 @@ function app(mock: MockCasdoor, over: Partial<PatAuthDeps> = {}) {
     await next()
   })
   a.use('/api/modules/*', patIdentityMiddleware({
-    casdoor: casdoorFor(mock),
+    identity: identityOf(casdoorFor(mock)),
     resolveKey: async (token: string) => (token === TOKEN ? ALICE_KEY : null),
     ...over,
   }))
@@ -189,7 +190,7 @@ describe('patIdentityMiddleware', () => {
       await next()
     })
     a.use('/api/modules/*', patIdentityMiddleware({
-      casdoor: casdoorFor(mock),
+      identity: identityOf(casdoorFor(mock)),
       resolveKey: async () => ALICE_KEY,
     }))
     a.post('/api/modules/data/query', (c) => c.json({ userId: c.get('identity').userId }))

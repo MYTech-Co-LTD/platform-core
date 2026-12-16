@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { Hono } from 'hono'
 import { CasdoorClient } from '@platform/auth-core'
 import { MockCasdoor } from '@platform/auth-core/src/test-util/mock-casdoor'
+import { identityOf } from './identity/test-util'
 import { REQUESTER_CHANNEL } from '@platform/sdk'
 import { patIdentityMiddleware } from './pat-auth'
 import { WECOM_USERID_HEADER, wecomChannelIdentityMiddleware } from './wecom-channel-auth'
@@ -57,7 +58,7 @@ describe('wecomChannelIdentityMiddleware', () => {
       await next()
     })
     a.use('/api/modules/*', wecomChannelIdentityMiddleware({
-      casdoor: casdoorFor(mock), channelKey,
+      identity: identityOf(casdoorFor(mock)), channelKey,
     }))
     a.post('/api/modules/data/query', (c) => c.json({
       userId: c.get('identity')?.userId ?? null,
@@ -104,7 +105,7 @@ describe('wecomChannelIdentityMiddleware', () => {
       await next()
     })
     a.use('/api/modules/*', wecomChannelIdentityMiddleware({
-      casdoor: casdoorFor(mock),   // channelKey 缺席 = 通道 C 关闭
+      identity: identityOf(casdoorFor(mock)),   // channelKey 缺席 = 通道 C 关闭
     }))
     a.post('/api/modules/data/query', (c) => c.json({
       userId: c.get('identity')?.userId ?? null,
@@ -189,7 +190,7 @@ describe('wecomChannelIdentityMiddleware', () => {
       await next()
     })
     a.use('/api/modules/*', wecomChannelIdentityMiddleware({
-      casdoor: casdoorFor(mock), channelKey: CHANNEL_KEY,
+      identity: identityOf(casdoorFor(mock)), channelKey: CHANNEL_KEY,
     }))
     a.post('/api/modules/data/query', (c) => c.json({
       userId: c.get('identity').userId,
@@ -211,12 +212,12 @@ describe('wecomChannelIdentityMiddleware', () => {
       await next()
     })
     a.use('/api/modules/*', patIdentityMiddleware({
-      casdoor: casdoorFor(mock),
+      identity: identityOf(casdoorFor(mock)),
       resolveKey: async (token) =>
         token === 'dkq_valid-pat-token' ? { keyId: 1, org: ORG, casdoorUser: 'alice' } : null,
     }))
     a.use('/api/modules/*', wecomChannelIdentityMiddleware({
-      casdoor: casdoorFor(mock), channelKey: CHANNEL_KEY,
+      identity: identityOf(casdoorFor(mock)), channelKey: CHANNEL_KEY,
     }))
     a.post('/api/modules/data/query', (c) => c.json({
       userId: c.get('identity')?.userId ?? null,
@@ -238,12 +239,12 @@ describe('wecomChannelIdentityMiddleware', () => {
       await next()
     })
     a.use('/api/modules/*', patIdentityMiddleware({
-      casdoor: casdoorFor(mock),
+      identity: identityOf(casdoorFor(mock)),
       resolveKey: async (token) =>
         token === 'dkq_valid-pat-token' ? { keyId: 1, org: ORG, casdoorUser: 'alice' } : null,
     }))
     a.use('/api/modules/*', wecomChannelIdentityMiddleware({
-      casdoor: casdoorFor(mock), channelKey: CHANNEL_KEY,
+      identity: identityOf(casdoorFor(mock)), channelKey: CHANNEL_KEY,
     }))
     a.post('/api/modules/data/toolbox', (c) => c.json({
       userId: c.get('identity')?.userId ?? null,
