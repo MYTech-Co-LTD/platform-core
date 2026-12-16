@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.449.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.6...v0.449.0) - 2026-12-16
+- 【修复】lemeng: audit 档 PASS=0 汇总仍报 MATERIALIZE_OK（假绿） ([#3247](https://github.com/MYTech-Co-LTD/platform-core/pull/3247), [3be3786](https://github.com/MYTech-Co-LTD/platform-core/commit/3be37860a37d97cfa016724f7509f916bcba97d9))
+- 【新增】data: 目标看板指标声明数据来源，面板页脚显示各自的数据日期与更新时间 ([#3245](https://github.com/MYTech-Co-LTD/platform-core/pull/3245), [371715f](https://github.com/MYTech-Co-LTD/platform-core/commit/371715fa3132dcb2cfe07229ad59b16e4df4d17d))
+
+
 ## [0.448.6](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.5...v0.448.6) - 2026-12-16
 - 【修复】lemeng: console_drift 对每个卷都比内容，名字齐、内容不同不再假绿 ([#3237](https://github.com/MYTech-Co-LTD/platform-core/pull/3237), [b47b8da](https://github.com/MYTech-Co-LTD/platform-core/commit/b47b8da683bd98cdb6d67c6fb617701a5f2774bc))
 
