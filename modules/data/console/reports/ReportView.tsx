@@ -31,7 +31,7 @@
 //  ② 画布要收 `overflow`（EChart 容器 + option.grid 显式留白）。
 //  ③ 窄屏柱状图的类目标签要**强制全显 + 倾斜**（Task 13 走查的 390px 实测：8 个 4–5 字类目
 //     默认 `interval:'auto'` 会被抽掉一半——柱还在、标签没了，读者无法把柱对齐到类目）。
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Alert, Button, Card, Col, DatePicker, Input, Modal, Row, Segmented, Select, Space, Spin, Table, Tag, Typography } from 'antd'
 import './report-print.css'
 import dayjs, { Dayjs } from 'dayjs'
@@ -45,11 +45,13 @@ import { periodRangeOf, yearAgoRangeOf } from '../../domain/report-period'
 import type { DateRange } from '../../domain/report-period'
 import type { DataPanel } from '../../domain/report-query'
 import { chartCompareRangesOf, compareRangeOf, panelArgsOf, panelQueryBodyOf } from '../../domain/report-query'
-import type { PeriodSpec, ReportSpec } from '../../domain/report-spec'
+import type { PeriodSpec, ReportPresentation, ReportSpec } from '../../domain/report-spec'
 import { QUERY_BATCH_MAX, chunkOf } from '../../domain/report-batch'
 import { toReportPlan, type DeniedPanel } from '../../domain/report-plan'
 import { applyTopN, batchResultOf, mergeMeasureResults, okResultOf, type OkResult, type PanelResult } from '../../domain/report-view-result'
 import { KpiCard } from './KpiCard'
+import { totalOf } from './kpi-totals'
+import { measureCellOf, type Cell, type MeasureLike } from './cells'
 import { HierarchyTable } from './HierarchyTable'
 import AiTextPanel from './AiTextPanel'
 import { formatValue } from '../../domain/report-format'
@@ -320,7 +322,7 @@ function dimsOf(panel: Panel): string[] {
  * 信任信号页脚（一行）：截断 / 脱敏列 / 新鲜度 / 合计。
  * 纪律：**只转述回包里真有的字段**——`data_as_of` 缺席时不写「数据实时」（未知 ≠ 新鲜）。
  */
-function TrustLine({ result }: { result: OkResult }) {
+function TrustLine({ result, hideTotal = false }: { result: OkResult; hideTotal?: boolean }) {
   const parts: string[] = []
   if (result.truncated) parts.push('结果超过单次查询上限，已截断')
   if (result.masking !== undefined) {
@@ -329,7 +331,8 @@ function TrustLine({ result }: { result: OkResult }) {
   }
   if (result.freshness_line !== undefined) parts.push(result.freshness_line)
   else if (result.data_as_of !== undefined && result.data_as_of !== null) parts.push(`数据截止 ${String(result.data_as_of)}`)
-  if (result.total !== undefined) parts.push(`合计 ${String(result.total)}`)
+  // 合计已经在表尾行里逐列展示时（P4-1 `summary`），信任行不再重复合计字符串。
+  if (!hideTotal && result.total !== undefined) parts.push(`合计 ${String(result.total)}`)
   if (parts.length === 0) return null
   return (
     <div data-testid="trust-line" style={{ marginTop: 4 }}>
@@ -520,7 +523,14 @@ function TokenText({ ctx, format }: { ctx: TextCtx; format: 'plain' | 'markdown'
 /** 单个面板的呈现：查询未回 ⇒ Spin；denied ⇒ 人话（不拖垮整页）；table ⇒ antd Table；图 ⇒ EChart。 */
 interface PanelCompare { label: string; result: OkResult }
 
-function PanelBody({ panel, result, compares = [], detailCtx, textCtx }: { panel: Panel; result: PanelResult | undefined; compares?: PanelCompare[]; detailCtx?: DetailCtx; textCtx?: TextCtx }) {
+function PanelBody({ panel, result, compares = [], detailCtx, textCtx, presentation, paces }: {
+  panel: Panel; result: PanelResult | undefined; compares?: PanelCompare[]
+  detailCtx?: DetailCtx; textCtx?: TextCtx
+  /** 报表级呈现选项（P4-1）：缺值文案、紧凑密度。 */
+  presentation?: ReportPresentation
+  /** 时间进度（P4-1）：指标 id → 值；由页面统一取，全页一次。 */
+  paces?: Record<string, number | null>
+}) {
   // text / kpi 的呈现不经过查询结果（text 是静态文本，kpi 由 KpiCard 自取合计）——
   // ReportView 的渲染分支里已把它们分流，这里只是类型收口。
   if (panel.chart === 'text') {
@@ -639,15 +649,56 @@ function PanelBody({ panel, result, compares = [], detailCtx, textCtx }: { panel
     // `columns` 是**渲染期投影**（设计 §7.3.1）：声明的列按序展示，返回里没有的列丢弃并
     // 显式告警（fail-visible，不静默展示全部/伪造列）；未声明 = 旧规格的「展示全部」。
     const declared = panel.columns
-    const cols = declared === undefined
-      ? result.columns
-      : declared.filter((c) => result.columns.includes(c))
+    const hide = new Set(panel.hide ?? [])
+    const cols = (declared === undefined ? result.columns : declared.filter((c) => result.columns.includes(c)))
+      .filter((c) => !hide.has(c))
     const missing = declared?.filter((c) => !result.columns.includes(c)) ?? []
     // 可折叠明细（R3 ⑤）：只在规格声明 expandable、且确有分组维度、且观看面拿到上下文的
     // 时候出现。分组维度按「页面真正下推的那一组」取（与 panelQueryBodyOf 同一回退）。
     const groupDims = panel.expandable === undefined ? [] : dimsOf(panel).filter((d) => result.columns.includes(d))
     const canExpand = panel.expandable !== undefined && detailCtx !== undefined && groupDims.length > 0
     const expandCfg = panel.expandable
+    // ── P4-1 呈现（设计 2026-12-16-goal-dashboard-ui-parity §3.4）：缺值文案 / 着色 / 列显示名 / 合计行 / 表尾行 ──
+    // 数逐字来自回包：着色判定在 `cells.ts`（与层级表同一个实现），合计取各列回包的 `total`，这里不做算术。
+    const measures = panel.measures
+    const emptyText = presentation?.emptyText ?? '-'
+    const measureOf = (c: string): MeasureLike | undefined => measures?.find((m) => (m.label ?? m.metricId) === c)
+    const needsRow = measures?.some((m) => m.tone?.kind === 'vs_target') === true
+    const rowValuesOf = (row: unknown[]): Record<string, number | null> | undefined => {
+      if (!needsRow || measures === undefined) return undefined
+      return Object.fromEntries(measures.map((m) => {
+        const raw = row[result.columns.indexOf(m.label ?? m.metricId)]
+        const num = typeof raw === 'number' ? raw : Number(raw)
+        return [m.label ?? m.metricId, raw === null || raw === undefined || raw === '' || !Number.isFinite(num) ? null : num]
+      }))
+    }
+    const cellOf = (c: string, row: unknown[]): Cell => {
+      const measure = measureOf(c)
+      const raw = row[result.columns.indexOf(c)]
+      if (measure === undefined) return { text: displayValue(c, raw) }
+      return measureCellOf(raw, measure, {
+        emptyText,
+        ...(measure.tone?.kind === 'pace' ? { pace: paces?.[measure.tone.paceMetricId] ?? null } : {}),
+        ...(needsRow ? { row: rowValuesOf(row) } : {}),
+      })
+    }
+    const nodeOf = (cell: Cell): ReactNode => (cell.color === undefined ? cell.text : <span style={{ color: cell.color }}>{cell.text}</span>)
+    // 表尾行：把「column = equals」的那行数据（如 mart 自带的合计）挪出正文、放到表尾。
+    const footerIdx = panel.footerRow === undefined ? -1 : result.columns.indexOf(panel.footerRow.column)
+    const isFooterRow = (row: unknown[]): boolean =>
+      footerIdx >= 0 && panel.footerRow !== undefined && String(row[footerIdx]) === panel.footerRow.equals
+    const footerRows = result.rows.filter(isFooterRow)
+    // 合计行：各度量列显示回包的 total（比率指标由服务端按 Σ分子/Σ分母 给）；该列没有合计 ⇒ 缺值文案。
+    const totalCells = panel.summary === 'total' && measures !== undefined
+      ? cols.map((c) => {
+          const measure = measureOf(c)
+          if (measure === undefined) return null
+          const t = result.totals?.[measure.label ?? measure.metricId] ?? null
+          return t === null ? emptyText : formatValue(Number(t), measure.format ?? 'number', measure.decimals)
+        })
+      : null
+    const hasSummary = footerRows.length > 0 || totalCells !== null
+    const numAlign = presentation?.density === 'compact'
     return (
       <>
         {missing.length > 0 && (
@@ -664,44 +715,40 @@ function PanelBody({ panel, result, compares = [], detailCtx, textCtx }: { panel
             rowKey={(_, idx) => String(idx)}
             pagination={false}
             scroll={{ x: 'max-content' }}
-            columns={cols.map((c) => {
-              // 条件格式（W2）：声明了 colorSemantics:'target' 的度量列，按原始值逐格着色
-              // （显示值已是格式化串，颜色判定回原始行取数；缺值不染）。合计在页脚文本里，不着色。
-              const target = panel.chart === 'table' && panel.measures !== undefined
-                ? panel.measures.find((m) => (m.label ?? m.metricId) === c && m.colorSemantics === 'target')?.target
-                : undefined
-              if (target === undefined) return { title: c, dataIndex: c }
-              const colIdx = result.columns.indexOf(c)
-              return {
-                title: c, dataIndex: c,
-                render: (_: unknown, record: Record<string, unknown>) => {
-                  const raw = result.rows[Number(record.__idx)]?.[colIdx]
-                  const num = typeof raw === 'number' ? raw : Number(raw)
-                  const color = raw === null || raw === undefined || raw === '' || !Number.isFinite(num)
-                    ? undefined
-                    : num >= target ? '#0FA958' : '#E5484D'
-                  return <span style={color === undefined ? undefined : { color }}>{record[c] as string}</span>
-                },
-              }
-            })}
-            dataSource={result.rows.map((row, idx) => ({
-              __idx: idx,
-              ...Object.fromEntries(cols.map((c) => {
-                const raw = row[result.columns.indexOf(c)]
-                // 多度量列（W1/W2）：合并结果存**原始值**，列格式在这里套（条件格式要原值比较）。
-                const measure = panel.chart === 'table' && panel.measures !== undefined
-                  ? panel.measures.find((m) => (m.label ?? m.metricId) === c)
-                  : undefined
-                const num = typeof raw === 'number' ? raw : Number(raw)
-                // 多度量列缺值显示 `-`（与事实包/模板口径一致；空单元格在宽表里会被读成 0）。
-                const text = measure !== undefined && (raw === null || raw === undefined || raw === '')
-                  ? '-'
-                  : measure?.format !== undefined && Number.isFinite(num)
-                    ? formatValue(num, measure.format)
-                    : displayValue(c, raw)
-                return [c, text]
-              })),
+            columns={cols.map((c) => ({
+              title: panel.columnLabels?.[c] ?? c, dataIndex: c,
+              // 紧凑密度下度量列右对齐（老系统如此）；维度列不动。
+              ...(measureOf(c) === undefined || !numAlign ? {} : { align: 'right' as const }),
+              render: (_: unknown, record: Record<string, unknown>) => nodeOf(cellOf(c, result.rows[Number(record.__idx)] ?? [])),
             }))}
+            dataSource={result.rows.map((row, idx) => ({ row, idx })).filter(({ row }) => !isFooterRow(row)).map(({ row, idx }) => ({
+              __idx: idx,
+              ...Object.fromEntries(cols.map((c) => [c, cellOf(c, row).text])),
+            }))}
+            {...(hasSummary ? {
+              summary: () => (
+                <Table.Summary>
+                  {footerRows.map((row, ri) => (
+                    <Table.Summary.Row key={`footer-${ri}`} className="data-report-summary-row">
+                      {cols.map((c, ci) => (
+                        <Table.Summary.Cell key={c} index={ci} className={measureOf(c) === undefined ? undefined : 'data-report-num'}>
+                          {nodeOf(cellOf(c, row))}
+                        </Table.Summary.Cell>
+                      ))}
+                    </Table.Summary.Row>
+                  ))}
+                  {totalCells === null ? null : (
+                    <Table.Summary.Row key="total" className="data-report-summary-row">
+                      {totalCells.map((text, ci) => (
+                        <Table.Summary.Cell key={ci} index={ci} className={measureOf(cols[ci] ?? '') === undefined ? undefined : 'data-report-num'}>
+                          {text === null ? (ci === 0 ? '合计' : '') : text}
+                        </Table.Summary.Cell>
+                      ))}
+                    </Table.Summary.Row>
+                  )}
+                </Table.Summary>
+              ),
+            } : {})}
             {...(canExpand ? {
               expandable: {
                 // 展开内容只在**首次展开时**挂载 ⇒ 请求天然按需发（展开才查，收起不保活）。
@@ -740,7 +787,7 @@ function PanelBody({ panel, result, compares = [], detailCtx, textCtx }: { panel
             } : {})}
           />
         </div>
-        <TrustLine result={result} />
+        <TrustLine result={result} hideTotal={totalCells !== null} />
       </>
     )
   }
@@ -1100,6 +1147,18 @@ export default function ReportView({
   // V2：面板清单统一从 plan 取（索引与 spec.panels 一一对应，占位符原位保留）。
   const plan = useMemo(() => toReportPlan(spec), [spec])
   const panels: ViewPanel[] = useMemo(() => plan.panels.map((p) => p.panel), [plan])
+  // 时间进度（P4-1）：表格 / 层级表里 `tone: { kind: 'pace' }` 的参照。全页每个指标只查一次，
+  // 走 KPI 卡同一条合计查询（同缓存、同授权链）；KPI 卡自己的那份在 KpiCard 内部（命中同一缓存）。
+  const paceIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const p of panels) {
+      if (isDeniedPanel(p)) continue
+      if (p.chart === 'table' && p.measures !== undefined) for (const m of p.measures) if (m.tone?.kind === 'pace') ids.add(m.tone.paceMetricId)
+      if (p.chart === 'hierarchy_table') for (const lv of p.levels) for (const m of lv.measures) if (m.tone?.kind === 'pace') ids.add(m.tone.paceMetricId)
+    }
+    return [...ids]
+  }, [panels])
+  const [paces, setPaces] = useState<Record<string, number | null>>({})
   const specFilters = plan.filters
 
   // ── 个人版式（issue #2295）───────────────────────────────────────────────────────
@@ -1177,7 +1236,22 @@ export default function ReportView({
     } catch {
       return null
     }
+
   }, [period])
+
+  const paceKey = paceIds.join('\n')
+  useEffect(() => {
+    if (paceIds.length === 0) return
+    let alive = true
+    // 期间窗口与页面上其它面板同源（range 由 period 派生）；时间进度不随门店 / 筛选变。
+    const paceArgs: Record<string, unknown> = range === null ? {} : { bizday: range }
+    void Promise.all(paceIds.map(async (id) => [id, (await totalOf(id, paceArgs)).total] as const))
+      .then((pairs) => { if (alive) setPaces(Object.fromEntries(pairs)) })
+      .catch(() => { if (alive) setPaces(Object.fromEntries(paceIds.map((id) => [id, null]))) })
+    return () => { alive = false }
+    // paceIds 由 panels 派生；依赖给它的值签名。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paceKey, JSON.stringify(range)])
 
   // 筛选栏默认值：键级合并（任何面板出现过的参数键都给控件；值取首个面板的）。
   // text / ai_text 面板没有 args（schema 保证），显式跳过。
@@ -1537,6 +1611,9 @@ export default function ReportView({
             panel={p}
             args={argsOf(p)}
             onSettled={() => markSettled(i)}
+            paces={paces}
+            emptyText={spec.presentation?.emptyText}
+            compact={spec.presentation?.density === 'compact'}
           />
         </Card>
       ) : p.chart === 'kpi' ? (
@@ -1573,6 +1650,7 @@ export default function ReportView({
         >
           <PanelBody
             panel={p} result={results[i]} compares={compareResults[i]}
+            presentation={spec.presentation} paces={paces}
             {...(p.chart === 'text' ? {
               textCtx: {
                 reportId, panelIndex: i, period,
@@ -1596,7 +1674,10 @@ export default function ReportView({
   )
 
   return (
-    <div className="data-report" style={chrome === 'standalone' ? { padding: 12 } : undefined}>
+    <div
+      className={spec.presentation?.density === 'compact' ? 'data-report data-report-compact' : 'data-report'}
+      style={chrome === 'standalone' ? { padding: 12 } : undefined}
+    >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <Space align="center" size={8}>
           <Typography.Title level={5} style={{ margin: 0 }}>{title}</Typography.Title>

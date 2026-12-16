@@ -56,3 +56,34 @@
     display: none !important;
   }
 }
+
+/* ── 紧凑密度（presentation.density = compact）──────────────────────────────────────────────
+ * 对齐 data-analysis 的表格观感：字号 12、行高约 33px、数字等宽。不声明这个选项的报表不受影响。
+ * DESIGN.md 的行高 52 是 console 列表页的规格；报表观看面按 2026-12-16 的决策记录走紧凑档。 */
+.data-report-compact .ant-table {
+  font-size: 12px;
+}
+
+.data-report-compact .ant-table-tbody > tr > td,
+.data-report-compact .ant-table-thead > tr > th,
+.data-report-compact .ant-table-summary > tr > td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.data-report-compact .ant-table-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 合计行 / 表尾行：顶边线 + 浅灰底 + 中等字重（老系统的合计行样式）。 */
+.data-report .ant-table-summary > tr.data-report-summary-row > td {
+  background: #FAFBFC;
+  border-top: 1px solid #EBEDF0;
+  font-weight: 500;
+  color: #1B1C1E;
+}
+
+/* 表尾行里的度量列右对齐（表头是 antd 的 column-right，单元格在 Summary 里要自己对齐）。 */
+.data-report .ant-table-summary > tr > td.data-report-num {
+  text-align: right;
+}

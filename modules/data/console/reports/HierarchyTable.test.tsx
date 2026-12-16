@@ -123,3 +123,43 @@ describe('HierarchyTable', () => {
     expect(screen.getByText('销售金额')).toBeInTheDocument()
   })
 })
+
+describe('HierarchyTable 呈现（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.4）', () => {
+  const legacy: HierarchyTablePanel = {
+    ...panel, labelColumn: '大区名称',
+    levels: panel.levels.map((lv) => ({
+      ...lv,
+      measures: lv.measures.map((m) => (m.metricId.endsWith(':rate')
+        ? { metricId: m.metricId, label: m.label, format: 'percent' as const, decimals: 1, tone: { kind: 'pace' as const, paceMetricId: 'pace' } }
+        : { ...m, format: 'currency_wan' as const })),
+    })),
+  }
+
+  it('★ labelColumn 改首列标题；tone=pace 按时间进度着色（120% ÷ 51.6% 绿、50% ÷ 51.6% = 0.97 琥珀）', async () => {
+    stubBatch()
+    render(<HierarchyTable panel={legacy} args={{ bizday: { from: '2026-12-01', to: '2026-12-04' } }} paces={{ pace: 0.516 }} compact />)
+    expect(await screen.findByText('西部战区')).toBeInTheDocument()
+    expect([...document.querySelectorAll('.ant-table-thead th')].map((th) => th.textContent)).toEqual(['大区名称', '销售金额', '销售完成率'])
+    expect(['#0FA958', 'rgb(15, 169, 88)']).toContain(screen.getByText('120.0%').style.color)
+    expect(['#E08A00', 'rgb(224, 138, 0)']).toContain(screen.getByText('50.0%').style.color)
+    expect(screen.getByText('¥100')).toBeInTheDocument()
+    // 时间进度由页面统一取（一次），层级表自己不为它发请求
+    expect(sent().flat().some((x) => (x as { metricId: string }).metricId === 'pace')).toBe(false)
+  })
+
+  it('★ 时间进度未知 ⇒ 不着色；缺值用 emptyText', async () => {
+    stubBatch()
+    // 门店层的完成率给一个缺值，看它显示成什么
+    apiSend.mockImplementation(async (_path: string, _method: string, body: { queries: Array<{ id: string; metricId: string }> }) => ({
+      results: body.queries.map((q) => (q.metricId === 'st:rate'
+        ? { id: q.id, status: 'ok', truncated: false, columns: ['region_l1', 'branch_num', 'value'], rows: [['东部战区', '1', null]] }
+        : { id: q.id, status: 'ok', truncated: false, ...data[q.metricId] })),
+    }))
+    render(<HierarchyTable panel={legacy} args={{ bizday: { from: '2026-12-01', to: '2026-12-04' } }} paces={{}} emptyText="—" />)
+    expect(await screen.findByText('西部战区')).toBeInTheDocument()
+    expect(screen.getByText('120.0%').style.color).toBe('')
+    fireEvent.click(screen.getAllByRole('button', { name: '展开' })[1]!)   // 东部战区
+    expect(await screen.findByText('1')).toBeInTheDocument()
+    expect(screen.getByText('—')).toBeInTheDocument()
+  })
+})
