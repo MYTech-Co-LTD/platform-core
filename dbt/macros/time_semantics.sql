@@ -25,6 +25,7 @@
   | `shanghai_hour_now()` | 上海当前小时（0–23） | 闭窗边界 |
   | `compile_time_date(offset)` | **编译期**求值的 `date 'YYYY-MM-DD'`（offset 相对上海今天） | 全史 CTAS 的闭窗谓词（**必须编译期**才能触发 parquet 分区裁剪） |
   | `compile_time_month(offset_days)` | **编译期**求值的月份字面量 `'YYYY-MM'`（上海时钟） | 走 DuckDB 路由的 SQL 里做「period < 当前月」（DuckDB 无 `to_char`，#2750） |
+  | `prev_month_key_runtime()` | 上月的 `'YYYY-MM'`，**运行期**求值（`now()`） | 生效视图「日档表 ∪ 近几个月增量」的分界——视图重建得比增量模型慢，不能用编译期字面量 |
 #}
 
 {% macro shanghai_today() -%}
@@ -37,6 +38,18 @@
 
 {% macro shanghai_hour_now() -%}
 extract(hour from (now() AT TIME ZONE 'Asia/Shanghai'))
+{%- endmacro %}
+
+{#
+  prev_month_key_runtime() —— 上月的 'YYYY-MM'，**运行期**求值（每次查询各算各的 `now()`）。
+
+  为什么需要它：生效视图（日档全史表 ∪ 近几个月增量）的分界不能靠编译期字面量——视图可能一天才重建一次，
+  而增量模型的窗口是编译期字面量、每小时重建；跨月那一刻窗口先走、视图里的字面量还停在昨天
+  ⇒ 中间那个月空窗。分界只在很小的表上过滤（period 列），运行期求值不贵。
+  与编译期的 `recent_period_key()`（goal_fresh.sql）在同一天求值时同值；月份键用跨引擎可用的 `month_key()` 拼。
+#}
+{% macro prev_month_key_runtime() -%}
+{{ month_key("((now() AT TIME ZONE 'Asia/Shanghai') - interval '1 month')") }}
 {%- endmacro %}
 
 {#

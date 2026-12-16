@@ -898,6 +898,12 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:goal:category_outbound_profit': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
       'lemeng:goal:category_outbound_rate': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
       'lemeng:goal:category_outbound_margin': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      // 商品榜（2026-12-16，设计 §9.2）：读生效视图 mart_item_code_monthly_effective——销售额=零售明细，
+      // 毛利=零售明细 + 商品毛利，出库两腿=调拨出。
+      'lemeng:item_code:sale_amount': ['stg_lemeng_retail_order_line'],
+      'lemeng:item_code:sale_profit': ['stg_lemeng_retail_order_line', 'stg_lemeng_item_profit'],
+      'lemeng:item_code:out_amount': ['stg_lemeng_transfer_out'],
+      'lemeng:item_code:out_profit': ['stg_lemeng_transfer_out'],
     }
     for (const row of rows) {
       const expected = DECLARED_SOURCES[row.id as keyof typeof DECLARED_SOURCES] ?? []
@@ -937,11 +943,6 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:retail:item_net_amount',
       'lemeng:outbound:item_amount',
       'lemeng:outbound:item_profit',
-      // 集团商品榜（2026-12-06）：读生成的月级 mart（四条 fct + 商品维），不是单一湖资产
-      'lemeng:item_code:sale_amount',
-      'lemeng:item_code:sale_profit',
-      'lemeng:item_code:out_amount',
-      'lemeng:item_code:out_profit',
       // 类别出库（P3 S4）：目标值与时间进度没有湖上源（实际值四条已按出库三源声明，见 DECLARED_SOURCES）
       'lemeng:goal_target:category_outbound_amt',
       'lemeng:goal_target:category_outbound_profit',

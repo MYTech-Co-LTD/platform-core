@@ -199,7 +199,10 @@ export const JOB_REGISTRY: JobDef[] = [
   // 再切必须改模型语义（回填边界/半窗失败即半陈旧），不做。真正的保护 = 调度器留槽（loop.ts）。
   //   · 保留原 key（不换名）⇒ 存量排班行/台账连续，enabled 状态与 cron 不被 seed 覆盖。
   hourlyLaneJob('retail_derived', 5, '零售派生 · order_event（长尾，343s）', { select: 'fct_order_event' }),
-  hourlyLaneJob('retail_derived', 7, '零售派生 · item_sale + quantity（≈65s）', { block: 'item_sale_quantity', select: 'fct_retail_item_sale fct_retail_quantity' }),
+  // 2026-12-16（spec 2026-12-16-goal-live-compute-design.md §9.2）：商品月榜的近两个月增量
+  // `mart_item_code_month_open` 搭本块——排在 `fct_retail_item_sale` 之后同一次 dbt 调用里重建，
+  // 商品 TOP 榜从「每天 02:49」变成小时级。每轮多约 6 秒、首轮建表 14 秒（执行器实测）。
+  hourlyLaneJob('retail_derived', 7, '零售派生 · item_sale + quantity + 商品月榜近两月（≈75s）', { block: 'item_sale_quantity', select: 'fct_retail_item_sale fct_retail_quantity mart_item_code_month_open' }),
   hourlyLaneJob('purchase', 9, '采购'),
   hourlyLaneJob('inventory', 13, '库存快照'),
   hourlyLaneJob('member', 17, '会员汇总'),
@@ -304,7 +307,10 @@ export const JOB_REGISTRY: JobDef[] = [
   // 与 `data.dbt_goals`（16 条 tests/goals/）重复的那部分重跑一遍只要 ~2 分钟，换来「物化后终态
   // 再判一次」，可接受。
   // seed 恒 enabled=false（四步开闸：先手动跑一轮确认判据输出，再 update … set enabled=true）。
-  { key: 'data.dbt_audit_goal', scope: 'data', requiresEnv: ['DATABASE_URL','DATA_WAREHOUSE_URL','LEMENG_ZOS_BUCKET','LEMENG_ZOS_REGION','LEMENG_ZOS_ENDPOINT'], script: 'scripts/lemeng/materialize-job.mjs', env: { MATERIALIZE_AUDIT_NAME: 'goal', MATERIALIZE_SCOPE: 'audit', DATA_PLANE_DOMAINS: 'lemeng', MATERIALIZE_TICK_DOMAIN: 'lemeng,goals', MATERIALIZE_MODE: 'container', LEMENG_ZOS_BUCKET: 'shanhai-data', LEMENG_ZOS_REGION: 'xinan1', LEMENG_ZOS_ENDPOINT: 'xinan-1-internal.zos.ctyun.cn', MATERIALIZE_AUDIT_SELECT: 'path:models/goals+' }, cron: '0 3 * * *', timezone: 'UTC', timeoutMs: 1800000, maxAttempts: 1, expectedIntervalSecs: 86400, description: '目标件对账（目标模型上的全部对账：件② 达成率/时间进度 + 封版延迟 WARN + L1 形态对账；选择器 path:models/goals+；封版月 = 整月早于 audit_until_date；CST 11:00）' },
+  // 2026-12-16（spec 2026-12-16-goal-live-compute-design.md §9.2）：商品月榜的两个模型也并进本档——
+  // 它们喂目标看板的商品 TOP 榜，而挂在月榜上的 6 条测试（粒度 / 与源事实逐月相等 / 4 条形态）
+  // 此前**不在任何 job 的执行集里**（主档排除 path:tests/lemeng，各对账档是点名名单）。按依赖选不手抄。
+  { key: 'data.dbt_audit_goal', scope: 'data', requiresEnv: ['DATABASE_URL','DATA_WAREHOUSE_URL','LEMENG_ZOS_BUCKET','LEMENG_ZOS_REGION','LEMENG_ZOS_ENDPOINT'], script: 'scripts/lemeng/materialize-job.mjs', env: { MATERIALIZE_AUDIT_NAME: 'goal', MATERIALIZE_SCOPE: 'audit', DATA_PLANE_DOMAINS: 'lemeng', MATERIALIZE_TICK_DOMAIN: 'lemeng,goals', MATERIALIZE_MODE: 'container', LEMENG_ZOS_BUCKET: 'shanhai-data', LEMENG_ZOS_REGION: 'xinan1', LEMENG_ZOS_ENDPOINT: 'xinan-1-internal.zos.ctyun.cn', MATERIALIZE_AUDIT_SELECT: 'path:models/goals+ mart_item_code_monthly+ mart_item_code_month_open+' }, cron: '0 3 * * *', timezone: 'UTC', timeoutMs: 1800000, maxAttempts: 1, expectedIntervalSecs: 86400, description: '目标件对账（目标模型上的全部对账：件② 达成率/时间进度 + 封版延迟 WARN + L1 形态对账 + 商品月榜；选择器 path:models/goals+ 加商品月榜两模型的下游；封版月 = 整月早于 audit_until_date；CST 11:00）' },
   { key: 'data.dbt_audit_window', scope: 'data', requiresEnv: ['DATABASE_URL','DATA_WAREHOUSE_URL','LEMENG_ZOS_BUCKET','LEMENG_ZOS_REGION','LEMENG_ZOS_ENDPOINT'], script: 'scripts/lemeng/materialize-job.mjs', env: { MATERIALIZE_AUDIT_NAME: 'window', MATERIALIZE_SCOPE: 'audit', MATERIALIZE_AUDIT_WINDOW: '1', DATA_PLANE_DOMAINS: 'lemeng', MATERIALIZE_MODE: 'container', LEMENG_ZOS_BUCKET: 'shanhai-data', LEMENG_ZOS_REGION: 'xinan1', LEMENG_ZOS_ENDPOINT: 'xinan-1-internal.zos.ctyun.cn', MATERIALIZE_AUDIT_SELECT: 'audit_lemeng__branch__transfer_money audit_lemeng__expense__branch_payable audit_lemeng__expense__branch_receivable audit_lemeng__expense__client_net audit_lemeng__expense__client_payable audit_lemeng__expense__client_receivable audit_lemeng__member__branch_vip_money audit_lemeng__outbound__gross_margin_rate audit_lemeng__outbound__gross_profit audit_lemeng__outbound__line_count audit_lemeng__outbound__order_count audit_lemeng__outbound__region_conservation audit_lemeng__outbound__region_net audit_lemeng__purchase__amount audit_lemeng__purchase__item_count audit_lemeng__purchase__present_amount audit_lemeng__purchase__return_amount audit_lemeng__purchase__return_rate audit_lemeng__purchase__supplier_count audit_lemeng__purchase__zero_amount_rows audit_order_event_ref_coverage_20261020 audit_order_event_type_counts_20261020 audit_lemeng__inventory__quantity' }, cron: '30 23 * * *', timezone: 'UTC', timeoutMs: 5400000, maxAttempts: 1, expectedIntervalSecs: 86400, description: '乐檬 dbt 窗口对账（增量 mart 23 条；窗口=today−10；CST 07:30）' },
   // 月度族（#3038）：grain=月的 mart 专用。窗口 = 最后一个**已封版月**（month(today−2) 的上一月），
   // 路径裁剪只开该月 parquet。为什么不能挂窗口族：`fct_purchase_concentration.bizday` 是月初 1 号，

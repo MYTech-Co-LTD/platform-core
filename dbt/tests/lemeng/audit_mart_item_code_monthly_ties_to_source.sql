@@ -1,3 +1,7 @@
+{{ config(tags=['audit']) }}
+-- 只在 data.dbt_audit_goal 执行（2026-12-16 起打 audit 标签）：小时车道 item_sale 块建
+-- `mart_item_code_month_open` 时会按 eager 间选把本条带进来（它的父节点含 fct_retail_item_sale），
+-- 车道排除 tag:audit。全史对账不该每小时跑，也不该让车道的 dbt build 因它变红。
 -- 集团商品月榜与四条源事实**逐月相等**（已封版月份，1 分容差）：
 --   sale_amount  = Σ fct_retail_item_sale.net_amount
 --   sale_profit  = Σ fct_retail_item_profit.profit_money_no_coupon

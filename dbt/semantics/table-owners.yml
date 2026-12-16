@@ -35,6 +35,9 @@ owners:
   fct_transfer_item: data-platform
   fct_transfer_line_quality: data-platform
   fct_transfer_zero_cost_item: data-platform
+  # 集团商品月榜（目标看板商品 TOP 榜）：日档全史表 + 近两个月增量（2026-12-16 登记时补上原表）
+  mart_item_code_month_open: data-platform
+  mart_item_code_monthly: data-platform
   recon_break: data-platform
   recon_fact: data-platform
   recon_run: data-platform
