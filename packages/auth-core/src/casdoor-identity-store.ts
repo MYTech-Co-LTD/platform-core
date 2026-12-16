@@ -1,5 +1,9 @@
 // casdoor-identity-store.ts — IdentityStore 的 Casdoor 适配器（ADR 2026-12-16-platform-identity-self-hosted-design §4.1、§4.1.1）。
 //
+// 为什么住在 auth-core 而不是宿主：B2 的机械判据是「import 说明符含 casdoor 的只许出现在本包」
+// （scripts/lint-architecture.mjs）——适配器动的是 Casdoor 的账号与授权，正是那条不变量要圈住的代码；
+// 它也只依赖 CasdoorClient 的类型，不引数据库，与本包「无仓内依赖」的约束相容。
+//
 // 包住现有的 CasdoorClient，把它投影成 IdentityStore 的形状。**只在切换期存在**，清理 PR 删除。
 //
 // 两条铁律，改这个文件前先读：
@@ -11,15 +15,16 @@
 //
 // 契约（与 CasdoorClient.getUser 同款）：「真的不存在」返回 null；任何故障抛错。
 //
-// 本文件在本 PR 里没有任何生产调用方（不接线）。
+// 唯一的调用方是宿主的装配工厂（apps/server/src/identity/identity-store-factory.ts），而那个工厂在本 PR 里
+// 没有生产调用方（不接线）。
+import type { CasdoorClient } from './casdoor-client'
 import type {
-  CasdoorClient,
   CreateAccountInput,
   IdentityAccount,
   IdentityGrant,
   IdentityRole,
   IdentityStore,
-} from '@platform/auth-core'
+} from './identity-store'
 
 /** 适配器需要的 Casdoor 能力：只声明用到的（真 CasdoorClient 结构上满足；测试好造形状） */
 export type CasdoorIdentityClient = Pick<

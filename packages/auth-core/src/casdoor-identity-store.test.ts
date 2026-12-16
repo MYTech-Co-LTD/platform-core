@@ -6,8 +6,8 @@
 //    投影成 IdentityStore 的形状，以及「只有真不存在才返回 null、故障抛错」的契约。
 // 不需要数据库。
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { CasdoorClient, effectiveScopes, scopesFor } from '@platform/auth-core'
-import { MockCasdoor } from '@platform/auth-core/src/test-util/mock-casdoor'
+import { CasdoorClient, effectiveScopes, scopesFor } from './public'
+import { MockCasdoor } from './test-util/mock-casdoor'
 import { CasdoorIdentityStore } from './casdoor-identity-store'
 
 const ORG = 'acme'
