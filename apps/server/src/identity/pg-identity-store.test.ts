@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
+import { verifyPasswordHash } from '@platform/auth-core'
 import { runMigrations } from '../migrate'
 import { IdentityStoreError, type IdentityStoreErrorCode } from './identity-errors'
 import { PgIdentityStore } from './pg-identity-store'
@@ -238,6 +239,63 @@ describePg('PgIdentityStore', () => {
       await store.revokeFromUser('forms:fill', 'alice') // 再收一次不报错
       await store.revokeFromRole('forms:review', 'ops')
       expect((await store.getGrants()).filter((g) => g.code.startsWith('forms:'))).toEqual([])
+    })
+  })
+
+  describe('平台超管（只在 PgIdentityStore 上，不走 IdentityStore 接口）', () => {
+    it('createPlatformAdmin：返回 24 位密码，能密码登录；库里只有哈希；重复 → ACCOUNT_EXISTS', async () => {
+      const { name, password } = await store.createPlatformAdmin({ name: 'root-a', displayName: '运维甲' })
+      expect(password).toHaveLength(24)
+      expect(await store.verifyPassword(name, password)).toEqual({ name })
+      expect(await store.verifyPassword(name, `${password}x`)).toBeNull()
+      const raw = await pool.query<{ password_hash: string | null; is_platform_admin: boolean; display_name: string }>(
+        'select password_hash, is_platform_admin, display_name from platform.account where tenant_id = $1 and name = $2',
+        [TENANT, name],
+      )
+      expect(raw.rows[0].is_platform_admin).toBe(true)
+      expect(raw.rows[0].display_name).toBe('运维甲')
+      expect(raw.rows[0].password_hash).not.toContain(password)
+      expect(await verifyPasswordHash(password, raw.rows[0].password_hash as string)).toBe(true)
+      await expectCode(store.createPlatformAdmin({ name }), 'ACCOUNT_EXISTS')
+    })
+
+    it('被禁用的超管不能密码登录；解禁后恢复', async () => {
+      const { name, password } = await store.createPlatformAdmin({ name: 'root-b' })
+      await store.setUserForbidden(name, true)
+      expect(await store.verifyPassword(name, password)).toBeNull()
+      await store.setUserForbidden(name, false)
+      expect(await store.verifyPassword(name, password)).toEqual({ name })
+    })
+
+    it('promotePlatformAdmin：现有账号提升后能密码登录，标记为超管；不存在 → ACCOUNT_NOT_FOUND', async () => {
+      const { password } = await store.promotePlatformAdmin('alice')
+      const alice = await store.getUser('alice')
+      expect(alice?.isPlatformAdmin).toBe(true)
+      expect(alice?.wecomUserId).toBe('wx-alice') // 提升不动原有字段
+      expect(await store.verifyPassword('alice', password)).toEqual({ name: 'alice' })
+      await expectCode(store.promotePlatformAdmin('no-such-account'), 'ACCOUNT_NOT_FOUND')
+    })
+
+    it('setPlatformAdminPassword：旧密码失效、新密码生效；非超管 → NOT_PLATFORM_ADMIN；不存在 → ACCOUNT_NOT_FOUND', async () => {
+      const first = await store.promotePlatformAdmin('carol')
+      const second = await store.setPlatformAdminPassword('carol')
+      expect(second.password).not.toBe(first.password)
+      expect(await store.verifyPassword('carol', first.password)).toBeNull()
+      expect(await store.verifyPassword('carol', second.password)).toEqual({ name: 'carol' })
+      await expectCode(store.setPlatformAdminPassword('dave'), 'NOT_PLATFORM_ADMIN')
+      await expectCode(store.setPlatformAdminPassword('no-such-account'), 'ACCOUNT_NOT_FOUND')
+    })
+
+    it('demotePlatformAdmin：之后不能密码登录、库里密码清空；非超管 → NOT_PLATFORM_ADMIN', async () => {
+      await store.demotePlatformAdmin('carol')
+      expect((await store.getUser('carol'))?.isPlatformAdmin).toBe(false)
+      expect(await store.verifyPassword('carol', 'anything-at-all-24-chars')).toBeNull()
+      const raw = await pool.query<{ password_hash: string | null }>(
+        'select password_hash from platform.account where tenant_id = $1 and name = $2',
+        [TENANT, 'carol'],
+      )
+      expect(raw.rows[0].password_hash).toBeNull()
+      await expectCode(store.demotePlatformAdmin('dave'), 'NOT_PLATFORM_ADMIN')
     })
   })
 

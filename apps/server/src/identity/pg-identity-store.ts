@@ -10,6 +10,8 @@
 // 本文件在本 PR 里没有任何生产调用方（不接线）。
 import { DatabaseError, type Pool } from 'pg'
 import {
+  generatePassword,
+  hashPassword,
   verifyPasswordHash,
   type CreateAccountInput,
   type IdentityAccount,
@@ -365,5 +367,68 @@ export class PgIdentityStore implements IdentityStore {
       'delete from platform.role_grant where tenant_id = $1 and code = $2 and role_name = $3',
       [await this.#tenant(), code, role],
     )
+  }
+
+  // ── 平台超管专用（不在 IdentityStore 接口里：只有命令调用，ADR §4.4）──
+
+  /** 新建一个平台超管账号。密码只在返回值里出现一次——调用方负责交给运维，不落日志、不进审计 */
+  async createPlatformAdmin(input: { name: string; displayName?: string }): Promise<{ name: string; password: string }> {
+    const name = assertName(input.name)
+    const password = generatePassword()
+    try {
+      await this.#pool.query(
+        `insert into platform.account(tenant_id, name, display_name, is_platform_admin, password_hash, created_via)
+         values ($1, $2, $3, true, $4, 'cli')`,
+        [await this.#tenant(), name, (input.displayName ?? '').trim() || name, await hashPassword(password)],
+      )
+    } catch (err) {
+      if (isPgError(err, '23505')) throw new IdentityStoreError('ACCOUNT_EXISTS', `账号已存在：${name}`)
+      throw err
+    }
+    return { name, password }
+  }
+
+  /** 把一个**现有**账号标为平台超管并生成密码（比如运维自己那个走企微登录的账号） */
+  async promotePlatformAdmin(name: string): Promise<{ name: string; password: string }> {
+    const password = generatePassword()
+    const { rowCount } = await this.#pool.query(
+      `update platform.account
+          set is_platform_admin = true, password_hash = $3, updated_at = now()
+        where tenant_id = $1 and name = $2`,
+      [await this.#tenant(), name, await hashPassword(password)],
+    )
+    if (rowCount === 0) throw new IdentityStoreError('ACCOUNT_NOT_FOUND', `账号不存在：${name}`)
+    return { name, password }
+  }
+
+  async setPlatformAdminPassword(name: string): Promise<{ name: string; password: string }> {
+    const password = generatePassword()
+    const { rowCount } = await this.#pool.query(
+      `update platform.account
+          set password_hash = $3, updated_at = now()
+        where tenant_id = $1 and name = $2 and is_platform_admin`,
+      [await this.#tenant(), name, await hashPassword(password)],
+    )
+    if (rowCount === 0) await this.#notAdminOrMissing(name)
+    return { name, password }
+  }
+
+  /** 撤销超管标记，同时清掉密码（库里要求「有密码必须是超管」） */
+  async demotePlatformAdmin(name: string): Promise<void> {
+    const { rowCount } = await this.#pool.query(
+      `update platform.account
+          set is_platform_admin = false, password_hash = null, updated_at = now()
+        where tenant_id = $1 and name = $2 and is_platform_admin`,
+      [await this.#tenant(), name],
+    )
+    if (rowCount === 0) await this.#notAdminOrMissing(name)
+  }
+
+  /** 「按超管过滤后没更新到任何行」的原因：账号不存在，还是它不是超管 */
+  async #notAdminOrMissing(name: string): Promise<never> {
+    if ((await this.getUser(name)) === null) {
+      throw new IdentityStoreError('ACCOUNT_NOT_FOUND', `账号不存在：${name}`)
+    }
+    throw new IdentityStoreError('NOT_PLATFORM_ADMIN', `只有平台超管能做这个操作：${name}`)
   }
 }
