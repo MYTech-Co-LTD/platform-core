@@ -182,6 +182,21 @@ async function findLinkedReport(pool, org, schemeKey, period) {
 }
 
 /**
+ * 把挂接的既有实例按 id 改到新标题（P4-1：标题规则变过，实例 id 不变）。
+ * 唯一约束是 (org, title)：新标题被**别的**报表占着 ⇒ 返回 `title_taken`，由调用方报错、不新建第二张。
+ * 已经是这个标题 ⇒ 不动。
+ * @param {any} pool @param {string} org @param {string} id @param {string} title
+ * @returns {Promise<'ok' | 'title_taken'>}
+ */
+export async function retitleLinkedReport(pool, org, id, title) {
+  const hit = await pool.query('select id from data.reports where org = $1 and title = $2 limit 1', [org, title])
+  const row = hit.rows[0]
+  if (row !== undefined) return row.id === id ? 'ok' : 'title_taken'
+  await pool.query('update data.reports set title = $3 where org = $1 and id = $2', [org, id, title])
+  return 'ok'
+}
+
+/**
  * `--period <YYYY-MM>`：只处理指名的期（先重发已封版的期验收新样子、再发当月）；不给就全处理。
  * @param {string | undefined} wanted
  * @param {string} period
@@ -257,7 +272,13 @@ export async function ensurePeriodReport(pool, scheme, period, { apply, sources,
   } else {
     // 已有但未发布 / 显式 republish：用当前模板重写 spec（否则旧草稿里过期的面板形状会一直
     // 发布失败 / 已发布实例永远停在旧模板），再发布。
-    await upsertReport(pool, scheme.org, input, 'upsert')
+    // ⚠️ upsertReport 的冲突键是 (org, title)：标题规则变了（`目标看板 · <期>` → `<月>月<方案名>`）时
+    // 直接 upsert 会**按新标题新建一行**而不是更新既有实例（2026-12-16 实跑踩到：多出一张未发布草稿）。
+    // 所以先把挂接的实例按 id 改到新标题，再 upsert（此时按标题命中的就是它）。
+    const retitled = await retitleLinkedReport(pool, scheme.org, existing.id, title)
+    if (retitled === 'title_taken') return { title, status: 'publish-failed:TITLE_TAKEN', id: existing.id }
+    const upsertedId = await upsertReport(pool, scheme.org, input, 'upsert')
+    if (upsertedId !== existing.id) return { title, status: 'publish-failed:UPSERT_ID_MISMATCH', id: existing.id }
   }
   const row = await getReport(pool, scheme.org, id)
   if (row === null) return { title, status: 'publish-failed:NOT_FOUND', id }
