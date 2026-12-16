@@ -1,8 +1,8 @@
 // report-token-parse.ts — 文本面板里的**语义内嵌 token** 语法（R3 / L2）。
 //
 // 语法（白名单，写侧与读侧共用这一份解析器）：
-//   {{metric:<metricId>|window:<range|prev_period|prev_month|prev_year>|fmt:<currency|number|percent>}}
-//   {{delta:<metricId>|vs:<prev_period|prev_month|prev_year>|fmt:<currency|number|percent>}}
+//   {{metric:<metricId>|window:<range|prev_period|prev_month|prev_year>|fmt:<VALUE_FORMATS>|decimals:<0-4>}}
+//   {{delta:<metricId>|vs:<prev_period|prev_month|prev_year>|fmt:<VALUE_FORMATS>|decimals:<0-4>}}
 //   {{as_of:<metricId>}}
 //
 // 纪律：
@@ -11,12 +11,14 @@
 //    静默展示原文会让读者以为这是数字。
 //  · 纯函数、零 IO；解析结果只描述「引用什么」，取值与格式化在 report-tokens.ts（服务端）。
 import { z } from 'zod'
+import { VALUE_FORMATS } from './value-formats'
 
 export const TOKEN_MAX_PER_TEXT = 20
 
 export const TokenWindow = z.enum(['range', 'prev_period', 'prev_month', 'prev_year'])
 export const TokenComparison = z.enum(['prev_period', 'prev_month', 'prev_year'])
-export const TokenFormat = z.enum(['currency', 'number', 'percent'])
+export const TokenFormat = z.enum(VALUE_FORMATS)
+const TokenDecimals = z.string().regex(/^[0-4]$/)
 
 export interface MetricToken {
   kind: 'metric' | 'delta' | 'as_of'
@@ -27,6 +29,8 @@ export interface MetricToken {
   vs?: z.infer<typeof TokenComparison>
   /** 值的格式（缺省 number；delta 的缺省同样是 number——比率指标请显式 fmt:percent）。 */
   fmt?: z.infer<typeof TokenFormat>
+  /** 小数位覆盖（缺省 = 该格式默认位数）。 */
+  decimals?: number
   /** 原文（审计/排错用）。 */
   raw: string
 }
@@ -87,7 +91,7 @@ function parseTokenBody(body: string): { ok: true; token: MetricToken } | { ok: 
     if (params.has(key)) return { ok: false, detail: `参数重复：${key}` }
     params.set(key, value)
   }
-  const allow = kind === 'metric' ? ['window', 'fmt'] : kind === 'delta' ? ['vs', 'fmt'] : []
+  const allow = kind === 'metric' ? ['window', 'fmt', 'decimals'] : kind === 'delta' ? ['vs', 'fmt', 'decimals'] : []
   for (const key of params.keys()) {
     if (!allow.includes(key)) return { ok: false, detail: `${kind} 不支持参数：${key}` }
   }
@@ -113,6 +117,12 @@ function parseTokenBody(body: string): { ok: true; token: MetricToken } | { ok: 
     const parsed = TokenFormat.safeParse(fmt)
     if (!parsed.success) return { ok: false, detail: `fmt 取值不合法：${fmt}` }
     token.fmt = parsed.data
+  }
+  const dec = params.get('decimals')
+  if (dec !== undefined) {
+    const parsed = TokenDecimals.safeParse(dec)
+    if (!parsed.success) return { ok: false, detail: `decimals 取值不合法：${dec}` }
+    token.decimals = Number(parsed.data)
   }
   return { ok: true, token }
 }

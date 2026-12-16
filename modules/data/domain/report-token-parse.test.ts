@@ -20,6 +20,17 @@ describe('token 语法', () => {
     expect(parseTokens('纯文本，没有引用')).toEqual({ ok: true, tokens: [] })
   })
 
+  it('fmt 扩到万格式；decimals 为 0–4 的整数（P4-1）', () => {
+    const r = parseTokens('{{metric:lemeng:goal:x|fmt:wan|decimals:1}} / {{metric:lemeng:goal:y|fmt:percent|decimals:0}}')
+    expect(r.ok).toBe(true)
+    if (!r.ok) return
+    expect(r.tokens[0]).toMatchObject({ metricId: 'lemeng:goal:x', fmt: 'wan', decimals: 1 })
+    expect(r.tokens[1]).toMatchObject({ fmt: 'percent', decimals: 0 })
+    for (const bad of ['{{metric:m|fmt:currency_wan}}x{{metric:m|decimals:5}}', '{{metric:m|decimals:1.5}}', '{{metric:m|decimals:x}}', '{{as_of:m|decimals:1}}']) {
+      expect(parseTokens(bad).ok, bad).toBe(false)
+    }
+  })
+
   it('★ 不合法一律拒（未闭合 / 未知类型 / 未知参数 / 空 id / 重复参数）', () => {
     for (const bad of [
       '未闭合 {{metric:m',

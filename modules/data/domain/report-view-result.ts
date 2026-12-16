@@ -4,6 +4,7 @@
 // （ok/denied/error、多度量外连接）。两处各写一份，语义迟早漂移（W1 的教训）。
 // 纯函数、无 React/无 IO。
 /** 一条查询的信任信号面（/query 回包里能出现的那几个字段；缺席 = 不展示）。 */
+import type { ValueFormat } from './value-formats'
 export interface TrustSignals {
   truncated: boolean
   masking?: Record<string, string>
@@ -49,7 +50,7 @@ export function okResultOf(b: unknown): OkResult {
  *     全部列都无 total 时不显示合计（缺席 = 没有，不编）。
  */
 export function mergeMeasureResults(
-  measures: ReadonlyArray<{ metricId: string; label?: string; format?: 'currency' | 'number' | 'percent' }>,
+  measures: ReadonlyArray<{ metricId: string; label?: string; format?: ValueFormat }>,
   parts: PanelResult[],
 ): PanelResult {
   if (parts.some((r) => r.kind === 'denied')) return { kind: 'denied' }

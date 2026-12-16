@@ -6,6 +6,7 @@
 //
 // 边界：模板只产出 **spec**，不落库、不发布（创建仍走 `POST /reports` 的既有校验/权限链）。
 import { parseReportSpec, type HierarchyLevel, type PeriodSpec, type ReportSpec } from './report-spec'
+import type { ValueFormat } from './value-formats'
 
 export type TemplateChart = 'kpi' | 'line' | 'bar' | 'table' | 'ai_text' | 'hierarchy_table'
 
@@ -14,7 +15,7 @@ export interface TemplateMeasure {
   key: string
   /** 列头。 */
   label: string
-  format?: 'currency' | 'number' | 'percent'
+  format?: ValueFormat
   /** 必填列：缺指标 ⇒ 编译失败；非必填且留空 ⇒ 该列省略。 */
   required?: boolean
   /**
@@ -35,7 +36,7 @@ export interface TemplateSlot {
   required?: boolean
   /** 面板标题（缺省用 label）。 */
   title?: string
-  format?: 'currency' | 'number' | 'percent'
+  format?: ValueFormat
   compare?: 'none' | 'auto' | 'prev_period' | 'prev_month'
   compareYoY?: boolean
   dims?: string[]
@@ -130,7 +131,7 @@ function goalTreeLevel(
 ): { level: TemplateLevel; values: Record<string, string> } {
   const values: Record<string, string> = {}
   const col = (
-    key: string, label: string, format: 'currency' | 'number' | 'percent', id: string,
+    key: string, label: string, format: ValueFormat, id: string,
     more: { required?: boolean; target?: number; colorSemantics?: 'target' } = {},
   ): TemplateMeasure => {
     values[`${prefix}_${key}`] = id

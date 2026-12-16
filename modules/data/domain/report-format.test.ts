@@ -18,6 +18,32 @@ describe('formatValue', () => {
   })
 })
 
+describe('formatValue：万格式与小数位（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.4）', () => {
+  it('currency_wan：绝对值 ≥1 万给 1 位小数加「万」；<1 万取整、不带千分位（老系统 fmtWan 原样）', () => {
+    expect(formatValue(7_933_000, 'currency_wan')).toBe('¥793.3万')
+    expect(formatValue(8558, 'currency_wan')).toBe('¥8558')
+    expect(formatValue(0, 'currency_wan')).toBe('¥0')
+    expect(formatValue(-92, 'currency_wan')).toBe('¥-92')
+    expect(formatValue(-15_000, 'currency_wan')).toBe('¥-1.5万')
+  })
+
+  it('wan：不带 ¥（KPI 副行用）；null ⇒ -', () => {
+    expect(formatValue(2_382_000, 'wan')).toBe('238.2万')
+    expect(formatValue(2115, 'wan')).toBe('2115')
+    expect(formatValue(null, 'wan')).toBe('-')
+  })
+
+  it('decimals 覆盖默认小数位；不给时三种旧格式逐字不变', () => {
+    expect(formatValue(0.274, 'percent', 1)).toBe('27.4%')
+    expect(formatValue(0.62, 'percent', 0)).toBe('62%')
+    expect(formatValue(1234.5, 'currency', 0)).toBe('¥1235')
+    expect(formatValue(0.274, 'percent')).toBe('27.40%')
+    expect(formatValue(1234.5, 'currency')).toBe('¥1,234.50')
+    expect(formatValue(1234, 'number')).toBe('1,234')
+    expect(formatValue(null, 'percent', 1)).toBe('-')
+  })
+})
+
 describe('formatDelta', () => {
   it('比率给百分点（pp）；其余给相对变化率；零基数 ⇒ -', () => {
     expect(formatDelta(0.5, 0.47, 'percent')).toBe('+3.00pp')

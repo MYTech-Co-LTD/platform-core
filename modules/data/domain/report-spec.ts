@@ -8,6 +8,7 @@
 //     加图型 = 改这个常量 + 加渲染分支 + 测试，**走 PR**。做成 env/DB 可配会让
 //     「渲染器能力」与「平台代码」脱钩 ⇒ 库里加了图型而渲染器不认 = **静默空白**。
 import { z } from 'zod'
+import { VALUE_FORMATS, type ValueFormat } from './value-formats'
 import { tokenIssue } from './report-token-parse'
 
 export const CHART_TYPES = ['line', 'bar', 'table', 'cross_table', 'waterfall', 'bullet', 'sparkline', 'kpi', 'text', 'ai_text', 'hierarchy_table'] as const
@@ -20,6 +21,10 @@ export const MAX_LEVEL_MEASURES = 16
 /** 层级表的层名闭集（自上而下由粗到细）。 */
 export const HIERARCHY_LEVELS = ['total', 'war_zone', 'region_l2', 'store'] as const
 export const MAX_TEXT = 2000
+export { VALUE_FORMATS, type ValueFormat }
+
+/** 小数位覆盖（0–4）；不给 = 该格式的默认位数（旧报表逐字不变）。 */
+const Decimals = z.number().int().min(0).max(4)
 /** 多页上限（R3 多页/打印）：页数过多等于把「一篇报告」变成「一个站点」，导航与打印都失真。 */
 export const MAX_PAGES = 12
 
@@ -130,7 +135,8 @@ const TableMeasure = z.object({
   /** 列头（缺省 = 词表指标标题）。 */
   label: z.string().trim().min(1).max(60).optional(),
   /** 列格式（缺省 = 原样展示）。 */
-  format: z.enum(['currency', 'number', 'percent']).optional(),
+  format: z.enum(VALUE_FORMATS).optional(),
+  decimals: Decimals.optional(),
   /** 目标值（W2 条件格式与未来参考线共用；与指标同量纲）。 */
   target: z.number().finite().optional(),
   /** 条件格式（W2）：按 target 达标绿/未达标红；必须带 target（superRefine）。 */
@@ -148,7 +154,7 @@ const CrossTablePanel = z.object({
   rows: z.array(z.string().min(1).max(64)).min(1).max(2),
   /** 列维度：1 个。 */
   columns: z.string().min(1).max(64),
-  format: z.enum(['currency', 'number', 'percent']).default('number'),
+  format: z.enum(VALUE_FORMATS).default('number'),
   page: z.number().int().min(1).max(MAX_PAGES).optional(),
   span: z.number().int().min(1).max(24).default(24),
   timeScoped: z.boolean().default(true),
@@ -165,7 +171,7 @@ const SparklinePanel = z.object({
   title: z.string().trim().min(1).max(120),
   metricId: z.string().min(1).max(128),
   args: ArgsSchema,
-  format: z.enum(['currency', 'number', 'percent']).default('number'),
+  format: z.enum(VALUE_FORMATS).default('number'),
   compare: z.enum(['auto', 'prev_period', 'prev_month', 'none']).default('auto'),
   page: z.number().int().min(1).max(MAX_PAGES).optional(),
   span: z.number().int().min(1).max(24).default(6),
@@ -183,7 +189,7 @@ const BulletPanel = z.object({
   args: ArgsSchema,
   /** 目标值（与指标同量纲：format=percent 时是比率，如 0.2 = 20%）。 */
   target: z.number().finite(),
-  format: z.enum(['currency', 'number', 'percent']).default('number'),
+  format: z.enum(VALUE_FORMATS).default('number'),
   page: z.number().int().min(1).max(MAX_PAGES).optional(),
   span: z.number().int().min(1).max(24).default(12),
   timeScoped: z.boolean().default(true),
@@ -196,7 +202,7 @@ const WaterfallPanel = z.object({
   args: ArgsSchema,
   dims: z.array(z.string().min(1).max(64)).length(1),
   compare: z.enum(['prev_period', 'prev_month']).default('prev_period'),
-  format: z.enum(['currency', 'number', 'percent']).default('number'),
+  format: z.enum(VALUE_FORMATS).default('number'),
   page: z.number().int().min(1).max(MAX_PAGES).optional(),
   span: z.number().int().min(1).max(24).default(24),
   timeScoped: z.boolean().default(true),
@@ -278,7 +284,8 @@ const KpiPanel = z.object({
   metricId: z.string().min(1).max(128),
   denominatorMetricId: z.string().min(1).max(128).optional(),
   args: ArgsSchema,
-  format: z.enum(['currency', 'number', 'percent']),
+  format: z.enum(VALUE_FORMATS),
+  decimals: Decimals.optional(),
   compare: z.enum(['auto', 'prev_period', 'prev_month', 'none']).default('auto'),
   /** 额外展示「去年同期」对比（同比）；默认关闭，避免所有 KPI 多一倍查询。 */
   compareYoY: z.boolean().optional(),
@@ -569,7 +576,7 @@ const V2Dataset = z.object({
 const V2KpiBlock = z.object({
   type: z.literal('kpi'), dataset: z.string().min(1).max(64),
   title: z.string().trim().min(1).max(120),
-  format: z.enum(['currency', 'number', 'percent']),
+  format: z.enum(VALUE_FORMATS),
   compare: z.enum(['auto', 'prev_period', 'prev_month', 'none']).default('auto'),
   compareYoY: z.boolean().optional(),
   goodDirection: z.enum(['up', 'down', 'none']).default('none'),
@@ -605,7 +612,7 @@ const V2TableBlock = z.object({
   measures: z.array(z.object({
     dataset: z.string().min(1).max(64),
     label: z.string().trim().min(1).max(60).optional(),
-    format: z.enum(['currency', 'number', 'percent']).optional(),
+    format: z.enum(VALUE_FORMATS).optional(),
     target: z.number().finite().optional(),
     colorSemantics: z.enum(['target']).optional(),
   }).strict()).min(1).max(MAX_TABLE_MEASURES).optional(),
@@ -673,7 +680,7 @@ export function flattenReportSpecV2(v2: ReportSpecV2): { ok: true; spec: ReportS
         return { ok: false, code: 'INVALID_SPEC' }
       }
       const resolved: Array<{
-        metricId: string; label?: string; format?: 'currency' | 'number' | 'percent'
+        metricId: string; label?: string; format?: ValueFormat
         target?: number; colorSemantics?: 'target'
       }> = []
       for (const m of b.measures) {
