@@ -810,20 +810,41 @@ jobs:
           # 触发部署前先落一行 `drain`，worker 每拍看到它就**不再 claim**；构建期间自然不会有新作业，
           # 重启时也就没有可砍的。新容器启动即清除（见 scripts/notify-worker.mjs）；部署没落地则由
           # `until_ms`（45 分钟）兜底，不会永久停摆。
-          DRAIN_SET_QUERY='psql "$DATABASE_URL" -Atc "insert into platform.scheduler_control(key,value) values ('"'"'drain'"'"', jsonb_build_object('"'"'until_ms'"'"', (extract(epoch from now() + interval '"'"'45 minutes'"'"') * 1000)::bigint)) on conflict (key) do update set value = excluded.value, updated_at = now()"'
+          # `returning` 把本 job 写入的 until_ms 带回来（`-Atc` 会打印它）——撤信号时靠它认「自己那一份」。
+          DRAIN_SET_QUERY='psql "$DATABASE_URL" -Atc "insert into platform.scheduler_control(key,value) values ('"'"'drain'"'"', jsonb_build_object('"'"'until_ms'"'"', (extract(epoch from now() + interval '"'"'45 minutes'"'"') * 1000)::bigint)) on conflict (key) do update set value = excluded.value, updated_at = now() returning (value->>'"'"'until_ms'"'"')"'
           DRAIN_DEL_QUERY='psql "$DATABASE_URL" -Atc "delete from platform.scheduler_control where key = '"'"'drain'"'"'"'
           DRAIN_SET=0
-          # 只有「信号落了但部署没触发」才回滚信号——否则会让数据单元白等 45 分钟。
-          # 部署已触发时**不清**：信号要活到新容器起来（构建期间正是最容易起新作业的窗口）。
+          DRAIN_UNTIL=''
+          DEP_TERMINAL=''
+          # 回滚排空信号（#2567 / #3251）：
+          #   ① 信号落了但部署没触发（DEP_ID 空）⇒ 立刻清；
+          #   ② 部署触发了但**没成功**（failed / cancelled / rolled_back / 等终态超时）⇒ 新容器没起来，
+          #      没人清信号 ⇒ worker 一直 drain 到 until_ms（45 分钟），数据 job 白停（2026-12-16 实测 45+ 分钟）。
+          #      这种情况也要撤，且**只撤自己那一份**（until_ms 与本 job 写入的值相等才删）——
+          #      免得撤掉另一个并发部署刚落的信号；
+          #   ③ 部署 ready ⇒ 新容器启动时自动清（schedulerDrainCleared），这里不用管——
+          #      信号要活到新容器起来（构建期间正是最容易起新作业的窗口）。
           cleanup_drain() {
-            if [ "${DRAIN_SET}" = "1" ] && [ -z "${DEP_ID:-}" ]; then
-              CLEAR_BODY=$(jq -nc --arg cmd "$DRAIN_DEL_QUERY" '{command:$cmd, timeoutMs: 15000}')
-              curl -sS -X POST \
-                -H "Authorization: Bearer ${OPENSHIP_TOKEN}" -H 'Content-Type: application/json' \
-                -d "${CLEAR_BODY}" \
-                "${OPENSHIP_URL%/}/api/projects/${PROJECT_ID}/services/${SCHEDULER_SVC_ID}/exec" >/dev/null 2>&1 || true
+            [ "${DRAIN_SET}" = "1" ] || return 0
+            if [ -z "${DEP_ID:-}" ]; then
+              CLEAR_CMD="${DRAIN_DEL_QUERY}"
               echo "部署未触发 ⇒ 已清除排空信号（否则数据单元会白等 45 分钟）"
+            elif [ "${DEP_TERMINAL}" = "ready" ]; then
+              return 0
+            else
+              case "${DRAIN_UNTIL}" in
+                ''|*[!0-9]*)
+                  echo "::warning::部署未成功（${DEP_TERMINAL:-未到终态}）但拿不到本 job 写入的 until_ms ⇒ 不撤排空信号（等租约到期）"
+                  return 0 ;;
+              esac
+              CLEAR_CMD="psql \"\$DATABASE_URL\" -Atc \"delete from platform.scheduler_control where key = 'drain' and (value->>'until_ms') = '${DRAIN_UNTIL}'\""
+              echo "部署未成功（${DEP_TERMINAL:-未到终态}）⇒ 清除本 job 落的排空信号（until_ms=${DRAIN_UNTIL}）"
             fi
+            CLEAR_BODY=$(jq -nc --arg cmd "${CLEAR_CMD}" '{command:$cmd, timeoutMs: 15000}')
+            curl -sS -X POST \
+              -H "Authorization: Bearer ${OPENSHIP_TOKEN}" -H 'Content-Type: application/json' \
+              -d "${CLEAR_BODY}" \
+              "${OPENSHIP_URL%/}/api/projects/${PROJECT_ID}/services/${SCHEDULER_SVC_ID}/exec" >/dev/null 2>&1 || true
           }
           trap cleanup_drain EXIT
           SCHEDULER_SVC_ID=$(curl -sS -H "Authorization: Bearer ${OPENSHIP_TOKEN}" \
@@ -872,7 +893,8 @@ jobs:
                   "${OPENSHIP_URL%/}/api/projects/${PROJECT_ID}/services/${SCHEDULER_SVC_ID}/exec" 2>/dev/null || true)
                 if [ "$(printf '%s' "${DRAIN_JSON}" | jq -r '.data.exitCode // .exitCode // "x"' 2>/dev/null)" = "0" ]; then
                   DRAIN_SET=1
-                  echo "排空信号已落：构建期间 worker 不再 claim 新作业"
+                  DRAIN_UNTIL=$(printf '%s' "${DRAIN_JSON}" | jq -r '.data.output // .output // ""' 2>/dev/null | tr -dc '0-9' | head -c 20)
+                  echo "排空信号已落（until_ms=${DRAIN_UNTIL:-?}）：构建期间 worker 不再 claim 新作业"
                 else
                   echo "::warning::排空信号写入失败（不阻断部署）：${DRAIN_JSON:0:200}"
                 fi
@@ -956,10 +978,12 @@ jobs:
             ST=$(jq -r '.data.status // empty' /tmp/openship-status-data.json 2>/dev/null || true)
             case "${ST}" in
               ready)
+                DEP_TERMINAL="ready"
                 echo "✅ 数据单元部署完成：${DEP_ID}"
                 exit 0
                 ;;
               failed|cancelled|rolled_back)
+                DEP_TERMINAL="${ST}"
                 msg=$(jq -r '.data.errorMessage // "(无 errorMessage)"' /tmp/openship-status-data.json 2>/dev/null | head -c 800)
                 echo "::error::数据单元部署 ${DEP_ID} 失败：${ST} — ${msg}"
                 exit 1
@@ -973,6 +997,7 @@ jobs:
             esac
             sleep 20
           done
+          DEP_TERMINAL="timeout"
           echo "::error::等待数据单元部署终态超时（30 分钟）——${DEP_ID} 仍未结束"
           exit 1
 

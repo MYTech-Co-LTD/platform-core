@@ -212,7 +212,7 @@ SIGTERM 后 **10 秒**就 SIGKILL。所以「别起新作业」必须发生在**
 | ① 等到 `running=0` | 闸门轮询 | `drain.sh wait 1800` |
 | ② 落信号 `scheduler_control(key='drain')` | 闸门确认 0 后自动写 | `drain.sh set 45` |
 | ③ 触发部署 | 自动 | 手动 |
-| ④ 撤信号 | 新容器启动自动清（`schedulerDrainCleared`）；没触发则 CI `trap` 回滚 | `drain.sh clear`（部署没成时必须撤） |
+| ④ 撤信号 | 新容器启动自动清（`schedulerDrainCleared`）；**没触发、或触发了但没成功**（failed / cancelled / rolled_back / 等终态超时）⇒ CI `trap` 撤（只撤自己写入的那份：`until_ms` 相等才删，#3251） | `drain.sh clear`（部署没成时必须撤） |
 
 手工部署的标准命令（在 scheduler 容器内，DB 凭据在那里）：
 
@@ -222,6 +222,8 @@ sh /app/scripts/ops/drain.sh set 45 && sh /app/scripts/ops/drain.sh wait 1800 &&
 
 实测（2026-11-20 13:28）：置信号后 2.7 分钟 `data.monitor_tick`（每分钟一次）**零条**，
 心跳照写；删信号后 4 秒恢复 claim。**排空 ≠ 停摆**。
+
+⚠️ **部署失败也必须撤信号**（#3251，2026-12-16 实测）：ENOSPC 让部署终态 `failed`，CI 当时只在「没触发」时撤 ⇒ 信号一直生效到 `until_ms`（45 分钟），数据 job 白停 45+ 分钟（排空期间只有 `dbt_tick` 照跑）。
 
 ### 5.6.1 维护锁：闸门看不见「长 exec」（#2585）
 
