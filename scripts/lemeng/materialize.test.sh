@@ -313,10 +313,39 @@ elif [ "$1" = exec ]; then
   fi
   [ "${STUB_EXEC_FAIL:-0}" = 1 ] && exit 1
 elif [ "$1" = run ]; then
+  # dbt 收尾会写 run_results.json（节点级重试的唯一输入，#1621/#3229）⇒ 桩照写，`args.select`
+  # 取它**真实收到的** --select（真机形状：字符串列表、原样）。四个旋钮（都默认关）：
+  #   STUB_DBT_FAIL_ONCE=1      本用例的**第一次** run 失败：失败节点 = $STUB_DBT_FAILED_NODES（空格分隔）
+  #   STUB_DBT_KEEP_RESULTS=1   不写（用例预先放好了别人的 run_results.json，模拟并发 job 覆盖）
+  #   STUB_DBT_RESULTS_NO_ARGS=1 写出的 run_results 不带 args（形状判不了的旧/异形文件）
   # 按域失败（拆爆炸半径的用例）：脚本逐域跑时用「逐命令 env 赋值」把单个域给 docker CLI
   # ⇒ 本桩读得到 ${DATA_PLANE_DOMAINS}（**不是**从 argv —— 域值刻意只走 env、不进 ps）。
   # ⚠️ 按**域集合**匹配（逗号拆开逐项），不是整串子串：这样「一次全量跑 lemeng,forms」
   # 也会因 forms 而红 ⇒ 下面「绿域照常落账」那条在**改动前**会红（用例真有判别力）。
+  _sel=''; _prev=''
+  for _a in "$@"; do
+    [ "$_prev" = --select ] && _sel=$_a
+    _prev=$_a
+  done
+  _fail_nodes=''
+  if [ "${STUB_DBT_FAIL_ONCE:-0}" = 1 ] && [ ! -f "$STUB_STATE/failed_once" ]; then
+    : > "$STUB_STATE/failed_once"
+    _fail_nodes="${STUB_DBT_FAILED_NODES:-assert_lemeng__x}"
+  fi
+  if [ "${STUB_DBT_KEEP_RESULTS:-0}" != 1 ] && [ -n "${STUB_TARGET_DIR:-}" ]; then
+    _res=''
+    for _n in $_fail_nodes; do
+      _res="$_res{\"unique_id\":\"test.$_n\",\"status\":\"fail\"},"
+    done
+    # args.select 的真机形状：dbt 把一个 `--select "a b"` **按空白拆成多个元素**（2026-12-16 实测
+    # /app/dbt-target/run_results.json：['fct_hq_outbound', 'fct_outbound_region']）⇒ 桩照拆。
+    _jsel=''
+    for _t in $_sel; do _jsel="$_jsel\"$_t\","; done
+    _args=''
+    [ "${STUB_DBT_RESULTS_NO_ARGS:-0}" = 1 ] || _args="\"args\":{\"select\":[${_jsel%,}],\"which\":\"build\"},"
+    printf '{%s"results":[%s{"unique_id":"model.staging.fct_lemeng_x","status":"success"}]}' "$_args" "$_res" \
+      > "$STUB_TARGET_DIR/run_results.json"
+  fi
   if [ -n "${STUB_DBT_FAIL_DOMAINS:-}" ]; then
     case " $(printf '%s' "${DATA_PLANE_DOMAINS:-}" | tr ',' ' ') " in
       *" ${STUB_DBT_FAIL_DOMAINS} "*)
@@ -336,6 +365,11 @@ elif [ "$1" = run ]; then
     printf 'Completed successfully\n'
     exit 0
   fi
+  if [ -n "$_fail_nodes" ]; then
+    printf 'Completed with 1 error, 0 partial successes, and 0 warnings:\nFailure in test %s\n' "$_fail_nodes"
+    printf 'Done. PASS=20 WARN=0 ERROR=1 SKIP=0 TOTAL=21\n'
+    exit 1
+  fi
   # tables 档的建模型行（真机行形）：落账对象靠解析这些行得到，不是猜文件名。
   case "$*" in
     *"config.materialized:table"*)
@@ -350,6 +384,11 @@ STUB
 chmod 0755 "$STUB_E2E/bin/docker"
 mkdir -p "$STUB_E2E/repo/dbt/models/lemeng/staging" "$STUB_E2E/repo/dbt/models/forms/staging"
 : > "$STUB_E2E/repo/dbt/profiles.yml"   # profiles.yml 在场 ⇒ 不触发自愈分支（生产常态）
+# 节点级重试的名单由真解析器给（不复制实现）：把真的 dbt-failed-nodes.py 放进桩检出；
+# dbt-target 在宿主模式恒为 <repo>/dbt/target（materialize.sh 不认 MATERIALIZE_TARGET_DIR）⇒ 桩写
+# run_results.json 的目录必须是同一个（生产是 executor 共享卷 /app/dbt-target，用例里就是这个桩目录）。
+mkdir -p "$STUB_E2E/repo/scripts/lemeng" "$STUB_E2E/repo/dbt/target"
+cp "$(dirname "$SRC")/dbt-failed-nodes.py" "$STUB_E2E/repo/scripts/lemeng/dbt-failed-nodes.py"
 # 逐域落账的模型名从**树**派生（mat_domain_staging_models）⇒ 桩检出必须有真实的域目录，
 # 否则本域的落账表集会空掉（这正是「树派生」与「手写名单」的差别所在）。
 : > "$STUB_E2E/repo/dbt/models/lemeng/staging/stg_lemeng_a.sql"
@@ -367,11 +406,14 @@ run_mat() { # $1=用例名 → 假 docker 跑 materialize.sh，stdout/stderr 落
   MATERIALIZE_NETWORK=stub-net MATERIALIZE_DBT_IMAGE=stub-dbt:stub \
   MATERIALIZE_SCOPE="${SCOPE_FIXTURE:-full}" \
   MATERIALIZE_TICK_SELECT="${TICK_SELECT_FIXTURE:-fct_retail_sale}" \
+  MATERIALIZE_HOURLY_SELECT="${HOURLY_SELECT_FIXTURE:-}" \
   DATA_PLANE_DOMAINS="${DOMAINS_FIXTURE-lemeng}" \
-  STUB_STATE="$_w/state" STUB_ENV_DIR="$STUB_E2E/envdir" \
+  STUB_STATE="$_w/state" STUB_ENV_DIR="$STUB_E2E/envdir" STUB_TARGET_DIR="$STUB_E2E/repo/dbt/target" \
   STUB_DBT_FAIL="${STUB_DBT_FAIL:-0}" STUB_DBT_NO_SUMMARY="${STUB_DBT_NO_SUMMARY:-0}" \
   STUB_DBT_NOOP="${STUB_DBT_NOOP:-0}" \
   STUB_DBT_FAIL_DOMAINS="${STUB_DBT_FAIL_DOMAINS:-}" \
+  STUB_DBT_FAIL_ONCE="${STUB_DBT_FAIL_ONCE:-0}" STUB_DBT_FAILED_NODES="${STUB_DBT_FAILED_NODES:-}" \
+  STUB_DBT_KEEP_RESULTS="${STUB_DBT_KEEP_RESULTS:-0}" STUB_DBT_RESULTS_NO_ARGS="${STUB_DBT_RESULTS_NO_ARGS:-0}" \
   STUB_EXEC_FAIL="${STUB_EXEC_FAIL:-0}" \
   PATH="$STUB_E2E/bin:$PATH" \
   sh "$SRC" >"$_w/out" 2>"$_w/err"
@@ -442,6 +484,77 @@ check "tick 空跑 ⇒ 不写任何水位（空跑不许让 data_as_of 假前进
   sh -c '! grep -Fq "$2" "$1"' _ "$STUB_E2E/tick_noop/state/calls.log" "INSERT INTO data.load_log"
 check "tick 空跑 ⇒ 末行不是 MATERIALIZE_OK" \
   sh -c '! tail -n 1 "$1" | grep -qx "MATERIALIZE_OK scope=tick"' _ "$STUB_E2E/tick_noop/out"
+
+# ── 节点级重试只认「本轮、且自己」的失败（#3229）──────────────────────────────────
+# 背景：dbt-target 是 executor 的**共享卷**（deploy/data-compose.yml：dbt-artifacts:/app/dbt-target），
+# 并发 job 同一秒收尾时 run_results.json 被别人覆盖。2026-12-14 真机：dbt_hourly_inventory 自身
+# `Done. PASS=2 ERROR=0`，却重试了 dbt_hourly_retail_derived 的失败节点并判红（09:13 / 13:13 两次）。
+RR="$STUB_E2E/repo/dbt/target/run_results.json"
+SCOPE_FIXTURE=hourly
+HOURLY_SELECT_FIXTURE=fct_inventory_snapshot
+# A. 自己全绿 + 共享 run_results 里躺着**别人的**失败节点 ⇒ 收工（改动前：重试 3 轮后判失败）
+printf '%s\n' '{"args":{"select":["fct_order_event"],"which":"build"},"results":[{"unique_id":"test.assert_fct_order_event_grain_unique","status":"fail"}]}' > "$RR"
+STUB_DBT_KEEP_RESULTS=1
+st=$(run_mat hourly_green_foreign)
+STUB_DBT_KEEP_RESULTS=0
+check "★ 重试名单：自身全绿 ⇒ 退出码 0（不读共享 run_results，不被别人的失败节点拖下水）" sh -c '[ "$1" = 0 ]' _ "$st"
+check "重试名单：自身全绿 ⇒ 末行 MATERIALIZE_OK scope=hourly" \
+  sh -c 'tail -n 1 "$1" | grep -qx "MATERIALIZE_OK scope=hourly"' _ "$STUB_E2E/hourly_green_foreign/out"
+check "重试名单：自身全绿 ⇒ 没进重试轮" sh -c '! grep -q "hourly 重试" "$1"' _ "$STUB_E2E/hourly_green_foreign/out"
+check "重试名单：自身全绿 ⇒ 没去跑别人的失败节点" \
+  sh -c '! grep -Fq -- "--select assert_fct_order_event_grain_unique" "$1"' _ "$STUB_E2E/hourly_green_foreign/state/calls.log"
+# B. 自己这轮真有失败节点 ⇒ 节点级重试照旧（只重跑失败的那一个，第二轮绿即收工）
+rm -f "$RR"
+STUB_DBT_FAIL_ONCE=1
+STUB_DBT_FAILED_NODES=assert_lemeng__x
+st=$(run_mat hourly_retry_own)
+STUB_DBT_FAIL_ONCE=0
+STUB_DBT_FAILED_NODES=''
+check "重试名单：自己的失败节点 ⇒ 第二轮重试后退出码 0" sh -c '[ "$1" = 0 ]' _ "$st"
+check "重试名单：自己的失败节点 ⇒ 只重跑该节点（--select assert_lemeng__x）" LOG_GREP hourly_retry_own "--select assert_lemeng__x"
+check "重试名单：自己的失败节点 ⇒ 共两次 dbt（首轮 + 一轮重试）" \
+  sh -c '[ "$(grep -c "run --rm" "$1")" = 2 ]' _ "$STUB_E2E/hourly_retry_own/state/calls.log"
+# B2. 两个失败节点：重试轮的选择器是 "a b" 一个实参，dbt 记成 ["a","b"] ⇒ 归属判定必须**按词比**
+#     （真机 /app/dbt-target/run_results.json 实测形状；整串比会把多节点车道恒判「别人的」）
+rm -f "$RR"
+STUB_DBT_FAIL_ONCE=1
+STUB_DBT_FAILED_NODES='assert_lemeng__x assert_lemeng__y'
+st=$(run_mat hourly_retry_two)
+STUB_DBT_FAIL_ONCE=0
+STUB_DBT_FAILED_NODES=''
+check "★ 重试名单：两个失败节点（--select 记成两元素）⇒ 重试轮仍认得出是自己的，退出码 0" sh -c '[ "$1" = 0 ]' _ "$st"
+check "重试名单：两个失败节点 ⇒ 一轮重试同时带上两个（--select \"a b\" 单实参）" LOG_GREP hourly_retry_two "--select assert_lemeng__x assert_lemeng__y"
+# C. 自己这轮失败，但 run_results 已被并发 job 覆盖（args.select 不是本轮的）⇒ 不猜、不重试别人的节点
+printf '%s\n' '{"args":{"select":["fct_order_event"],"which":"build"},"results":[{"unique_id":"test.assert_fct_order_event_grain_unique","status":"fail"}]}' > "$RR"
+STUB_DBT_FAIL=1
+STUB_DBT_KEEP_RESULTS=1
+st=$(run_mat hourly_fail_foreign)
+STUB_DBT_FAIL=0
+STUB_DBT_KEEP_RESULTS=0
+check "★ 重试名单：失败但名单是别人的 ⇒ 退出码 1（不拿别人的节点把自己的失败洗绿）" sh -c '[ "$1" = 1 ]' _ "$st"
+check "重试名单：失败但名单是别人的 ⇒ 报「解析不出失败节点」" \
+  sh -c 'grep -q "退出码非 0 且解析不出失败节点" "$1"' _ "$STUB_E2E/hourly_fail_foreign/err"
+check "重试名单：失败但名单是别人的 ⇒ 没去跑别人的失败节点" \
+  sh -c '! grep -Fq -- "--select assert_fct_order_event_grain_unique" "$1"' _ "$STUB_E2E/hourly_fail_foreign/state/calls.log"
+check "重试名单：失败但名单是别人的 ⇒ 只跑了一次 dbt" \
+  sh -c '[ "$(grep -c "run --rm" "$1")" = 1 ]' _ "$STUB_E2E/hourly_fail_foreign/state/calls.log"
+# D. run_results 不带 args（形状判不了归属）⇒ 保持旧行为：照样取名单重试，别把节点级重试静默关掉
+rm -f "$RR"
+STUB_DBT_FAIL_ONCE=1
+STUB_DBT_FAILED_NODES=assert_lemeng__x
+STUB_DBT_RESULTS_NO_ARGS=1
+st=$(run_mat hourly_retry_noargs)
+STUB_DBT_FAIL_ONCE=0
+STUB_DBT_FAILED_NODES=''
+STUB_DBT_RESULTS_NO_ARGS=0
+check "重试名单：run_results 形状判不了 ⇒ 仍按旧逻辑重试自己的失败节点" LOG_GREP hourly_retry_noargs "--select assert_lemeng__x"
+check "重试名单：run_results 形状判不了 ⇒ 重试后退出码 0" sh -c '[ "$1" = 0 ]' _ "$st"
+unset SCOPE_FIXTURE HOURLY_SELECT_FIXTURE
+# 静态接线：两档重试循环都经 mat_retry_nodes（rc + 本轮选择器），解析器不再被内联直调
+check "重试名单：hourly / tables 两档都经 mat_retry_nodes（带 rc 文件与本轮 --select）" \
+  sh -c '[ "$(printf "%s\n" "$1" | grep -Fc "mat_retry_nodes \"\$_rc\" \"\$_select\"")" = 2 ]' _ "$SRC_CONTENT"
+check "重试名单：mat_retry_nodes 里 rc=0 先返回（不读共享 run_results）" \
+  sh -c 'printf "%s\n" "$1" | grep -Fq "mat_retry_nodes() {" && printf "%s\n" "$1" | grep -Fq "[ \"\$(cat \"\$1\" 2>/dev/null)\" = 0 ] && return 0"' _ "$(extract mat_retry_nodes)"
 
 # 失败路径：dbt 非零 ⇒ 仍 MATERIALIZE_FAILED:dbt_build，且**零落账**（status 只有 'ok'，失败不写行）
 STUB_DBT_FAIL=1
@@ -538,7 +651,8 @@ printf 'x\n  Failure in test audit_lemeng__goal__a (tests/lemeng/audit_lemeng__g
 check "audit_failed_tests 去重并列出失败/出错的测试名" \
   sh -c '[ "$1" = "audit_lemeng__goal__a audit_lemeng__goal__b " ]' _ "$(audit_failed_tests "$T")"
 
-rm -rf "$STUB_E2E"
+# MT_KEEP=1：保留桩目录（排障用——用例的 out/err/calls.log 都在里面）
+if [ "${MT_KEEP:-0}" = 1 ]; then echo "materialize.test.sh: 桩目录保留在 $STUB_E2E" >&2; else rm -rf "$STUB_E2E"; fi
 
 echo
 echo "materialize.test.sh: pass=$PASS fail=$FAIL"

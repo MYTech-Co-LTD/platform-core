@@ -117,6 +117,21 @@ mat_profiles_dir() {
 mat_target_dir() {
   printf '%s' "${TARGET_DIR:-$R/dbt/target}"
 }
+# 节点级重试的失败名单（hourly / tables 两档共用；#3229）。
+# 输出 = 空格分隔的失败节点名；空 = 不用重试。用法：mat_retry_nodes <rc 文件> "<本轮传给 dbt 的 --select 原样>"
+# ⚠️ 退出码 = 0 ⇒ **恒空，且根本不读 run_results.json**。dbt-target 是 executor 的**共享卷**
+#   （deploy/data-compose.yml：`dbt-artifacts:/app/dbt-target`，应用单元的 server 只读挂同一目录取
+#   manifest）⇒ 并发 job 共用同一份 run_results.json，谁后收尾谁覆盖。旧逻辑「先读名单、后看退出码」
+#   在两个 job 同一秒收尾时会读到**别人的**失败清单 ⇒ 全绿的 job 去重试别人的节点、把自己判红
+#   （2026-12-14 真机：dbt_hourly_inventory 09:13 / 13:13 两次，自身 Done. PASS=2 ERROR=0）。
+# 退出码 ≠ 0 ⇒ 只认 `args.select` 与本轮一致的 run_results（判归属在 dbt-failed-nodes.py 里，按词比——
+#   dbt 把 `--select "a b"` 记成 ["a","b"]；形状判不了时保持旧行为，别把节点级重试静默关掉）。
+# 调用方判据：输出空 ∧ rc=0 ⇒ 收工；输出空 ∧ rc≠0 ⇒ 不猜、直接判失败；非空 ⇒ 只重试这些节点。
+# 同类先例：recon-ledger-guard.mjs 用独立 target 目录躲的是同一件事（见其脚本头注）。
+mat_retry_nodes() {
+  [ "$(cat "$1" 2>/dev/null)" = 0 ] && return 0
+  python3 "$R/scripts/lemeng/dbt-failed-nodes.py" "$(mat_target_dir)/run_results.json" "$2" 2>/dev/null || true
+}
 mat_dbt_args() {
   printf '%s ' build --profiles-dir "$(mat_profiles_dir)" --threads 1
 }
@@ -652,10 +667,10 @@ if [ "$SCOPE" = tables ]; then
       _sum_pass="$(sed -n 's/.*PASS=\([0-9]*\).*/\1/p' "$_log" | tail -n 1)"
       _sum_err="$(sed -n 's/.*ERROR=\([0-9]*\).*/\1/p' "$_log" | tail -n 1)"
     fi
-    _failed="$(python3 "$R/scripts/lemeng/dbt-failed-nodes.py" "$(mat_target_dir)/run_results.json" 2>/dev/null || true)"
+    _failed="$(mat_retry_nodes "$_rc" "$_select")"
     if [ -z "$_failed" ]; then
       [ "$(cat "$_rc")" = 0 ] && break
-      # 退出码非 0 但解析不出失败节点（run_results 缺失/形状变了）⇒ 不猜，直接判失败
+      # 退出码非 0 但解析不出失败节点（run_results 缺失/形状变了/是别人的）⇒ 不猜，直接判失败
       echo "MATERIALIZE_FAILED:dbt_build（tables ${TABLES_DOMAIN}：退出码非 0 且解析不出失败节点）" >&2
       exit 1
     fi
@@ -916,10 +931,10 @@ if [ "$SCOPE" = hourly ]; then
     else
       echo $? >"$_rc"
     fi ) | tee -a "$_log"
-    _failed="$(python3 "$R/scripts/lemeng/dbt-failed-nodes.py" "$(mat_target_dir)/run_results.json" 2>/dev/null || true)"
+    _failed="$(mat_retry_nodes "$_rc" "$_select")"
     if [ -z "$_failed" ]; then
       [ "$(cat "$_rc")" = 0 ] && break
-      # 退出码非 0 但解析不出失败节点（run_results 缺失/形状变了）⇒ 不猜，直接判失败
+      # 退出码非 0 但解析不出失败节点（run_results 缺失/形状变了/是别人的）⇒ 不猜，直接判失败
       echo "MATERIALIZE_FAILED:dbt_build（hourly：退出码非 0 且解析不出失败节点）" >&2
       exit 1
     fi
