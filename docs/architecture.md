@@ -587,7 +587,7 @@ B/C 的统一能力入口是 `POST /api/agent/mcp`；manifest `mcpFaces` 声明�
 **实施注记**：
 
 - v1 名单 = **人**（`submitted_by` 与名单**直接对账，零新机制**）；门店 subject 见不做清单末条。
-- **待实测**：名单 N=500 时的调度耗时与 Novu 限速（T11 验收项）。
+- **待实测**：名单 N=500 时的调度耗时（原 T11 验收项；其中「Novu 限速」一项随 Novu 退出关键路径作废）。
 - **`due` 重算口径**：以**当前 published 版本**的发布时间为准（表单回滚/重发是否重算，待实测确认）。
 
 **事项平台与 provider 路由（2026-11-16 拍板，issue #2363）**
@@ -843,7 +843,9 @@ forms 的域从「受管数据集（表单 + 字典）」扩展为**事项平台
 
 - **Novu 退出 platform-core 关键路径**；企微 bridge 保留（它不是 Novu）。
 - 旧 `modules/notify/novu/**`、`NOVU_*` env、`notify-reconcile` 的 Novu resolver 已退役。
-- 公司其他项目仍可用 Novu；本条只约束本仓。
+- **2026-12-16 起 Novu 在公司范围内下线**：最后一个在调它的 data-analysis 自 2026-10-19 起已因 API key 失效而断发
+  （两个月无人发现，人裁不再等它停运）。栈已停、三个 novu 域名与 `novu_down` 告警已摘；Mongo 数据卷暂留作回滚窗口。
+  盘点与根因见 WeKnora《共享基础组件退役前的消费者盘点（案例：Casdoor + Novu，2026-12-16）》。
 
 #### 权限与边界
 
