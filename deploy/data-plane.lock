@@ -1,4 +1,4 @@
-sha256-of-rest 01e5f793a282a6a9b4bcd5dbb1e73f53b635149a1de6c00dd6c3c05666fa31e2
+sha256-of-rest a68b5dfceb1b2d778ba7cacd410a0e95aca96f8b6575ab0d58ce5da94c5f5a7e
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -437,7 +437,7 @@ ea0ca47f48b593022185f3f55c44681dbb917b2cf56ae7f92f02bb5c99ad5956 dbt/tests/lemen
 a3fc0976e30b18c2e4d4358128e02e02388668007eeff5fa0f4dc6db48be47c0 deploy/dbt/Dockerfile ${REPO}/deploy/dbt/Dockerfile 0644
 8679ed09c1ac5c65194c59fb2044e9edb2b7e5266ce08af4e08bd90bd4c70f6d deploy/duckle/Dockerfile ${REPO}/deploy/duckle/Dockerfile 0644
 54959d3e9338f613b5bfe76779cf5fdf719ac5b3b6248005527ebbd93827c0c2 deploy/duckle/console/DELIVERY.md ${REPO}/deploy/duckle/console/DELIVERY.md 0644
-8a083f4a5edaca68358f92450dcd52f7d8664929fab4761cbef835f8cb6975d1 deploy/duckle/console/README.md ${REPO}/deploy/duckle/console/README.md 0644
+2adf775d9b61d077b960edbcbae6a982741bbd543dbcbbc8a0840742decdd2c3 deploy/duckle/console/README.md ${REPO}/deploy/duckle/console/README.md 0644
 e3446c35618363d0381598e9e1382c3efcee9dad5d9bad29928c34ea96e09183 deploy/duckle/console/alerts.forms.json ${REPO}/deploy/duckle/console/alerts.forms.json 0644
 ce3a4c4be7edf7ae93822a56959c9d3bb634e075f033870bcc801923fe9b6e8b deploy/duckle/console/alerts.lemeng.json ${REPO}/deploy/duckle/console/alerts.lemeng.json 0644
 1c47a4c25adca62b1222284c373e7850be9c53b89f82e854e2852a188939d9fa deploy/duckle/console/ensure-lake-month-index.sh ${REPO}/deploy/duckle/console/ensure-lake-month-index.sh 0644
@@ -554,7 +554,7 @@ a8a19144f6e4c5f5e31b9d0c0a7c75d6987b17cdd5fdd805621999a5ec720c89 deploy/duckle/c
 3dbfb4b9b048c7633ef3af351359b8a90f545327d3e19b15fc0cce6024b6704e deploy/duckle/console/pipelines/lemeng.retail_order_line.daily_sealed.reconcile.json ${REPO}/deploy/duckle/console/pipelines/lemeng.retail_order_line.daily_sealed.reconcile.json 0644
 fbf3dc688cf04d3490e846c71f3b0ca9204e44b0b6b6f21526c57c762cf535ee deploy/duckle/console/pipelines/lemeng.retail_order_line.day.hp.json ${REPO}/deploy/duckle/console/pipelines/lemeng.retail_order_line.day.hp.json 0644
 40f093c857448fd222775c763640b30951f91bcc4a225eb2721559e5ca89abcf deploy/duckle/console/pipelines/lemeng.retail_order_line.day.json ${REPO}/deploy/duckle/console/pipelines/lemeng.retail_order_line.day.json 0644
-e5947556297c7cb64e72bce0a16b20acefb216e2c2d4968c4749e0eae6083de1 deploy/duckle/console/pipelines/lemeng.retail_order_line.day.recollect.json ${REPO}/deploy/duckle/console/pipelines/lemeng.retail_order_line.day.recollect.json 0644
+81940da8fdfbb4baf2d563d342bc5d7ae1f1392128c05118aff0bb15cf2e2b36 deploy/duckle/console/pipelines/lemeng.retail_order_line.day.recollect.json ${REPO}/deploy/duckle/console/pipelines/lemeng.retail_order_line.day.recollect.json 0644
 06298f19de3a726c5523db2268e6a571b9a8151729492a763c773b35b287569d deploy/duckle/console/pipelines/lemeng.retail_order_line.month.compact.iter.json ${REPO}/deploy/duckle/console/pipelines/lemeng.retail_order_line.month.compact.iter.json 0644
 61beb38f70c1cda715ddbb113054b7c988a85cb651430c6454711950eaf91067 deploy/duckle/console/pipelines/lemeng.retail_order_line.month.compact.json ${REPO}/deploy/duckle/console/pipelines/lemeng.retail_order_line.month.compact.json 0644
 7b8c912db809bb7c83a9dac19a3a0c2f037033bc43dcda04f755530c4c4fa70d deploy/duckle/console/pipelines/lemeng.retail_order_line.tick.json ${REPO}/deploy/duckle/console/pipelines/lemeng.retail_order_line.tick.json 0644

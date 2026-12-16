@@ -1,10 +1,11 @@
-// scripts/lemeng/gen-retail-day-pipeline.mjs 的机检（#3231 / #3235）。
+// scripts/lemeng/gen-retail-day-pipeline.mjs 的机检（#3231 / #3235 / #3265）。
 //
-// 钉四件：① 生成器产出与仓内三个 day 变体逐字节一致（管线 JSON 不手编，手编了就会被下一次生成冲掉）；
+// 钉五件：① 生成器产出与仓内三个 day 变体逐字节一致（管线 JSON 不手编，手编了就会被下一次生成冲掉）；
 // ② 谁驱动哪一份：08:50 重采（windows.l1）→ 带「新 ⊇ 旧」哨兵的 recollect 变体；
 //    00:01 封版（close.l1）与手工回填 → 不带的 plain 变体（那时没有旧天文件，也是人工兜底通道）；
 // ③ 两道落盘前哨兵的接线——违例行 → ctl.die(has-rows) → 触发边 → sink，sink 不启动就什么都写不了；
-// ④ 哨兵的尺子与 dbt 侧 `assert_fct_order_event_grain_unique` 是同一把（两边各改各的就会漂）。
+// ④ 哨兵的尺子与 dbt 侧 `assert_fct_order_event_grain_unique` 是同一把（两边各改各的就会漂）；
+// ⑤ 判据类节点的上游链不依赖「没被物化的远程惰性源」——ctl.die 的判据是裸计数，读不到、且读失败被当 0 行（#3265 生产实测）。
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -68,6 +69,34 @@ const reaches = (p: Pipeline, from: string, to: string): boolean => {
   return false
 }
 const committed = (file: string) => JSON.parse(readFileSync(join(PIPES, file), 'utf8')) as Pipeline
+
+/** 读远程对象、引擎默认只建视图的源（会话设置只在建视图 / sink 那两批语句里，裸计数那批不带） */
+const REMOTE_LAZY_SOURCE = /^src\.(minio|s3|r2|b2|gcs|azblob)$/
+/** 判据类节点：`ctl.die` 的 has-rows / no-rows、`ctl.log` / `ctl.warn` 的 {rows}，都是对上游的一条裸计数 */
+const JUDGE = new Set(['ctl.die', 'ctl.log', 'ctl.warn'])
+
+/**
+ * 这个节点（连同它的上游链）是否依赖「没被物化的远程惰性源」。
+ * 远程源自己算；`pureSql` 自己建 TABLE 的节点把依赖挡住（远程读取落在那一阶段里，失败即 run 失败）；
+ * 其余节点沿 main 边继承。**故意不认「被消费两次以上引擎会自动建表」**——那是内部启发式，靠它 = 靠一个会静默失效的假设。
+ */
+function dependsOnUnmaterializedRemote(p: Pipeline, id: string, memo = new Map<string, boolean>()): boolean {
+  if (memo.has(id)) return memo.get(id) as boolean
+  memo.set(id, false) // 成环时先当「不依赖」，避免无限递归
+  const props = node(p, id).data?.properties ?? {}
+  const materializes = props.pureSql === true && /^\s*CREATE\s+(OR\s+REPLACE\s+)?TABLE\b/i.test(String(props.sql))
+  let bad = !materializes && REMOTE_LAZY_SOURCE.test(String(node(p, id).data?.componentId))
+  if (!materializes && !bad) {
+    bad = p.edges.some(
+      (e) => e.target === id && (e.data?.connectionType ?? 'main') === 'main' && dependsOnUnmaterializedRemote(p, e.source, memo),
+    )
+  }
+  memo.set(id, bad)
+  return bad
+}
+/** 上游链依赖未物化远程源的判据类节点（= 读不出判据、且读失败被当 0 行的哑哨兵） */
+const judgesOverUnmaterializedRemote = (p: Pipeline) =>
+  p.nodes.filter((n) => JUDGE.has(String(n.data?.componentId)) && dependsOnUnmaterializedRemote(p, n.id)).map((n) => n.id)
 
 describe.each([
   ['day（96 页，plain）', DAY, [] as string[]],
@@ -161,6 +190,18 @@ describe('gen-retail-day-pipeline · 落盘前哨兵①：重复粒度键（#323
   })
 })
 
+describe.each([
+  ['day（96 页，plain）', DAY, [] as string[]],
+  ['day.hp（160 页，plain）', DAY_HP, ['--pages', '160']],
+])('gen-retail-day-pipeline · %s · 判据读得到（没有哑哨兵）', (_title, file, extra) => {
+  it('容量哨兵与哨兵①的上游链不依赖未物化的远程惰性源（它们读的是本地阶段）', () => {
+    const p = generate(file, extra)
+    expect(judgesOverUnmaterializedRemote(p)).toEqual([])
+    // 不是「没有判据节点」才为空
+    expect(p.nodes.filter((n) => JUDGE.has(String(n.data?.componentId))).map((n) => n.id).sort()).toEqual(['dupdie', 'guard'])
+  })
+})
+
 describe('gen-retail-day-pipeline · 落盘前哨兵②：新 ⊇ 旧（#3235，仅 recollect 变体）', () => {
   const p = generate(RECOLLECT, ['--prior-check'])
 
@@ -185,6 +226,29 @@ describe('gen-retail-day-pipeline · 落盘前哨兵②：新 ⊇ 旧（#3235，
       expect(sql).toContain(`'${origin}' AS origin`)
       for (const col of GRAIN) expect(sql).toContain(`AS ${col}`)
     }
+  })
+
+  it('★ 物化锚：旧键节点用 pureSql 自己建 TABLE（表名 = 节点 id）——判据是裸计数，读不到没被物化的远程惰性源', () => {
+    const props = node(p, 'prevkeys').data?.properties ?? {}
+    expect(props.pureSql).toBe(true)
+    const sql = String(props.sql)
+    expect(sql.startsWith('CREATE OR REPLACE TABLE "prevkeys" AS')).toBe(true)
+    expect(sql).toContain('FROM "prev"')
+    // pureSql 原样下发：不能留 `input`（那是引擎给普通 code.sql 包的 CTE，纯 SQL 里没有这个对象）
+    expect(sql).not.toContain('input')
+    // 新键这一路不读远程对象，仍是普通视图
+    expect(node(p, 'newkeys').data?.properties?.pureSql).toBeUndefined()
+  })
+
+  it('★ 判据类节点的上游链不依赖「没被物化的远程惰性源」（#3265：#3260 的形态在生产里就是哑的）', () => {
+    expect(judgesOverUnmaterializedRemote(p)).toEqual([])
+    // 这条检查不是空转：远程源 prev 自己算「未物化」，是 prevkeys 那段 pureSql 建表把它挡在了判据之前
+    expect(dependsOnUnmaterializedRemote(p, 'prev')).toBe(true)
+    expect(dependsOnUnmaterializedRemote(p, 'prevkeys')).toBe(false)
+    // 阴性对照：把 prevkeys 改回 #3260 的普通视图，missdie 必须被点名
+    const q = generate(RECOLLECT, ['--prior-check'])
+    node(q, 'prevkeys').data!.properties = { sql: String(node(p, 'newkeys').data?.properties?.sql).replace("'new' AS origin", "'old' AS origin") }
+    expect(judgesOverUnmaterializedRemote(q)).toEqual(['missdie'])
   })
 
   it('违例行节点：旧键里、新键里找不到的那些', () => {

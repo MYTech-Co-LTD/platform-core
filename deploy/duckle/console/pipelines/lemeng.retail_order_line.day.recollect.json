@@ -6296,10 +6296,11 @@
     "y": 420
    },
    "data": {
-    "label": "旧天文件的粒度键",
+    "label": "旧天文件的粒度键（显式物化成 TABLE）",
     "componentId": "code.sql",
     "properties": {
-     "sql": "SELECT\n  CAST(system_book AS VARCHAR) AS system_book,\n  CAST(bizday AS DATE) AS bizday,\n  CAST(order_no AS VARCHAR) AS order_no,\n  CAST(order_detail_num AS VARCHAR) AS order_detail_num,\n  'old' AS origin\nFROM input"
+     "pureSql": true,
+     "sql": "CREATE OR REPLACE TABLE \"prevkeys\" AS\nSELECT\n  CAST(system_book AS VARCHAR) AS system_book,\n  CAST(bizday AS DATE) AS bizday,\n  CAST(order_no AS VARCHAR) AS order_no,\n  CAST(order_detail_num AS VARCHAR) AS order_detail_num,\n  'old' AS origin\nFROM \"prev\""
     }
    }
   },
@@ -7573,6 +7574,10 @@
   "   一份管线里做不到「存在才读」。本变体只由 lemeng.retail.windows.l1（08:50 重采 T-1..T-3）驱动。",
   "   代价：封版失败过的日子没有旧天文件 ⇒ 那几天的重采 404 响亮失败，人工用 lemeng.retail.day.backfill（plain）补那一天。",
   "   依据：两账套 × 32 个营业日的 sink 行数，封版→T-1 重采、T-1→T-2 重采从不减少（观测窗口内没有合法删除打破包含关系）。",
-  "   接不住：封版那一次本身的缺行（没有上一版可对）。"
+  "   接不住：封版那一次本身的缺行（没有上一版可对）。",
+  "   prevkeys 用 pureSql 自己 CREATE OR REPLACE TABLE（物化锚，#3265，2026-12-16 生产负向探针）：ctl.die 的判据是一条裸计数、",
+  "   不带连接的会话设置，读「读远程对象的 VIEW」（src.minio 的 prev 默认就是）会失败并被引擎当成 0 行 ⇒ 哨兵静默放行",
+  "   （#3260 上线当晚生产里就是哑的）。把 prevkeys 改回普通 code.sql（视图）哨兵②立即失效。",
+  "   验收看 runtime.log 阶段表：kmerge / missing / missdie 的 rows 必须是数字，None = 判据没被求值（prev 自己是 None 属正常）。"
  ]
 }
