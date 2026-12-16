@@ -21,7 +21,6 @@ ALERT guokuan_health_missing                    wecom-robot-p1       t
 ALERT host_cpu_high                             wecom-robot-p1       t
 ALERT host_disk_high                            wecom-robot-p1       t
 ALERT host_mem_high                             wecom-robot-p1       t
-ALERT novu_down                                 wecom-robot-p1       t
 ALERT wecom_bridge_delivery_failed              wecom-robot-p1       t
 ALERT wecom_down                                wecom-robot-p1       t
 ALERT ndevice采集失败                            wecom_bot            t

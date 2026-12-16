@@ -1,4 +1,4 @@
-sha256-of-rest 7d8bd07b76f5cf88c4667eb897ef57520ccb86e9e9c4b7ce4ccdbe3277855362
+sha256-of-rest 90de707d1d1db5afdb502fbfa3947e06a96043203a5286e074d9f0cfb3dcafd8
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -573,7 +573,7 @@ c1e4977c83bbadb61efcc3a90d745754c9f15de73aedc1f6ae74d5c02d0375d8 deploy/duckle/c
 2e88d604de7ff821db77af4938bdcf43d99f3fee8cb91fbf0c4526961aa20c6f deploy/duckle/console/scorecard-baseline.py ${REPO}/deploy/duckle/console/scorecard-baseline.py 0644
 8210ad871e28c59e626cb3fdf2abf552ad1b3e2fe82dc4a2bb0fdcf84beda5f2 deploy/duckle/console/scorecard-heal.py ${REPO}/deploy/duckle/console/scorecard-heal.py 0644
 43381a794c2909ebe1fc184b9ab55e5b301345aac3dc492e10716de5ec5157db deploy/duckle/entrypoint.sh ${REPO}/deploy/duckle/entrypoint.sh 0644
-81d0c29feb09467b7ff3c0be3aa8e95b00785e877796deab92121f3b848c592c deploy/oo-alert-registry.txt ${REPO}/deploy/oo-alert-registry.txt 0644
+6b5d31bf06f698a94391d029a64c85bc463a169a399feff41356ec15c16ca19d deploy/oo-alert-registry.txt ${REPO}/deploy/oo-alert-registry.txt 0644
 65e7fcc6049a7aca78660a7019e424fc0aa8c85c54207347b977ba6a94c6020b duckle/README.md ${REPO}/duckle/README.md 0644
 9c48a28d51a5c5d4f2232609c4312ea82fe4040edbd768b5966b49182ad6eef8 duckle/common/README.md ${REPO}/duckle/common/README.md 0644
 691d2f8416d4588f656c174cc00528e4bfa65b85ceb84758900086ca756b2e26 duckle/customers/README.md ${REPO}/duckle/customers/README.md 0644
