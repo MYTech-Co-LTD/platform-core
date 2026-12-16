@@ -781,12 +781,19 @@ audit_failed_tests() {
   grep -aE '(Failure in test|Database Error in test) ' "$1" 2>/dev/null \
     | grep -oE 'audit_[a-z0-9_]+' | sort -u | tr '\n' ' '
 }
-# 空转判据（#3202）：dbt 在选择器匹配 0 节点时 **退出 0** 并打印 `Nothing to do`，
+# 空转判据（#3202 + #3246）：dbt 在选择器匹配 0 节点时 **退出 0** 并打印 `Nothing to do`，
 # 旧行为会照打 MATERIALIZE_OK —— 「绿着但一个审计都没跑」。返回 0 = 真空转。
+# 三种空转形态都要拦：① 日志含 `Nothing to do`；② 没有 `Done. PASS=` 汇总行；
+# ③ 汇总行 PASS=0（如 `Done. PASS=0 WARN=0 ERROR=0 SKIP=0 TOTAL=0`）——只有 Done 行还不够，
+# 跟 backfill 档同一口径：PASS 必须是 >0 的整数才算真跑了审计。
 audit_is_noop() {
   grep -q 'Nothing to do' "$1" 2>/dev/null && return 0
-  grep -qE 'Done\. PASS=' "$1" 2>/dev/null || return 0
-  return 1
+  _asum=$(grep -aE 'Done\. PASS=' "$1" 2>/dev/null | tail -n 1)
+  [ -n "$_asum" ] || return 0
+  _apass=$(printf '%s\n' "$_asum" | sed -n 's/.*PASS=\([0-9][0-9]*\).*/\1/p')
+  [ -n "$_apass" ] || return 0
+  [ "$_apass" -gt 0 ] 2>/dev/null && return 1
+  return 0
 }
 
 if [ "$SCOPE" = audit ]; then
@@ -831,10 +838,10 @@ if [ "$SCOPE" = audit ]; then
     echo $? >"$_rc"
   fi ) | tee "$_log"
   _rcv=$(cat "$_rc")
-  # 空转判红（#3202）：选择器匹配 0 节点 / 未产出 Done. 行 ⇒ 一个审计都没跑，不许报 OK。
+  # 空转判红（#3202/#3246）：选择器匹配 0 节点 / 未产出 Done. 行 / PASS=0 ⇒ 一个审计都没跑，不许报 OK。
   if audit_is_noop "$_log"; then
-    echo "MATERIALIZE_FAILED:noop（audit 选择器匹配 0 节点或未产出 Done. 行：${_sel}）" >&2
-    audit_emit ERR "noop: selector matched no nodes (${_sel})"
+    echo "MATERIALIZE_FAILED:noop（audit 选择器匹配 0 节点、未产出 Done. 行或 PASS=0：${_sel}）" >&2
+    audit_emit ERR "noop: selector matched no nodes or PASS=0 (${_sel})"
     exit 1
   fi
   if [ "$_rcv" != 0 ]; then
