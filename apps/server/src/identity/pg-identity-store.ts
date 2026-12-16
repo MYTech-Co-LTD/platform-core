@@ -1,0 +1,167 @@
+// pg-identity-store.ts — IdentityStore 的平台库实现（ADR 2026-12-16-platform-identity-self-hosted-design §4.1、§4.2）。
+//
+// 只碰 platform.*（B1）。一个实例服务一个租户 org：tenant_id 首次用到时解析并缓存。
+// 契约（与 CasdoorClient.getUser 同款）：「真的不存在」返回 null；任何故障抛错。
+// 可判别的失败（账号已存在、角色非空……）抛 IdentityStoreError，调用点按 code 分支。
+//
+// 平台超管的写保护**不在这里**：通用方法对超管账号一视同仁，命令（改密、降级）要靠它们；
+// 「租户管理员不能改超管」是管理路由那一层的职责（ADR §4.4），随调用点改接的 PR 落地。
+//
+// 本文件在本 PR 里没有任何生产调用方（不接线）。
+import { DatabaseError, type Pool } from 'pg'
+import {
+  verifyPasswordHash,
+  type IdentityAccount,
+  type IdentityGrant,
+  type IdentityRole,
+  type IdentityStore,
+} from '@platform/auth-core'
+import { resolveTenantIdByOrg } from '../tenant-source'
+import { IdentityStoreError } from './identity-errors'
+
+/**
+ * 不满足密码登录条件时也跑一次 scrypt 用的固定哈希。
+ * 不这么做的话，「账号不是超管 / 不存在」比「密码不对」快一百多毫秒，耗时本身就泄露了账号类别。
+ * 它是固定口令加固定盐的 scrypt 串（N=32768、r=8、p=1），不是任何真实账号的密码。
+ */
+const DUMMY_HASH = 'scrypt$32768$8$1$WlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWlo$N5OIK7rEi4HNktmRPZbH3H3df-fkoed4GAof3JLwqJpxTBL1ZJ0AwFDV9szLktstkLLVxMM6HHIznqjAIH7CN8g'
+
+/** 账号行 + 角色短名数组（子查询一次取齐，调用方不必再查一轮） */
+interface AccountRow {
+  name: string
+  display_name: string
+  wecom_userid: string | null
+  is_forbidden: boolean
+  is_platform_admin: boolean
+  roles: string[]
+}
+
+const ACCOUNT_SELECT = `select a.name, a.display_name, a.wecom_userid, a.is_forbidden, a.is_platform_admin,
+       coalesce((select array_agg(r.role_name order by r.role_name) from platform.account_role r
+                  where r.tenant_id = a.tenant_id and r.account_name = a.name), '{}') as roles
+  from platform.account a`
+
+function toAccount(r: AccountRow): IdentityAccount {
+  return {
+    name: r.name,
+    displayName: r.display_name,
+    roles: r.roles,
+    isForbidden: r.is_forbidden,
+    isPlatformAdmin: r.is_platform_admin,
+    wecomUserId: r.wecom_userid,
+  }
+}
+
+export class PgIdentityStore implements IdentityStore {
+  readonly org: string
+  readonly #pool: Pool
+  #tenantId: Promise<number> | null = null
+
+  constructor(pool: Pool, org: string) {
+    this.#pool = pool
+    this.org = org
+  }
+
+  /** org → tenant_id。解析成功后缓存；org 不存在 ⇒ UNKNOWN_ORG；失败不缓存，下次重新解析 */
+  async #tenant(): Promise<number> {
+    if (this.#tenantId !== null) return this.#tenantId
+    const resolved = resolveTenantIdByOrg(this.#pool, this.org).then((id) => {
+      if (id === null) throw new IdentityStoreError('UNKNOWN_ORG', `org 不存在：${this.org}`)
+      return id
+    })
+    this.#tenantId = resolved
+    resolved.catch(() => {
+      this.#tenantId = null
+    })
+    return resolved
+  }
+
+  async getUser(name: string): Promise<IdentityAccount | null> {
+    const { rows } = await this.#pool.query<AccountRow>(
+      `${ACCOUNT_SELECT} where a.tenant_id = $1 and a.name = $2`,
+      [await this.#tenant(), name],
+    )
+    return rows[0] ? toAccount(rows[0]) : null
+  }
+
+  async findAccountByWecom(userid: string): Promise<IdentityAccount | null> {
+    // 先按企微 ID，找不到再按「账号名等于 userid」（存量账号没有企微 ID 字段，一直靠账号名登录）。
+    // 两边都命中时企微 ID 那条排前面。排序键必须写 `is not distinct from` 而不是 `=`：
+    // 没有企微 ID 的账号上 `wecom_userid = $2` 是 NULL，而 DESC 的缺省排序是 NULLS FIRST——
+    // 用 `=` 时「按账号名回退」的那条反而排到了前面（演练实测踩到）。
+    const { rows } = await this.#pool.query<AccountRow>(
+      `${ACCOUNT_SELECT}
+        where a.tenant_id = $1 and (a.wecom_userid = $2 or a.name = $2)
+        order by (a.wecom_userid is not distinct from $2) desc, a.name
+        limit 1`,
+      [await this.#tenant(), userid],
+    )
+    return rows[0] ? toAccount(rows[0]) : null
+  }
+
+  async listUsers(): Promise<IdentityAccount[]> {
+    const { rows } = await this.#pool.query<AccountRow>(
+      `${ACCOUNT_SELECT} where a.tenant_id = $1 order by a.name`,
+      [await this.#tenant()],
+    )
+    return rows.map(toAccount)
+  }
+
+  async listRoles(): Promise<IdentityRole[]> {
+    const { rows } = await this.#pool.query<{ name: string; display_name: string; users: string[] }>(
+      `select r.name, r.display_name,
+              coalesce((select array_agg(m.account_name order by m.account_name) from platform.account_role m
+                         where m.tenant_id = r.tenant_id and m.role_name = r.name), '{}') as users
+         from platform.role r
+        where r.tenant_id = $1
+        order by r.name`,
+      [await this.#tenant()],
+    )
+    // 列名是蛇形、契约是驼峰：在这里换名，别把库的形状漏给调用方
+    return rows.map((r) => ({ name: r.name, displayName: r.display_name, users: r.users }))
+  }
+
+  async getGrants(): Promise<IdentityGrant[]> {
+    const tenantId = await this.#tenant()
+    const byCode = new Map<string, IdentityGrant>()
+    const rowOf = (code: string): IdentityGrant => {
+      let g = byCode.get(code)
+      if (g === undefined) {
+        g = { code, users: [], roles: [] }
+        byCode.set(code, g)
+      }
+      return g
+    }
+    const userRows = await this.#pool.query<{ code: string; account_name: string }>(
+      'select code, account_name from platform.account_grant where tenant_id = $1 order by code, account_name',
+      [tenantId],
+    )
+    for (const r of userRows.rows) rowOf(r.code).users.push(r.account_name)
+    const roleRows = await this.#pool.query<{ code: string; role_name: string }>(
+      'select code, role_name from platform.role_grant where tenant_id = $1 order by code, role_name',
+      [tenantId],
+    )
+    for (const r of roleRows.rows) rowOf(r.code).roles.push(r.role_name)
+    return [...byCode.keys()].sort().map((code) => byCode.get(code) as IdentityGrant)
+  }
+
+  async verifyPassword(username: string, password: string): Promise<{ name: string } | null> {
+    const { rows } = await this.#pool.query<{
+      name: string
+      password_hash: string | null
+      is_forbidden: boolean
+      is_platform_admin: boolean
+    }>(
+      `select name, password_hash, is_forbidden, is_platform_admin
+         from platform.account where tenant_id = $1 and name = $2`,
+      [await this.#tenant(), username],
+    )
+    const row = rows[0]
+    if (row === undefined || !row.is_platform_admin || row.is_forbidden || row.password_hash === null) {
+      // 照样跑一次 scrypt：不满足条件与「密码不对」耗时一致
+      await verifyPasswordHash(password, DUMMY_HASH)
+      return null
+    }
+    return (await verifyPasswordHash(password, row.password_hash)) ? { name: row.name } : null
+  }
+}
