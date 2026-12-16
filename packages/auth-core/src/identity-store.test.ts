@@ -32,7 +32,7 @@ describe('IdentityStore 契约', () => {
     expect(store.getUser).toBeTypeOf('function')
     expect(grant.code).toBe('a:b')
     for (const name of [
-      'IdentityAccount', 'IdentityRole', 'IdentityGrant', 'IdentityStore', 'CreateAccountInput', 'AccountSource',
+      'IdentityAccount', 'IdentityRole', 'IdentityGrant', 'IdentityStore', 'CreateAccountInput', 'AccountSource', 'CasdoorIdentityClient',
     ]) {
       expect(name in barrel).toBe(false)
     }

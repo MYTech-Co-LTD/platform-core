@@ -31,3 +31,5 @@ export type {
   IdentityRole,
   IdentityStore,
 } from './identity-store'
+export { CasdoorIdentityStore } from './casdoor-identity-store'
+export type { CasdoorIdentityClient } from './casdoor-identity-store'
