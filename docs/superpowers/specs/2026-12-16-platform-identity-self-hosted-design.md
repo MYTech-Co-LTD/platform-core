@@ -69,6 +69,10 @@ D2 的「可见但只读」是对评审时「不可见」的订正。超管往�
   - `identity-source.ts`：读开关 `PLATFORM_IDENTITY_SOURCE`。
 - **调用点只认 `IdentityStore`**，不认具体后端。`CasdoorClient` 从此只被适配器和迁移工具引用。
 
+> **2026-12-16 订正（PR2a，落地时实测）**：上面把 `casdoor-identity-store.ts` 列在宿主目录，落不了地——B2 的机械判据是「import 说明符含 `casdoor` 的只许出现在 `packages/auth-core/**`」（`scripts/lint-architecture.mjs`），宿主一 import 它就红。适配器动的是 Casdoor 的账号与授权，正是 B2 要圈住的代码，所以**适配器改落 `packages/auth-core/src/casdoor-identity-store.ts`**（它只依赖 `CasdoorClient` 的类型，不引数据库，经桶文件导出）。宿主目录里另有装配工厂 `identity-store-factory.ts`：按身份源造适配器或 `PgIdentityStore`，调用点只认它。
+>
+> 末句「`CasdoorClient` 从此只被适配器和迁移工具引用」要到 PR3 与清理 PR 之后才完全成立。PR2 阶段以下几处仍直接持有 `CasdoorClient`：管理路由里 Casdoor 独有的几个端点（带密码建号、改密、带 groups 的用户列表）、装载器的权限码供给与订阅读取、组织树为空时回退读 Casdoor 组的路径、集成探针的 `casdoor-admin-session`。它们随 PR3（管理面变化只在 platform 模式生效）与清理 PR 逐一改掉或删除。
+
 #### 4.1.1 接口形状
 
 接口的方法名与参数**刻意和 `CasdoorClient` 现有的公开方法同形**，调用点的改接是机械替换，不改语义：
