@@ -1,7 +1,7 @@
 # 目标看板「现算」改造 实施计划
 
-> 设计：`../specs/2026-12-16-goal-live-compute-design.md`（人裁 2026-12-16）。
-> 三个 PR 串行（后一个以前一个上线为前提）：Task 1 主树现算 → Task 2 派生表搭车道 → Task 3 商品榜当月现算。
+> 设计：`../specs/2026-12-16-goal-live-compute-design.md`（人裁 2026-12-16；后续四项裁决见设计 §9）。
+> 三个 PR 串行的原计划已调整：Task 2（派生表搭车道）不做；Task 3（商品榜）机制待裁；新增 Task 5（面板新鲜度显示）。
 
 ## 全局约束
 
@@ -46,7 +46,10 @@
 - 逐店对账测试只比近期的期：骨架里躺着全部目标期（最早 2026-07），不设下界会把旧期误判成丢行（首跑误红 1,789 行）。
 - 每条读主树的查询 ~52 ms（原 ~0.6 ms），看板冷加载多 ~0.7–0.9 s——降回去的方案见设计 §8（待人裁）。
 
-### Task 2: 派生表搭 outbound 车道（PR 2）
+### Task 2: 派生表搭 outbound 车道（PR 2）——**不做（人裁 2026-12-16）**
+
+实测 T-1 源数据 09:25–09:37 到，`data.dbt_goals` 09:40 就重建了派生表；搭小时车道只多 ~10 分钟新鲜度，
+每小时多跑 ~70 秒。理由与数据见设计 §9.1。以下为原计划，留档。
 
 **Files**
 - Modify: `scripts/lemeng/data-lanes.json`（`nonretail_1h.derived.outbound`）、`scripts/lemeng/materialize.sh`
@@ -54,15 +57,28 @@
   `scripts/check-data-lanes.mjs`（derived 三条闸）、`apps/server/src/scheduler/registry.ts`
   （outbound 车道解析域带 goals）、对应测试、`docs/superpowers/plans/2026-11-24-data-freshness-lanes-roadmap.md` §5/§6
 
-- [ ] derived = `mart_goal_outbound`、`mart_outbound_breakdown_live`、`mart_wholesale_external_daily_live`、
+- derived = `mart_goal_outbound`、`mart_outbound_breakdown_live`、`mart_wholesale_external_daily_live`、
       `mart_outbound_category`、`mart_goal_category_live`
-- [ ] 闸：只收 table；恰好一个车道；增量上游 ∈ 本车道或更早车道
-- [ ] 真机：等一轮 outbound 车道，核对五个派生表建成、水位没被 forms staging 污染
+- 闸：只收 table；恰好一个车道；增量上游 ∈ 本车道或更早车道
+- 真机：等一轮 outbound 车道，核对五个派生表建成、水位没被 forms staging 污染
 
-### Task 3: 商品榜当月现算（PR 3）
+### Task 3: 商品榜当月现算（PR 3）——**机制待裁（人裁要做，设计 §9.2）**
 
-- [ ] `mart_item_code_fresh`（视图，当月）+ 生效视图（已结束月读表）；4 条 L1 改读生效视图
+- [x] 实测：原定的「视图现算」不可行（当月聚合首次 5.3 s、再跑 0.68 s；事实表 773 万行）
+- [ ] 人裁机制：推荐 B（当月增量，搭 `retail_derived` 小时车道）；A 视图 / C 不做
+- [ ] 按选定机制实现：生效视图（已结束月读表）；4 条 L1 改读生效关系并声明 `sources`
 
 ### Task 4: 验收记录 + 记忆
 
 - [ ] 验收文档（耗时对比、完成率对照）；更新记忆 `goal-dashboard-caliber-truth-map`、`goal-period-freeze-live`
+
+### Task 5: 面板新鲜度显示（人裁 2026-12-16：做，设计 §9.3）
+
+**Files**
+- Modify: `dbt/semantics/l1_metrics.yml`（54 条目标看板指标补 `sources`）、
+  `scripts/sync-data-semantics.test.ts`（声明对照表 + 无水位例外表）、`deploy/data-plane.lock`
+
+- [x] 给主树销售 / 配送 / 出库金额 / 出库毛利四族 + 类别 / 供应链 / 外部批发声明湖资产
+- [x] 目标值、纯日历指标、件② 达成率、商品榜保持不声明（没有如实可声明的水位）
+- [x] 门禁：`check-data-models`、`check-semantics`、scripts 单测、typecheck
+- [ ] 部署后跑一次 L1 物化（`--check` 先看变更行数），真机看页脚

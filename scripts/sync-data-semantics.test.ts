@@ -840,6 +840,64 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:request:day_fulfillment_rate': ['stg_lemeng_request_order', 'stg_lemeng_transfer_in'],
       // 2026-10-26（#1047 P3）：D10 门店指标日粒度，读 branch_indicator 湖资产
       'lemeng:branch:transfer_money': ['stg_lemeng_branch_indicator'],
+      // 2026-12-16（目标看板现算改造 #3239 后续）：目标看板各板块声明 sources ⇒ 面板页脚显示各自的
+      // 数据日期与更新时间（此前全是同一句「数据截止 <全局最近物化>」，看不出哪个板块滞后）。
+      // 主树读现算视图：销售=零售明细，配送/出库金额=门店经营指标，出库毛利=调拨出+批发出；
+      // 类别/供应链/外部批发按各自读的湖资产。目标值、纯日历指标（pace / 配销比目标）没有湖上源，不声明。
+      'lemeng:goal:monthly_store_breakdown_total_sale_actual': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_total_sale_rate': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_total_delivery_actual': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_total_delivery_rate': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_total_outbound_amt_actual': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_total_outbound_amt_rate': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_total_outbound_profit_actual': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out'],
+      'lemeng:goal:monthly_store_breakdown_total_outbound_profit_rate': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out'],
+      'lemeng:goal:monthly_store_breakdown_total_delivery_sale_ratio': ['stg_lemeng_retail_order_line', 'stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_total_outbound_margin': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_store_sale_actual': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_store_sale_rate': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_store_delivery_actual': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_store_delivery_rate': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_store_outbound_amt_actual': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_store_outbound_amt_rate': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_store_outbound_profit_actual': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out'],
+      'lemeng:goal:monthly_store_breakdown_store_outbound_profit_rate': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out'],
+      'lemeng:goal:monthly_store_breakdown_store_delivery_sale_ratio': ['stg_lemeng_retail_order_line', 'stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_store_outbound_margin': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_sale_actual': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_sale_rate': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_delivery_actual': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_delivery_rate': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_daily_sale_actual': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_daily_delivery_actual': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_remaining_daily_sale_target': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_remaining_daily_delivery_target': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_delivery_sale_ratio': ['stg_lemeng_retail_order_line', 'stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_war_zone_outbound_profit_actual': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_sale_actual': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_sale_rate': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_delivery_actual': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_delivery_rate': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_daily_sale_actual': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_daily_delivery_actual': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_remaining_daily_sale_target': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_remaining_daily_delivery_target': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_delivery_sale_ratio': ['stg_lemeng_retail_order_line', 'stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_region_l2_outbound_profit_actual': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out'],
+      'lemeng:goal:monthly_store_breakdown_store_daily_sale_actual': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_store_daily_delivery_actual': ['stg_lemeng_branch_indicator'],
+      'lemeng:goal:monthly_store_breakdown_store_remaining_daily_sale_target': ['stg_lemeng_retail_order_line'],
+      'lemeng:goal:monthly_store_breakdown_store_remaining_daily_delivery_target': ['stg_lemeng_branch_indicator'],
+      'lemeng:outbound:breakdown_amount': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      'lemeng:outbound:breakdown_profit': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      'lemeng:outbound:breakdown_margin': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      'lemeng:wholesale:external_daily_amount': ['stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      'lemeng:wholesale:external_daily_profit': ['stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      'lemeng:wholesale:external_daily_margin': ['stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      'lemeng:goal:category_outbound_amount': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      'lemeng:goal:category_outbound_profit': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      'lemeng:goal:category_outbound_rate': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
+      'lemeng:goal:category_outbound_margin': ['stg_lemeng_transfer_out', 'stg_lemeng_wholesale_out', 'stg_lemeng_wholesale_return'],
     }
     for (const row of rows) {
       const expected = DECLARED_SOURCES[row.id as keyof typeof DECLARED_SOURCES] ?? []
@@ -862,42 +920,19 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:goal:monthly_store_sale_all_sale_pace',
       'lemeng:goal:monthly_store_sale_all_outbound_rate',
       'lemeng:goal:monthly_store_sale_all_outbound_pace',
-      // 目标 breakdown（P1a）：读生成的 mart（forms 湖 + 乐檬 marts），不是单一湖资产
-      ...Array.from({ length: 2 }, (_, i) => {
-        const lv = i === 0 ? 'total' : 'store'
-        const ms = ['sale', 'delivery', 'outbound_amt', 'outbound_profit']
-        return [
-          ...ms.map((m) => `lemeng:goal:monthly_store_breakdown_${lv}_${m}_actual`),
-          ...ms.map((m) => `lemeng:goal_target:monthly_store_breakdown_${lv}_${m}`),
-          ...ms.map((m) => `lemeng:goal:monthly_store_breakdown_${lv}_${m}_rate`),
-          `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio`,
-          `lemeng:goal:monthly_store_breakdown_${lv}_outbound_margin`,
-          `lemeng:goal:monthly_store_breakdown_${lv}_pace`,
-        ]
-      }).flat(),
-      // 目标层级树（P2，#3123）：同上，读各层 level 表（forms 湖 + 乐檬 marts），不是单一湖资产
-      ...['war_zone', 'region_l2', 'store'].flatMap((lv) => [
-        `lemeng:goal:monthly_store_breakdown_${lv}_daily_sale_actual`,
-        `lemeng:goal:monthly_store_breakdown_${lv}_daily_delivery_actual`,
-        `lemeng:goal:monthly_store_breakdown_${lv}_remaining_daily_sale_target`,
-        `lemeng:goal:monthly_store_breakdown_${lv}_remaining_daily_delivery_target`,
-        `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio_target`,
+      // 目标 breakdown（P1a）里**没有湖上源**的那部分：目标值来自 forms 湖的目标提交、时间进度是纯日历
+      // ⇒ 如实「未知」。实际值与完成率自 2026-12-16（#3239）起读现算视图，已按实际值的湖资产声明
+      // sources（见上面 DECLARED_SOURCES）。
+      ...['total', 'store'].flatMap((lv) => [
+        ...['sale', 'delivery', 'outbound_amt', 'outbound_profit'].map((m) => `lemeng:goal_target:monthly_store_breakdown_${lv}_${m}`),
+        `lemeng:goal:monthly_store_breakdown_${lv}_pace`,
       ]),
+      // 目标层级树（P2，#3123）：同样只剩目标值与「配销比目标」——只来自目标提交，没有湖上源
       ...['war_zone', 'region_l2'].flatMap((lv) => [
-        ...['sale', 'delivery'].map((m) => `lemeng:goal:monthly_store_breakdown_${lv}_${m}_actual`),
-        ...['sale', 'delivery'].map((m) => `lemeng:goal_target:monthly_store_breakdown_${lv}_${m}`),
-        ...['sale', 'delivery'].map((m) => `lemeng:goal:monthly_store_breakdown_${lv}_${m}_rate`),
-        `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio`,
-        `lemeng:goal:monthly_store_breakdown_${lv}_outbound_profit_actual`,
+        `lemeng:goal_target:monthly_store_breakdown_${lv}_sale`,
+        `lemeng:goal_target:monthly_store_breakdown_${lv}_delivery`,
       ]),
-      // 供应链出库（P3 S1）：读 mart_outbound_breakdown（fct_hq_outbound + 维表），不是单一湖资产
-      'lemeng:outbound:breakdown_amount',
-      'lemeng:outbound:breakdown_profit',
-      'lemeng:outbound:breakdown_margin',
-      // 外部批发（P3 S3）：读 mart_wholesale_external_daily，不是单一湖资产
-      'lemeng:wholesale:external_daily_amount',
-      'lemeng:wholesale:external_daily_profit',
-      'lemeng:wholesale:external_daily_margin',
+      ...['war_zone', 'region_l2', 'store'].map((lv) => `lemeng:goal:monthly_store_breakdown_${lv}_delivery_sale_ratio_target`),
       // 商品 TOP（P3 S2）：读商品粒度事实，不是单一湖资产
       'lemeng:retail:item_net_amount',
       'lemeng:outbound:item_amount',
@@ -907,13 +942,9 @@ describe('真 YAML：全量 sla_days / freshnessRelations 逐条断言（spec §
       'lemeng:item_code:sale_profit',
       'lemeng:item_code:out_amount',
       'lemeng:item_code:out_profit',
-      // 类别出库（P3 S4）：读 mart_goal_category（出库事实 + 商品维 + forms 湖），不是单一湖资产
+      // 类别出库（P3 S4）：目标值与时间进度没有湖上源（实际值四条已按出库三源声明，见 DECLARED_SOURCES）
       'lemeng:goal_target:category_outbound_amt',
       'lemeng:goal_target:category_outbound_profit',
-      'lemeng:goal:category_outbound_amount',
-      'lemeng:goal:category_outbound_profit',
-      'lemeng:goal:category_outbound_rate',
-      'lemeng:goal:category_outbound_margin',
       'lemeng:goal:category_pace',
     ])
     expect(rows.filter((r) => (r.freshnessRelations ?? []).length > 0).length)
