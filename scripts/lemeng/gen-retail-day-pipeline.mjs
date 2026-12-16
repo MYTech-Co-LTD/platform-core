@@ -26,6 +26,22 @@
 //    为什么哨兵不是可选项：网关**越界页返回 `code:0` + 空数组，不带错**（step-0 实测），
 //    信封里也**没有 `total`** ⇒ 除了「见到不满一页」没有第二个判据。
 //
+// ⚠️ **落盘前哨兵：重复粒度键**（#3231，2026-12-16）。N 页是**逐页请求、不是快照**——分页读期间
+//    源若有变更（典型：隔日作废把 `order_time` 顶到列表尾），跨页边界的行会被读两遍。
+//    2026-12-14 真机：08:50 重采 T-1..T-3 时 3120 有 2 张 12-13 的单被作废 ⇒ 天文件里 3 行重复 ⇒
+//    `fct_order_event` 粒度断言红了一整天（到次日 08:50 重采才自愈）。
+//    判据与 dbt 侧 `assert_fct_order_event_grain_unique` **同一把尺**：行级粒度
+//    `(system_book, bizday, order_no, order_detail_num)`。形态 = **违例行 → `ctl.die`(has-rows) →
+//    触发边 → sink**：不过就不换旧文件、不写收据、不写封版标记。
+//    · 为什么不用 `qa.unique` + `onFail: fail`：两者都是引擎原生件（2026-12-16 在生产同版引擎的
+//      一次性工作区里都实测过）。`qa.unique` 是懒执行，失败在 **sink 拉数时**才浮出
+//      （阶段表里 `uniq ok` / `snk error`）；本形态下 sink **根本不启动**（阶段表里没有 snk），
+//      且报错能点名重复键的个数。
+//    · 这条哨兵**只抓重复，抓不到缺行**——信封里没有 `total`（见上一条），缺行要有对照真值才能判，
+//      留在 #3231 另议。
+//    · `summ` / `msrc` 的主输入仍是 `gate`，但它们各有一条来自 `ordered` 的触发边，而 `ordered` 排在
+//      `sink` 之后 ⇒ 哨兵一响，收据与封版标记都到不了（一次性工作区实测：阶段表里只有源、违例行、哨兵）。
+//
 // ⚠️ **每条入 `ctl.merge` 的边必须用 `targetHandle: main_1..main_N`**（逐路一个）。
 //    全部挂 `main` 会被验证器判「N 路进一个端口、只读一路」，**其余静默丢弃**
 //    （2026-10-20 实测：50 路挂 `main` ⇒ 该报错；现有 12 路管线逐路 main_N ⇒ 正常）。
@@ -145,6 +161,41 @@ nodes.push(
   },
   { id: 'flatten', type: 'transform', position: { x: 560, y: 0 }, data: { ...flatten.data } },
   { id: 'gate', type: 'transform', position: { x: 800, y: 0 }, data: { ...gate.data } },
+  // ── 落盘前哨兵：重复粒度键（#3231；形态与取舍见文件头注）────────────────────────────
+  // 主输入取 **gate 之后**的行（契约闸先拦空键），判据与 dbt 侧 assert_fct_order_event_grain_unique 同尺。
+  {
+    id: 'dup',
+    type: 'transform',
+    position: { x: 800, y: 180 },
+    data: {
+      label: '重复粒度键（落盘前哨兵）',
+      componentId: 'code.sql',
+      properties: {
+        sql: [
+          'SELECT system_book, bizday, order_no, order_detail_num, count(*) AS rows_in_grain',
+          'FROM input',
+          'GROUP BY 1, 2, 3, 4',
+          'HAVING count(*) > 1',
+        ].join('\n'),
+      },
+    },
+  },
+  {
+    id: 'dupdie',
+    type: 'control',
+    position: { x: 1040, y: 180 },
+    data: {
+      label: 'dup guard (grain keys must be unique)',
+      componentId: 'ctl.die',
+      properties: {
+        condition: 'has-rows',
+        message:
+          'lemeng retail_order_line **整天重采**粒度键重复 {rows} 个' +
+          '（system_book=${ITER_ITEM_SYSTEM_BOOK} bizday=${ITER_ITEM_BIZDAY}）' +
+          '——分页读取期间源在变（#3231），本次不换旧文件、不写封版标记；等下一轮重采或手动重跑',
+      },
+    },
+  },
   {
     id: 'sink',
     type: 'sink',
@@ -246,6 +297,18 @@ const wire = (/** @type {string} */ source, /** @type {string} */ target) =>
 wire('merge', 'flatten')
 wire('flatten', 'gate')
 wire('gate', 'sink')
+// 落盘前哨兵：违例行 → 哨兵；哨兵 → sink 是**排序边**（哨兵不响，sink 才启动）。
+// sink 的数据仍来自 gate（main），多出来的是一条 trigger 入边——与 summ / msrc「main + trigger」同构。
+wire('gate', 'dup')
+wire('dup', 'dupdie')
+edges.push({
+  id: 't_dupdie_sink',
+  source: 'dupdie',
+  target: 'sink',
+  sourceHandle: 'main',
+  targetHandle: 'main',
+  data: { connectionType: 'trigger' },
+})
 wire('gate', 'summ')
 wire('sink', 'ordered')
 wire('summ', 'receipt')
@@ -287,6 +350,14 @@ const NOTE = [
   '   代价：重跑重抓（这正是 #528 想要的语义——裸回填不再重放冻结快照）。依据 issue #975。',
   '',
   '②【保留不动】96 页节点 + guard + merge + flatten + qa.contract gate + sink 分区写进 key（不开 partitionBy）。',
+  '',
+  '③【落盘前哨兵：重复粒度键（#3231，2026-12-16）】gate → dup（违例行）→ dupdie（ctl.die has-rows）→ 触发边 → sink。',
+  '   页是逐页请求、不是快照：分页读期间源有变更（典型：隔日作废把 order_time 顶到列表尾），跨页边界的行会被读两遍。',
+  '   2026-12-14 真机：08:50 重采时 3120 有 2 张 12-13 的单被作废 ⇒ 天文件 3 行重复 ⇒ fct_order_event 粒度断言红了一整天。',
+  '   哨兵一响：不换旧文件、不写收据、不写封版标记（sink 不启动 ⇒ ordered 之后的一切都到不了）。',
+  '   只抓重复、抓不到缺行（信封没有 total，缺行要有对照真值才能判——#3231 另议）。',
+  '   为什么不是 qa.unique + onFail=fail：那个是懒执行，失败在 sink 拉数时才浮出；本形态 sink 根本不启动。',
+  '   同版引擎一次性工作区实测（2026-12-16）：有重复 ⇒ rc=1、阶段表里只有源/违例行/哨兵、旧文件原样；无重复 ⇒ 全绿。',
 ]
 writeFileSync(out, JSON.stringify({ name: basename(out, '.json'), nodes, edges, _note: NOTE }, null, 1) + '\n')
 console.log(`gen-retail-day-pipeline: 写入 ${out}（${pages} 页 + ${nodes.length - pages} 个结构节点，${edges.length} 条边）`)
