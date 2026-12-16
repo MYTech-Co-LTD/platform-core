@@ -29,5 +29,8 @@ describe('桶文件运行时可加载（事故护栏）', () => {
     const barrel = await import('./public')
     expect(typeof barrel.CasdoorClient).toBe('function')
     expect(typeof barrel.normalizeScopes).toBe('function')
+    expect(typeof barrel.hashPassword).toBe('function')
+    expect(typeof barrel.verifyPasswordHash).toBe('function')
+    expect(typeof barrel.generatePassword).toBe('function')
   })
 })
