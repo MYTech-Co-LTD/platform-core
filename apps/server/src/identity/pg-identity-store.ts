@@ -11,6 +11,7 @@
 import { DatabaseError, type Pool } from 'pg'
 import {
   verifyPasswordHash,
+  type CreateAccountInput,
   type IdentityAccount,
   type IdentityGrant,
   type IdentityRole,
@@ -36,6 +37,25 @@ interface AccountRow {
   roles: string[]
 }
 
+/**
+ * 账号名、企微 ID、角色成员名的共同约束：1–64 个非空白字符，且不含 `/`
+ *（旧数据用 org/name 全形，名字里带 `/` 会被当成两段）。
+ * 存储层只守这几条硬边界，不替入口收紧字符集：ADR §4.2 说的「字母数字」是命令与控制台入口的校验，
+ * 而通讯录同步建出来的账号名就是企微 userid。
+ */
+const NAME_RE = /^[^\s/]{1,64}$/
+
+/** 旧订阅锚用户名：保留禁用（ADR §4.2） */
+export const RESERVED_ACCOUNT_NAMES: ReadonlySet<string> = new Set(['tenantsub'])
+
+function assertName(raw: string): string {
+  if (!NAME_RE.test(raw)) {
+    throw new IdentityStoreError('INVALID_INPUT', `名称不合法（1–64 个非空白字符，且不含 /）：${JSON.stringify(raw)}`)
+  }
+  if (RESERVED_ACCOUNT_NAMES.has(raw)) throw new IdentityStoreError('RESERVED_NAME', `保留名不可用：${raw}`)
+  return raw
+}
+
 const ACCOUNT_SELECT = `select a.name, a.display_name, a.wecom_userid, a.is_forbidden, a.is_platform_admin,
        coalesce((select array_agg(r.role_name order by r.role_name) from platform.account_role r
                   where r.tenant_id = a.tenant_id and r.account_name = a.name), '{}') as roles
@@ -50,6 +70,16 @@ function toAccount(r: AccountRow): IdentityAccount {
     isPlatformAdmin: r.is_platform_admin,
     wecomUserId: r.wecom_userid,
   }
+}
+
+/** 是不是 pg 的某个错误码（23505 = 唯一/检查约束，23503 = 外键） */
+function isPgError(err: unknown, code: string): boolean {
+  return err instanceof DatabaseError && err.code === code
+}
+
+/** pg 错误命中的约束名（没有则空串） */
+function pgConstraint(err: unknown): string {
+  return err instanceof DatabaseError ? (err.constraint ?? '') : ''
 }
 
 export class PgIdentityStore implements IdentityStore {
@@ -163,5 +193,52 @@ export class PgIdentityStore implements IdentityStore {
       return null
     }
     return (await verifyPasswordHash(password, row.password_hash)) ? { name: row.name } : null
+  }
+
+  async createUser(input: CreateAccountInput): Promise<void> {
+    const name = assertName(input.name)
+    const wecomUserId = input.wecomUserId === undefined ? null : input.wecomUserId
+    if (wecomUserId !== null && !NAME_RE.test(wecomUserId)) {
+      throw new IdentityStoreError('INVALID_INPUT', `企微 ID 不合法：${JSON.stringify(wecomUserId)}`)
+    }
+    try {
+      await this.#pool.query(
+        `insert into platform.account(tenant_id, name, display_name, wecom_userid, is_forbidden, created_via)
+         values ($1, $2, $3, $4, $5, $6)`,
+        [
+          await this.#tenant(),
+          name,
+          (input.displayName ?? '').trim() || name,
+          wecomUserId,
+          input.isForbidden === true,
+          input.via,
+        ],
+      )
+    } catch (err) {
+      if (isPgError(err, '23505')) {
+        if (pgConstraint(err) === 'account_wecom_uq') {
+          throw new IdentityStoreError('WECOM_ID_CONFLICT', `企微 ID 已被占用：${String(wecomUserId)}`)
+        }
+        throw new IdentityStoreError('ACCOUNT_EXISTS', `账号已存在：${name}`)
+      }
+      throw err
+    }
+  }
+
+  async setUserForbidden(name: string, forbidden: boolean): Promise<void> {
+    const { rowCount } = await this.#pool.query(
+      'update platform.account set is_forbidden = $3, updated_at = now() where tenant_id = $1 and name = $2',
+      [await this.#tenant(), name, forbidden],
+    )
+    if (rowCount === 0) throw new IdentityStoreError('ACCOUNT_NOT_FOUND', `账号不存在：${name}`)
+  }
+
+  async deleteUser(name: string): Promise<void> {
+    // 成员关系与账号授权由外键级联清理
+    const { rowCount } = await this.#pool.query(
+      'delete from platform.account where tenant_id = $1 and name = $2',
+      [await this.#tenant(), name],
+    )
+    if (rowCount === 0) throw new IdentityStoreError('ACCOUNT_NOT_FOUND', `账号不存在：${name}`)
   }
 }

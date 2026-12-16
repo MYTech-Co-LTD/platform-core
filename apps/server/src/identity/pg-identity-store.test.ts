@@ -107,6 +107,72 @@ describePg('PgIdentityStore', () => {
     })
   })
 
+  describe('账号的写', () => {
+    it('createUser：显示名缺省用账号名；禁用态缺省 false；来源落库', async () => {
+      await store.createUser({ name: 'newcomer', via: 'wecom-jit' })
+      expect(await store.getUser('newcomer')).toEqual({
+        name: 'newcomer', displayName: 'newcomer', roles: [],
+        isForbidden: false, isPlatformAdmin: false, wecomUserId: null,
+      })
+      const src = await pool.query<{ created_via: string }>(
+        'select created_via from platform.account where tenant_id = $1 and name = $2',
+        [TENANT, 'newcomer'],
+      )
+      expect(src.rows[0].created_via).toBe('wecom-jit')
+    })
+
+    it('createUser：可以带显示名、企微 ID 与禁用态', async () => {
+      await store.createUser({ name: 'synced', displayName: '同步来的人', wecomUserId: 'wx-synced', isForbidden: true, via: 'wecom-sync' })
+      expect(await store.getUser('synced')).toEqual({
+        name: 'synced', displayName: '同步来的人', roles: [],
+        isForbidden: true, isPlatformAdmin: false, wecomUserId: 'wx-synced',
+      })
+    })
+
+    it('createUser：账号已存在 → ACCOUNT_EXISTS', async () => {
+      await expectCode(store.createUser({ name: 'alice', via: 'cli' }), 'ACCOUNT_EXISTS')
+    })
+
+    it('createUser：企微 ID 已被占用 → WECOM_ID_CONFLICT（账号名本身是新的）', async () => {
+      await expectCode(store.createUser({ name: 'someone-new', wecomUserId: 'wx-alice', via: 'cli' }), 'WECOM_ID_CONFLICT')
+      expect(await store.getUser('someone-new')).toBeNull()
+    })
+
+    it('createUser：名字不合法 → INVALID_INPUT（空串、带空白、带 /、超过 64 个字符）', async () => {
+      for (const bad of ['', 'a b', 'a/b', 'x'.repeat(65)]) {
+        await expectCode(store.createUser({ name: bad, via: 'cli' }), 'INVALID_INPUT')
+      }
+    })
+
+    it('createUser：保留名 tenantsub → RESERVED_NAME', async () => {
+      await expectCode(store.createUser({ name: 'tenantsub', via: 'cli' }), 'RESERVED_NAME')
+    })
+
+    it('setUserForbidden：翻转禁用态；账号不存在 → ACCOUNT_NOT_FOUND', async () => {
+      await store.setUserForbidden('bob', true)
+      expect((await store.getUser('bob'))?.isForbidden).toBe(true)
+      await store.setUserForbidden('bob', false)
+      expect((await store.getUser('bob'))?.isForbidden).toBe(false)
+      await expectCode(store.setUserForbidden('no-such-account', true), 'ACCOUNT_NOT_FOUND')
+    })
+
+    it('deleteUser：角色成员关系与账号授权一并消失；账号不存在 → ACCOUNT_NOT_FOUND', async () => {
+      await pool.query(
+        `insert into platform.account_role(tenant_id, role_name, account_name) values ($1,'ops','bob') on conflict do nothing`,
+        [TENANT],
+      )
+      await pool.query(
+        `insert into platform.account_grant(tenant_id, code, account_name) values ($1,'ticket:view','bob') on conflict do nothing`,
+        [TENANT],
+      )
+      await store.deleteUser('bob')
+      expect(await store.getUser('bob')).toBeNull()
+      expect((await store.listRoles()).find((r) => r.name === 'ops')?.users).toEqual(['alice'])
+      expect((await store.getGrants()).find((g) => g.code === 'ticket:view')?.users).toEqual(['alice'])
+      await expectCode(store.deleteUser('bob'), 'ACCOUNT_NOT_FOUND')
+    })
+  })
+
   it('org 在 platform.tenant 里不存在 → UNKNOWN_ORG', async () => {
     await expectCode(new PgIdentityStore(pool, 'org-idp1-no-such').getUser('alice'), 'UNKNOWN_ORG')
   })
