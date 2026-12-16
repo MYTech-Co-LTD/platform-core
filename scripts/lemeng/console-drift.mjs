@@ -174,12 +174,27 @@ export function collect(cfg = {}) {
     orphans[book] = countOrphanRuns(dir).orphan
   }
   const verdicts = diffWorkspaces(repoFiles, wsFiles, orphans)
-  // 内容漂移：把「同名但不一致」并入 ① 的 detail（比逐件出 probe 省行数）
+  // 内容漂移（#3236）：**每个卷都比，不以「文件名集合」的结论为前提**。只比「仓里声明了、卷里也在」的文件——
+  // 缺的已由 ① 报过，多的（仓里没有）不是内容问题。
+  // 2026-12-16 真机：3120 卷有 3 件与仓内不一致（其中 retail.windows.l1 是 11-26 之前的版本），文件名集合却齐
+  // ⇒ 旧实现在这里对非 ERR 的结论直接 `continue` ⇒ 一路 `OK 与仓内清单一致`。文件在、内容是旧的，
+  // 正是这条探针要抓的形态里最常见的一种。
+  const repoSet = new Set(repoFiles)
   for (const v of verdicts) {
     const book = v.check.split(':')[1]
-    if (!v.detail.startsWith('ERR')) continue
-    const drift = contentDrift(repoDir, workspaces[book], wsFiles[book].filter((f) => booksFor(f)?.includes(book)))
-    if (drift.length) v.detail += `；内容漂移 ${drift.length} 件（${drift.slice(0, 3).join(',')}）`
+    const both = wsFiles[book].filter((f) => repoSet.has(f) && booksFor(f)?.includes(book))
+    const drift = contentDrift(repoDir, workspaces[book], both)
+    if (!drift.length) continue
+    const names = `内容漂移 ${drift.length} 件（${drift.slice(0, 3).join(',')}${drift.length > 3 ? '…' : ''}）`
+    if (v.detail.startsWith('ERR')) {
+      v.detail = `${v.detail}；${names}`
+      continue
+    }
+    // OK / WARN ⇒ 翻 ERR。WARN（多余）与孤儿计数原样留在这条 detail 里，不丢。
+    const kept = v.detail.startsWith('WARN') ? `另：${v.detail}` : v.detail.slice(v.detail.lastIndexOf('；') + 1)
+    v.ok = false
+    v.verdict = 'ERR'
+    v.detail = `ERR ${names}——文件在，但内容与仓内不一致（seed 没落地 / 有人手改 / 上次 seed 用的是旧清单）；${kept}`
   }
   return { repoFiles, wsFiles, verdicts, workspaces }
 }

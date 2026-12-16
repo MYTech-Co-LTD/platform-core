@@ -4,7 +4,7 @@
 // （缺失=ERR、多余=WARN、孤儿只计数）；③ 清单不可读必须响亮失败（静默跳过 = 又一次观测面黑了）。
 
 import { describe, expect, it } from 'vitest'
-import { booksFor, countOrphanRuns, diffWorkspaces } from './console-drift.mjs'
+import { booksFor, collect, countOrphanRuns, diffWorkspaces } from './console-drift.mjs'
 
 describe('#2629 console 漂移对账', () => {
   it('归属规则：#531 账套后缀 = 专属；无后缀 = 共享族；forms.* = 与本两卷无关', () => {
@@ -77,5 +77,86 @@ describe('#2629 console 漂移对账', () => {
     writeFileSync(join(ws, 'runs', 'orphan-a.json'), '[]')
     writeFileSync(join(ws, 'runs', 'orphan-b.json'), '[]')
     expect(countOrphanRuns(ws)).toEqual({ orphan: 2, total: 3 })
+  })
+})
+
+// ── #3236：内容漂移必须对每个卷都比 ─────────────────────────────────────────────────────
+// 2026-12-16 真机：3120 卷有 3 件与仓内不一致（其中 retail.windows.l1 是 11-26 之前的版本），文件名集合却齐
+// ⇒ 旧实现只对「名字集合已是 ERR」的卷比内容 ⇒ 一路 `OK 与仓内清单一致`。
+describe('#3236 内容漂移：文件名齐、内容不同也必须判 ERR', () => {
+  interface Fix {
+    repo: string
+    ws: Record<'3120' | '64188', string>
+    putRepo: (name: string, body: string) => void
+    putWs: (book: '3120' | '64188', name: string, body: string) => void
+  }
+  function mk(): Fix {
+    const { mkdtempSync, mkdirSync, writeFileSync } = require('node:fs') as typeof import('node:fs')
+    const tmpdir = require('node:os').tmpdir() as string
+    const { join } = require('node:path') as typeof import('node:path')
+    const repo = mkdtempSync(join(tmpdir, 'cd-repo-'))
+    const ws = { 3120: mkdtempSync(join(tmpdir, 'cd-ws3120-')), 64188: mkdtempSync(join(tmpdir, 'cd-ws64188-')) }
+    for (const d of Object.values(ws)) mkdirSync(join(d, 'pipelines'))
+    return {
+      repo,
+      ws,
+      putRepo: (name, body) => writeFileSync(join(repo, name), body),
+      putWs: (book, name, body) => writeFileSync(join(ws[book], 'pipelines', name), body),
+    }
+  }
+  const declare = (f: Fix) => {
+    f.putRepo('shared.json', '{"v":1}')
+    f.putRepo('x.3120.json', '{"a":1}')
+    // 64188 卷始终干净：它只该有共享族
+    f.putWs('64188', 'shared.json', '{"v":1}')
+  }
+
+  it('★ 名字集合一致、但有一件内容与仓内不同 ⇒ ERR，detail 点名件数与文件', () => {
+    const f = mk()
+    declare(f)
+    f.putWs('3120', 'shared.json', '{"v":0}') // 内容漂移
+    f.putWs('3120', 'x.3120.json', '{"a":1}')
+    const { verdicts } = collect({ repoDir: f.repo, workspaces: f.ws })
+    expect(verdicts.map((v) => v.check)).toEqual(['console_drift:3120', 'console_drift:64188'])
+    expect(verdicts[0].ok).toBe(false)
+    expect(verdicts[0].verdict).toBe('ERR')
+    expect(verdicts[0].detail).toContain('ERR 内容漂移 1 件（shared.json）')
+    expect(verdicts[0].detail).toContain('extra=0') // 多余/孤儿计数不丢
+    expect(verdicts[0].detail).not.toContain('OK 与仓内清单一致')
+    expect(verdicts[1].detail).toContain('OK 与仓内清单一致') // 另一个卷不受牵连
+  })
+
+  it('内容逐字节一致 ⇒ 仍然 OK（不误报）', () => {
+    const f = mk()
+    declare(f)
+    f.putWs('3120', 'shared.json', '{"v":1}')
+    f.putWs('3120', 'x.3120.json', '{"a":1}')
+    const { verdicts } = collect({ repoDir: f.repo, workspaces: f.ws })
+    expect(verdicts.every((v) => v.ok)).toBe(true)
+    expect(verdicts.every((v) => v.verdict === undefined)).toBe(true)
+  })
+
+  it('多余（WARN）+ 内容漂移 ⇒ ERR，两样都留在 detail 里；多余件不算内容漂移', () => {
+    const f = mk()
+    declare(f)
+    f.putWs('3120', 'shared.json', '{"v":0}')
+    f.putWs('3120', 'x.3120.json', '{"a":1}')
+    f.putWs('3120', 'tmp.exp.json', '{}') // 仓里没有 = 多余，不是内容漂移
+    const { verdicts } = collect({ repoDir: f.repo, workspaces: f.ws })
+    expect(verdicts[0].verdict).toBe('ERR')
+    expect(verdicts[0].detail).toContain('内容漂移 1 件（shared.json）')
+    expect(verdicts[0].detail).not.toContain('tmp.exp.json）')
+    expect(verdicts[0].detail).toContain('另：WARN 卷内多出 1 个')
+    expect(verdicts[0].detail).toContain('extra=1')
+  })
+
+  it('缺件 + 内容漂移 ⇒ 一条 ERR 同时报两样', () => {
+    const f = mk()
+    declare(f)
+    f.putWs('3120', 'shared.json', '{"v":0}') // 漂移；x.3120.json 缺
+    const { verdicts } = collect({ repoDir: f.repo, workspaces: f.ws })
+    expect(verdicts[0].ok).toBe(false)
+    expect(verdicts[0].detail).toContain('卷内缺 1/')
+    expect(verdicts[0].detail).toContain('；内容漂移 1 件（shared.json）')
   })
 })
