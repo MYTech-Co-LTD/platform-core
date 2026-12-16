@@ -161,12 +161,12 @@ create table if not exists platform.account_role (
   role_name    text not null,
   account_name text not null,
   primary key (tenant_id, role_name, account_name),
-  foreign key (tenant_id, role_name)    references platform.role(tenant_id, name)    on delete cascade,
+  foreign key (tenant_id, role_name)    references platform.role(tenant_id, name)    on delete restrict,
   foreign key (tenant_id, account_name) references platform.account(tenant_id, name) on delete cascade
 );
 
 -- 授权拆两张表、都带真外键，不共用一张「主体多态」表：
--- 删账号时它的授权随外键级联消失；角色还有授权时删不掉（restrict），不靠代码里「先查后删」。
+-- 删账号时它的成员关系与授权随外键级联消失；角色还有成员或授权时删不掉（restrict），不靠代码里「先查后删」（§6 第 5 条）。
 create table if not exists platform.account_grant (
   tenant_id    int  not null references platform.tenant(id) on delete cascade,
   code         text not null,
