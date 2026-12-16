@@ -223,6 +223,7 @@ inventory 的可变面只有 T-2（l0 每小时）+ T-3（catchup）⇒ **10 天
 | 2026-11-26 | 对账台账归口 + 当夜自愈 + 对账档挪夜间 | ✅ PR #2891 / #2895 / #2897 | ① `recon_run` 从主档移到对账档（主档超时不再连坐台账）；② 新增 `data.recon_ledger_guard`（CST 04:30，判据与断言 ⑪ 同一 SQL，缺行才重建 ≈35s）；③ 对账档 11:45 → **03:30**（#2792 挪夜间时漏改的化石排班，白天那轮 ~500s 全史 CTAS 正撞 ETag）。**生产验证**：11-27 04:30 首跑 `RECON_LEDGER_GUARD_OK missing=0`；台账 bizday 推到 11-24；主档回到 17.5 分钟 |
 | 2026-11-25 | 部署僵尸 running 行 | ✅ 本 PR（#2835） | `publish_dims` 部署被杀后行停留 22 分钟占槽（启动对账兜不住「executor 没重启」）；改为 runner 心跳：executor 每 10s 写 `platform.job_heartbeat`，`reapStale` 对「心跳过期 5 分钟」的 running 行直接 timeout（不再等 2×timeout）；有据可依的过期才回收，无心跳的旧 runner 仍走 2×timeout |
 | 2026-12-03 | CR5 月度 mart 改表 + 月度对账族（#3038） | ✅ 本 PR | `fct_purchase_concentration` 由增量(60d)/1h 车道改为**表物化**（增量窗无法履行「type-1 维变即历史重述」：11 月孤儿 `(未映射)` 桶 + 8/5 月部门错分实测）；对账移出日窗口族（24→23），新增 `data.dbt_audit_month`（已封版月窗口，CST 08:00）；门禁补 grain 两条（窗口族禁月度聚合 / 月度族必须非增量+用月宏） |
+| 2026-12-16 | 商品月榜近两个月增量进 `retail_derived` item_sale 块 | ✅ 本 PR | 目标看板商品 TOP 榜原读每天 02:49 全量重建的 `mart_item_code_monthly`（金额最多滞后一天）；「当月做视图」实测不可行（`fct_retail_item_sale` 773 万行无索引：首次 5.3 s / 再跑 0.68 s）。新增增量模型 `mart_item_code_month_open`（与日档表同一个口径宏、带下界）搭 :07 那一块，排在 `fct_retail_item_sale` 之后；指标读生效视图。设计见 `2026-12-16-goal-live-compute-design.md` §9.2 |
 
 ## §6 变更记录
 
@@ -230,6 +231,7 @@ inventory 的可变面只有 T-2（l0 每小时）+ T-3（catchup）⇒ **10 天
 |---|---|---|
 | 2026-11-24 | 建立本路线图，P0/P0.5/P1/P1.5/P2 分档 | 内容过多，先立导航面防跑偏 |
 | 2026-12-03 | 1h 车道移出 `fct_purchase_concentration`（#3038） | 改表物化后不再是增量模型；A4 门禁「table 模型塞进增量车道」会判红；当月 CR5 刷新由每小时改为每日 02:30（月度比率，无小时级 SLA/探针依赖） |
+| 2026-12-16 | 1h 车道 `retail_derived` 进入 `mart_item_code_month_open` | 目标看板商品 TOP 榜要从日档变小时级；视图现算实测不可行（773 万行无索引，0.7–5 s/查询），只能物化。它读 `fct_retail_item_sale`（本车道）+ `fct_transfer_item`（transfer 车道，:29）+ `fct_retail_item_profit`（daily_report，09:10）⇒ 三条腿的新鲜度取各自上游；每轮多约 6 秒（首轮建表 14 秒；执行器实测）。车道落账会多写它上游 staging 的水位行 |
 
 ## §7 详细设计指针
 
