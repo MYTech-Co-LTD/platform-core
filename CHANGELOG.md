@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.448.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.3...v0.448.4) - 2026-12-16
+- 【修复】lemeng: 节点级重试只认本轮自己的失败名单（rc=0 不读共享 run_results） ([#3232](https://github.com/MYTech-Co-LTD/platform-core/pull/3232), [80fb398](https://github.com/MYTech-Co-LTD/platform-core/commit/80fb398f9124bd3f8a7fa5d2d310b294ad3dede2))
+
+
 ## [0.448.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.2...v0.448.3) - 2026-12-16
 - 【修复】lemeng: 月度对账等排队中的 run，触发撞单飞 409 时等锁重试 ([#3233](https://github.com/MYTech-Co-LTD/platform-core/pull/3233), [1581e15](https://github.com/MYTech-Co-LTD/platform-core/commit/1581e1506130717c696560125c61bca4e34bc2e5))
 
