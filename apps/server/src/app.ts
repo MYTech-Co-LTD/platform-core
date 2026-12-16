@@ -155,7 +155,13 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
     casdoorFor: casdoorFactory,
     pool,
   })
-  console.info(`[boot] 身份源=${config.identitySource}（PLATFORM_IDENTITY_SOURCE；casdoor = 经适配器走现有 Casdoor，platform = 平台库）`)
+  // 启动日志打印当前身份源（ADR §8.1）——部署后在容器日志里看这一行，就知道这个实例走的是哪条路。
+  // 切到 platform 是需要人确认的大事（导入与比对要先做完），所以用 warn。
+  if (config.identitySource === 'platform') {
+    console.warn('[boot] 身份源=platform（PLATFORM_IDENTITY_SOURCE）：鉴权链路改读平台库——确认已按 ADR §8.3 完成导入与比对')
+  } else {
+    console.info('[boot] 身份源=casdoor（PLATFORM_IDENTITY_SOURCE 未设置或取 casdoor）：鉴权链路经适配器走现有 Casdoor')
+  }
 
   // ② demo 种子（SEED_DEMO=1；幂等收敛，重跑安全）。**必须先于装载**：装载器的权限码
   //    供给按 platform.tenant 取租户 org，全新库上租户还不存在时会一个码都建不出来
