@@ -29,6 +29,7 @@
 //   docker exec -w /app openship-platform-core-shanhai-server node_modules/.bin/tsx \
 //     scripts/lemeng/publish-dims.mjs
 import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
 
 const SCRIPT_NAME = 'publish-dims'
 
@@ -114,6 +115,166 @@ function monthBoundSql(alias, month) {
   const [y, m] = month.split('-').map(Number)
   const next = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
   return `and ${alias}.bizday >= date '${month}' and ${alias}.bizday < date '${next}'`
+}
+
+/**
+ * 构造 dim_settlement_order_line 的取价面查询（一次取全含未映射行，拆分在 JS 侧做）。
+ *
+ * ⚠️ `union all` 按**列位置**对齐 ⇒ MO / WO 两分支的 SELECT 列序必须逐位一致。
+ *    2026-12-02 #3009 加 lot_no/item_unit 时 WO 把新列插在 line_key 之前 ⇒ WO 行整体错位，
+ *    line_key 取到单位（如「个」）⇒ 同单同商品多行撞主键 dim_settlement_order_line_pkey，
+ *    发布事务回滚（#3022 / PR #3023）。改列时两分支一起改，publish-dims.test.ts 的列对齐
+ *    回归用例会兜底。
+ *
+ * ⚠️ node-pg 对**空 values 数组**退回简单查询协议 ⇒ SQL 里的 $1 会报「there is no parameter $1」
+ *    （2026-10-10 真机首跑实测——override 表空时必踩）。空表时改用恒假的内联子查询，不带参数。
+ * @param {{ hasOverride: boolean }} opts
+ * @returns {string}
+ */
+export function buildFaceSql({ hasOverride }) {
+  const ovJoin = hasOverride
+    ? `left join (select unnest($1::text[]) as client_fid, unnest($2::text[]) as store_code) ov
+             on ov.client_fid = w.client_fid`
+    : `left join (select ''::text as client_fid, ''::text as store_code where false) ov
+             on ov.client_fid = w.client_fid`
+  return `with wo_mapped as (
+         select w.org,
+                w.client_fid,
+                coalesce(ov.store_code,
+                  (select b.code from staging.stg_lemeng_client c
+                     join staging.stg_lemeng_branch b
+                       on b.name = c.client_name
+                      and b.snapshot = (select max(snapshot) from staging.stg_lemeng_branch)
+                    where c.client_fid = w.client_fid
+                      and c.snapshot = (select max(snapshot) from staging.stg_lemeng_client)
+                    order by b.system_book asc limit 1)) as store_code,
+                (select b.name from staging.stg_lemeng_client c
+                     join staging.stg_lemeng_branch b
+                       on b.name = c.client_name
+                      and b.snapshot = (select max(snapshot) from staging.stg_lemeng_branch)
+                    where c.client_fid = w.client_fid
+                      and c.snapshot = (select max(snapshot) from staging.stg_lemeng_client)
+                    order by b.system_book asc limit 1) as store_name,
+                w.order_no, w.item_code, w.item_name, w.order_detail_num,
+                w.quantity, w.money,
+                round(w.money / nullif(w.quantity, 0) * 100)::bigint as price_minor,
+                w.bizday::text as bizday, w.create_time, w.lot_number, w.item_unit
+           from staging.stg_lemeng_wholesale_out w
+           ${ovJoin}
+          where w.state_code = 3 and w.money is not null and w.money > 0
+            and w.quantity is not null and w.quantity > 0
+       )
+       select t.org,
+              'transfer' as source,
+              max(b.code) as store_code,
+              max(t.branch_name) as store_name,
+              t.order_no,
+              min(t.bizday)::text as order_bizday,
+              max(t.create_time) as order_time,
+              t.item_code,
+              max(t.item_name) as item_name,
+              -- 批次号（2026-12-02）：源 staging 有 lot_number，但一单同商品可能跨批次 ⇒ 去重聚合；
+              -- 空串映射成 NULL，避免出现「L1、、L2」。
+              string_agg(distinct nullif(t.lot_number, ''), '、') as lot_no,
+              max(t.item_unit) as item_unit,
+              coalesce(t.item_grade_num, 0)::text as line_key,
+              sum(t.quantity) as quantity,
+              sum(t.out_money) as money,
+              round(sum(t.out_money) / nullif(sum(t.quantity), 0) * 100)::bigint as price_minor,
+              null::text as client_fid
+         from staging.stg_lemeng_transfer_out t
+         left join staging.stg_lemeng_branch b
+           on b.system_book = t.system_book and b.branch_num = t.branch_num
+          and b.snapshot = (select max(snapshot) from staging.stg_lemeng_branch)
+        where t.state_code = 3 and t.out_money is not null and t.out_money > 0
+        group by t.org, t.order_no, t.item_code, coalesce(t.item_grade_num, 0)
+       having sum(t.quantity) > 0
+       union all
+       select m.org,
+              'wholesale' as source,
+              m.store_code, m.store_name, m.order_no, m.bizday, m.create_time,
+              -- ⚠️ 列顺序必须与上面的 MO 分支逐位一致（union all 按位置对齐）：
+              -- item_code, item_name, lot_no, item_unit, line_key, ...
+              m.item_code, m.item_name, m.lot_number as lot_no, m.item_unit,
+              m.order_detail_num::text as line_key,
+              m.quantity, m.money, m.price_minor, m.client_fid
+         from wo_mapped m`
+}
+
+/**
+ * 找出 dim_settlement_order_line 主键 (org, order_no, item_code, line_key) 重复的行组，
+ * 并按 source 组合归因（不吞重复：调用方 assertFaceKeysUnique 会拒绝写入）。
+ *
+ * 为什么在 insert 前显式查（#3022 复盘）：PG 的 23505 只说「某一行 already exists」，
+ * 看不出重复是源侧 staging 本就有多行、还是 union 列错位把单位塞进 line_key，也看不到组数。
+ * 归类：
+ *   · wholesale            ⇒ 上游 stg_lemeng_wholesale_out 同单同行多行（源侧/跨分区重复落盘）；
+ *   · transfer             ⇒ MO 分支聚合失效（group by 键与 line_key 不一致）；
+ *   · transfer+wholesale   ⇒ MO/WO 单号空间相撞或 union 列错位（契约破坏）。
+ *
+ * @param {readonly { source: string, org: string, order_no: string, item_code: string, line_key: string }[]} rows
+ * @returns {{ duplicateGroupCount: number, duplicateRowCount: number, groupsBySources: Record<string, number>, samples: Array<{ key: string, count: number, sources: string[] }> }}
+ */
+export function findDuplicateFaceKeys(rows) {
+  /** @type {Map<string, { count: number, sources: Set<string>, label: string }>} */
+  const groups = new Map()
+  for (const r of rows) {
+    const parts = [String(r.org), String(r.order_no), String(r.item_code), String(r.line_key)]
+    const key = JSON.stringify(parts)
+    const g = groups.get(key)
+    if (g) {
+      g.count += 1
+      g.sources.add(String(r.source))
+    } else {
+      groups.set(key, {
+        count: 1,
+        sources: new Set([String(r.source)]),
+        label: `(${parts.join(', ')})`,
+      })
+    }
+  }
+  /** @type {Record<string, number>} */
+  const groupsBySources = {}
+  /** @type {Array<{ key: string, count: number, sources: string[] }>} */
+  const samples = []
+  let duplicateRowCount = 0
+  for (const g of groups.values()) {
+    if (g.count < 2) continue
+    const sources = [...g.sources].sort()
+    const combo = sources.join('+')
+    groupsBySources[combo] = (groupsBySources[combo] ?? 0) + 1
+    duplicateRowCount += g.count
+    samples.push({ key: g.label, count: g.count, sources })
+  }
+  samples.sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
+  return {
+    duplicateGroupCount: samples.length,
+    duplicateRowCount,
+    groupsBySources,
+    samples: samples.slice(0, 10),
+  }
+}
+
+/**
+ * 发布前硬闸：主键重复即抛错（调用点在开启写事务之前；只报错不静默去重/不吞行）。
+ * @param {readonly { source: string, org: string, order_no: string, item_code: string, line_key: string }[]} rows
+ * @returns {void}
+ */
+export function assertFaceKeysUnique(rows) {
+  const dup = findDuplicateFaceKeys(rows)
+  if (dup.duplicateGroupCount === 0) return
+  const breakdown = Object.entries(dup.groupsBySources)
+    .map(([sources, n]) => `${sources}=${n}`)
+    .join('，')
+  const samples = dup.samples.map((s) => `${s.key} ×${s.count}`).join('；')
+  throw new Error(
+    `dim_settlement_order_line 主键 (org, order_no, item_code, line_key) 重复 ${dup.duplicateGroupCount} 组`
+    + `（涉及 ${dup.duplicateRowCount} 行；按 source：${breakdown}）—— 拒绝写入。`
+    + `排查：wholesale 组 ⇒ 源侧 stg_lemeng_wholesale_out 同单同行多行（查同 order_no/order_detail_num 是否跨 bizday 重复）；`
+    + `transfer 组 ⇒ MO 分支聚合失效（group by 与 line_key 不一致）；`
+    + `transfer+wholesale 组 ⇒ MO*/WO* 单号空间相撞或 union 列错位（line_key 取到非行号值）。`
+    + `示例：${samples}`,
+  )
 }
 
 async function main() {
@@ -546,79 +707,12 @@ async function main() {
     )
     const ovFids = overrideRows.rows.map((/** @type {{ client_fid: string }} */ r) => String(r.client_fid))
     const ovCodes = overrideRows.rows.map((/** @type {{ store_code: string }} */ r) => String(r.store_code))
-    // ⚠️ node-pg 对**空 values 数组**退回简单查询协议 ⇒ SQL 里的 $1 会报「there is no parameter $1」
-    //    （2026-10-10 真机首跑实测——override 表空时必踩）。空表时改用恒假的内联子查询，不带参数。
-    const ovJoin = ovFids.length > 0
-      ? `left join (select unnest($1::text[]) as client_fid, unnest($2::text[]) as store_code) ov
-             on ov.client_fid = w.client_fid`
-      : `left join (select ''::text as client_fid, ''::text as store_code where false) ov
-             on ov.client_fid = w.client_fid`
+    // SQL 构造与 union 列对齐说明见 buildFaceSql（#3022 事故：按列位置对齐，错位会撞主键）。
     const faceRows = await warehouse.query(
-      `with wo_mapped as (
-         select w.org,
-                w.client_fid,
-                coalesce(ov.store_code,
-                  (select b.code from staging.stg_lemeng_client c
-                     join staging.stg_lemeng_branch b
-                       on b.name = c.client_name
-                      and b.snapshot = (select max(snapshot) from staging.stg_lemeng_branch)
-                    where c.client_fid = w.client_fid
-                      and c.snapshot = (select max(snapshot) from staging.stg_lemeng_client)
-                    order by b.system_book asc limit 1)) as store_code,
-                (select b.name from staging.stg_lemeng_client c
-                     join staging.stg_lemeng_branch b
-                       on b.name = c.client_name
-                      and b.snapshot = (select max(snapshot) from staging.stg_lemeng_branch)
-                    where c.client_fid = w.client_fid
-                      and c.snapshot = (select max(snapshot) from staging.stg_lemeng_client)
-                    order by b.system_book asc limit 1) as store_name,
-                w.order_no, w.item_code, w.item_name, w.order_detail_num,
-                w.quantity, w.money,
-                round(w.money / nullif(w.quantity, 0) * 100)::bigint as price_minor,
-                w.bizday::text as bizday, w.create_time, w.lot_number, w.item_unit
-           from staging.stg_lemeng_wholesale_out w
-           ${ovJoin}
-          where w.state_code = 3 and w.money is not null and w.money > 0
-            and w.quantity is not null and w.quantity > 0
-       )
-       select t.org,
-              'transfer' as source,
-              max(b.code) as store_code,
-              max(t.branch_name) as store_name,
-              t.order_no,
-              min(t.bizday)::text as order_bizday,
-              max(t.create_time) as order_time,
-              t.item_code,
-              max(t.item_name) as item_name,
-              -- 批次号（2026-12-02）：源 staging 有 lot_number，但一单同商品可能跨批次 ⇒ 去重聚合；
-              -- 空串映射成 NULL，避免出现「L1、、L2」。
-              string_agg(distinct nullif(t.lot_number, ''), '、') as lot_no,
-              max(t.item_unit) as item_unit,
-              coalesce(t.item_grade_num, 0)::text as line_key,
-              sum(t.quantity) as quantity,
-              sum(t.out_money) as money,
-              round(sum(t.out_money) / nullif(sum(t.quantity), 0) * 100)::bigint as price_minor,
-              null::text as client_fid
-         from staging.stg_lemeng_transfer_out t
-         left join staging.stg_lemeng_branch b
-           on b.system_book = t.system_book and b.branch_num = t.branch_num
-          and b.snapshot = (select max(snapshot) from staging.stg_lemeng_branch)
-        where t.state_code = 3 and t.out_money is not null and t.out_money > 0
-        group by t.org, t.order_no, t.item_code, coalesce(t.item_grade_num, 0)
-       having sum(t.quantity) > 0
-       union all
-       select m.org,
-              'wholesale' as source,
-              m.store_code, m.store_name, m.order_no, m.bizday, m.create_time,
-              -- ⚠️ 列顺序必须与上面的 MO 分支逐位一致（union all 按位置对齐）：
-              -- item_code, item_name, lot_no, item_unit, line_key, ...
-              m.item_code, m.item_name, m.lot_number as lot_no, m.item_unit,
-              m.order_detail_num::text as line_key,
-              m.quantity, m.money, m.price_minor, m.client_fid
-         from wo_mapped m`,
+      buildFaceSql({ hasOverride: ovFids.length > 0 }),
       ovFids.length > 0 ? [ovFids, ovCodes] : undefined,
     )
-    /** @type {{ source: string, store_code: string | null, store_name: string | null, order_no: string, order_bizday: string, order_time: string | null, item_code: string, item_name: string | null, lot_no: string | null, item_unit: string | null, line_key: string, quantity: string | number | null, money: string | number | null, price_minor: string | number, client_fid: string | null }[]} */
+    /** @type {{ org: string, source: string, store_code: string | null, store_name: string | null, order_no: string, order_bizday: string, order_time: string | null, item_code: string, item_name: string | null, lot_no: string | null, item_unit: string | null, line_key: string, quantity: string | number | null, money: string | number | null, price_minor: string | number, client_fid: string | null }[]} */
     const faceRowsAll = faceRows.rows
     const unmappedFids = [...new Set(faceRowsAll
       .filter((/** @type {any} */ r) => r.source === 'wholesale' && r.store_code === null && r.client_fid !== null)
@@ -628,6 +722,8 @@ async function main() {
       console.error(`${SCRIPT_NAME}: 🔴 未映射批发客户 ${unmappedFids.length} 个（涉及 ${unmappedRowCount} 行不进取价面）：${unmappedFids.join(', ')} —— 处置：data.client_store_override 补一行（client_fid→store_code），或核客户档案名与门店维名是否漂移（spec §5；消费端 PRICE_NOT_FOUND 兜底，发布不阻断）`)
     }
     const faceInsertable = faceRowsAll.filter((/** @type {any} */ r) => r.store_code !== null)
+    // 主键重复归因硬闸：在开启写事务前拦下（不吞重复、不静默去重），直接报 source 归因（#3255）。
+    assertFaceKeysUnique(faceInsertable)
     await platform.query('begin')
     try {
       await platform.query('delete from data.dim_settlement_order_line')
@@ -685,7 +781,10 @@ async function main() {
   }
 }
 
-main().catch((/** @type {unknown} */ e) => {
-  console.error(`${SCRIPT_NAME}: ${e instanceof Error ? e.message : String(e)}`)
-  process.exit(1)
-})
+// 仅作为脚本执行时跑 main；被测试 import（publish-dims.test.ts）时不触发连接/退出。
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((/** @type {unknown} */ e) => {
+    console.error(`${SCRIPT_NAME}: ${e instanceof Error ? e.message : String(e)}`)
+    process.exit(1)
+  })
+}
