@@ -2019,7 +2019,7 @@ DATABASE_URL='postgres://platform:platform@127.0.0.1:5432/platform_identity_p1' 
 
 Expected: 逐包一行、共 14 行，全以 `✓` 开头，接着 `test-all: 14 个包全绿`；随后守卫单测的末尾是 `Test Files  96 passed`，退出码 0。本机约 3 分钟（`data` 包最慢）。包数与守卫用例数会随 main 漂移——判据是「没有 `✗`、退出码 0」。
 
-一族已知的负载敏感用例：`@platform/server` 里的 `routes/auth-wecom.test.ts` 有六条以 `★` 开头、「…自己把…推满 ⇒ 第 N+1 次…」的限速用例，各要连打 300 次上游。机器忙时其中会有一条报 `Test timed out in 5000ms`，哪一条不固定（单独跑每条只要约 0.3 秒；演练与正式执行的四遍全量里红过两遍，是两条不同的）。**只有这一族的用例红**的时候，单独重跑 server 包确认：
+一族已知的负载敏感用例：`@platform/server` 里的 `routes/auth-wecom.test.ts` 有六条以 `★` 开头、「…自己把…推满 ⇒ 第 N+1 次…」的限速用例，各要连打 300 次上游。机器忙时其中会有一条报 `Test timed out in 5000ms`，哪一条不固定（单独跑每条只要几十到两百毫秒；演练与正式执行的五遍全量里红过两遍，是两条不同的；在未含本改动的 main 上同样复现，红的是同族第三条）。**只有这一族的用例红**的时候，单独重跑 server 包确认：
 
 ```bash
 DATABASE_URL='postgres://platform:platform@127.0.0.1:5432/platform_identity_p1' pnpm --filter @platform/server test
