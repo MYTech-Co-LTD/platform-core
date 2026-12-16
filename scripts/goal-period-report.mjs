@@ -99,9 +99,18 @@ export function latestPriorPeriod(periods, period) {
   return best
 }
 
-/** 目标看板实例标题（方案无关，按期一张）。 @param {string} period */
-export function dashboardTitle(period) {
+/** 换装前（2026-12-16 之前）目标看板实例的标题：既有实例还叫这个名字，查找时兜底用。 @param {string} period */
+export function legacyDashboardTitle(period) {
   return `目标看板 · ${period}`
+}
+
+/**
+ * 目标看板实例标题：`<月>月<方案名>`（P4-1 对齐 data-analysis 的「12月经营指标」）。
+ * @param {string} period
+ * @param {string} label 方案名
+ */
+export function dashboardTitle(period, label) {
+  return `${Number(period.slice(5))}月${label}`
 }
 
 /**
@@ -113,7 +122,7 @@ export function dashboardTitle(period) {
  */
 export function resolveInstance(scheme, period, templateId) {
   if (templateId === DASHBOARD_TEMPLATE_ID) {
-    return { templateId: DASHBOARD_TEMPLATE_ID, title: dashboardTitle(period) }
+    return { templateId: DASHBOARD_TEMPLATE_ID, title: dashboardTitle(period, scheme.label) }
   }
   const resolved = templateId === TEMPLATE_ID || templateId === ALL_TEMPLATE_ID
     ? templateId
@@ -153,6 +162,35 @@ async function findReportByTitle(pool, org, title) {
 }
 
 /**
+ * 按「目标期 → 报表」的挂接找既有实例（P4-1 起）：标题规则变过（`目标看板 · <期>` → `<月>月<方案名>`），
+ * 只按标题找会把既有实例认成「不存在」而新建第二张。挂接在 goal_period.report_id（linkPeriodReport 写）。
+ * @param {any} pool
+ * @param {string} org
+ * @param {string} schemeKey
+ * @param {string} period
+ */
+async function findLinkedReport(pool, org, schemeKey, period) {
+  const { rows } = await pool.query(
+    `select r.id, r.published_version_id
+       from goals.goal_period p
+       join data.reports r on r.id = p.report_id
+      where p.org = $1 and p.scheme_key = $2 and p.period = $3 and p.report_id is not null
+      limit 1`,
+    [org, schemeKey, period],
+  )
+  return rows[0] ?? null
+}
+
+/**
+ * `--period <YYYY-MM>`：只处理指名的期（先重发已封版的期验收新样子、再发当月）；不给就全处理。
+ * @param {string | undefined} wanted
+ * @param {string} period
+ */
+export function wantPeriod(wanted, period) {
+  return wanted === undefined || wanted === period
+}
+
+/**
  * 把报表实例 id 写回目标期（控制面字段；报表本体仍在 data）。
  * 幂等：同一期重复跑写同一个 id。
  * @param {any} pool
@@ -176,13 +214,18 @@ export async function linkPeriodReport(pool, org, schemeKey, period, reportId) {
  * @param {string} period
  * @param {{apply: boolean, sources: ReadonlySet<string>|null, republish?: boolean, templateId?: string}} opts
  *   `republish`：已发布的实例也按当前模板重写 spec 并再发布一版（模板/语义升级用；缺省不动已发布）。
- *   `templateId`：缺省按 scheme 推导旧模板；`goal_dashboard_p1` 走 P1b 新看板（标题/槽位固定）。
+ *   `templateId`：缺省按 scheme 推导旧模板；`goal_dashboard_p1` 走目标看板（标题 = `<月>月<方案名>`、槽位固定）。
  * @returns {Promise<{title: string, status: string, id?: string, detail?: string}>}
  */
 export async function ensurePeriodReport(pool, scheme, period, { apply, sources, republish = false, templateId }) {
   const instance = resolveInstance(scheme, period, templateId)
   const title = instance.title
-  const existing = await findReportByTitle(pool, scheme.org, title)
+  // 目标看板：先按挂接找，再按新标题、旧标题兜底；其余模板照旧只按标题找。
+  const existing = instance.templateId === DASHBOARD_TEMPLATE_ID
+    ? (await findLinkedReport(pool, scheme.org, scheme.key, period))
+      ?? (await findReportByTitle(pool, scheme.org, title))
+      ?? (await findReportByTitle(pool, scheme.org, legacyDashboardTitle(period)))
+    : await findReportByTitle(pool, scheme.org, title)
   if (existing?.published_version_id != null && !republish) {
     if (apply) await linkPeriodReport(pool, scheme.org, scheme.key, period, existing.id)
     return { title, status: 'skipped-exists-published', id: existing.id }
@@ -266,6 +309,11 @@ async function main() {
   const apply = process.argv.includes('--apply')
   const republish = process.argv.includes('--republish')
   const templateId = argValue('--template')
+  const period = argValue('--period')
+  if (period !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) {
+    console.error(`goal-period-report: --period 要是 YYYY-MM，收到 ${period}`)
+    return 2
+  }
   if (templateId !== undefined && ![TEMPLATE_ID, ALL_TEMPLATE_ID, DASHBOARD_TEMPLATE_ID].includes(templateId)) {
     console.error(`goal-period-report: 未知模板 ${templateId}`)
     return 2
@@ -298,6 +346,7 @@ async function main() {
         sourcesByOrg.set(scheme.org, await loadAdoptedSources(pool, scheme.org))
       }
       for (const p of rows) {
+        if (!wantPeriod(period, p.period)) continue
         const r = await ensurePeriodReport(pool, scheme, p.period, {
           apply, republish, templateId, sources: sourcesByOrg.get(scheme.org) ?? null,
         })

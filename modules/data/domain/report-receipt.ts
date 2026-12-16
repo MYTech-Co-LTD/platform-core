@@ -17,6 +17,7 @@ import { runQuery, type QueryDeps } from './query-service'
 import { runDetailQuery } from './drill'
 import { formatValue } from './report-format'
 import type { KpiPanel } from './report-spec'
+import type { ValueFormat } from './value-formats'
 
 export interface ReceiptSeriesRow {
   /** 业务日（YYYY-MM-DD）。 */
@@ -54,8 +55,8 @@ export interface ReportReceipt {
     /** 口径射程与排除项（L1 的 scope_note）；未声明为 null。 */
     scopeNote: string | null
     caliber: 'certified' | 'draft'
-    /** 数值格式（W4 xlsx 导出用）：currency/percent/number。 */
-    format: 'currency' | 'number' | 'percent'
+    /** 数值格式（W4 xlsx 导出用）：见 value-formats.ts 的闭集。 */
+    format: ValueFormat
   }
   window: { from: string; to: string; mode: 'day' | 'range' }
   scope: { branchNum: string | null; args: Record<string, unknown> }

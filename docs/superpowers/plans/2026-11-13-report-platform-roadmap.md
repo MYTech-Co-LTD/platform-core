@@ -205,6 +205,7 @@
 | R4 | 已完成 | 2026-11-13 | 2026-11-15 | issue #2099 | 第一增量：`runQuery` 主计划/合计接入结果缓存（键 = SQL + 数据版本，仅真执行器启用，命中回包 `cached:true`）。**同请求内并发去重**已交付（`single-flight`，#2101；与缓存互补）。**跨面板查询合并**已交付（#2170：请求体逐字相同只发一次并扇出；对比基线同样按 body 去重）。**事实包查询去重与构建观测**已交付（#2195：同 metricId+args+slicing 一次构建内只执行一次；`report_facts_stats` 日志给 p95 基线用）。**facts p95 分项基线**已交付（#2214：`narrative_runs.facts_ms` + `factsP95Ms` + 面板显示）。**全链路查询 p95 面板**已交付（#2237：`query_audit.duration_ms` + `/reports/query-stats` + 管理面「查询性能」卡片）。**批量查询端点**已交付（#2257：`/query/batch` 一页报表 1 个请求，逐条同链 runQuery、逐条 status）。R4 出口判据全部达成。 |
 | R5 | 已完成 | 2026-11-13 | 2026-11-14 | issue #2103 | 第一增量：**叙事运行台账**（048，每次尝试一行）+ `GET /reports/narrative-stats`（回退率/p95/按版本按天）+ **20 条叙事金标**进 unit。**运维面板与阈值**已交付（#2174：越界率/缓存命中率 + 服务端 `NARRATIVE_SLO`/`breaches` + 报表页「AI 叙事质量」卡片）。**金标扩到模板必含段**已交付（#2201：overview/root_cause/daily_review/无数据四类段落契约 + 模板数字必须过白名单；顺带修门店编号未入白名单）。**叙事质量数据面探针**已交付（#2233：`narrative-health-probe.py` 读 `narrative_runs` 按 SLO 判红 → `data_plane_probes` → 桥送企微；阈值与 TS 正典 CI 机械比对）。job 已落机（`custom:JqgXcImPng0HY7pw`，每小时 :23）；反向测试 2026-11-14 通过（合成 ERR 落 OO + 桥投递 1 条 errcode 0）+ 手动 run OK。 |
 | R6 | 进行中 | 2026-11-13 | — | issue #2110 | 第一增量：**发布前可见面预览**（`GET /reports/:id/publish-preview` + 发布 Modal 摘要/提示）。**`report_versions` 库级不可变已交付**（#2192：049 触发器拒 UPDATE，DELETE 保留——回收报表要级联删版本，软删另案）。**报表访问台账与 30 天零访问提醒**已交付（#2210：`report_views` UPSERT + `GET /reports/stale` + console 提醒；只提醒不自动归档）。待办：发布队列与线上 commit 对照（需 OpenShip 控制面支持，另案） |
+| P4 目标看板呈现对齐 | 进行中 | 2026-12-16 | — | issue #3263 · spec `2026-12-16-goal-dashboard-ui-parity-design.md`（v2）· **P4-1 PR #3268**（页头 / KPI 卡 / 表格 / 目标看板模板换装；证据：`pnpm typecheck`、`data` 全量测试、`test:guard` 通过，单测清单见 PR） | 对齐 data-analysis 目标看板的呈现与交互（页头 / KPI 卡 / 表格 / 下钻 / 导出 / 手机端），分 5 个 PR。先复用 R3 / R4 已交付的原语（L2 token、`runDetailQuery`、带 `exported` 事件的导出端点），再补最小新增。P4-1 先做探针、结论与订正记入计划（副标题 range 检查移到 lint；`periodSpanOf` 全跨度）。P4-2…P4-5 待做。 |
 
 **状态取值**：`未开始` / `进行中` / `已完成` / `部分完成(见偏离)` / `已取消(见变更记录)`。
 **偏离登记**：任何缩水、跳过、延后，写进「偏离与备注」列——不许静默丢。
@@ -214,6 +215,7 @@
 | 日期 | 变更 | 原因 |
 |---|---|---|
 | 2026-11-13 | 初版：R0–R6、N1–N5、五条硬规则、L0–L5 自由度阶梯 | 用户诉求：指标层已有 AMD W0–W8，补齐组合语义/生成验收/呈现性能；并明确「自由度可控地增长」 |
+| 2026-12-16 | 新增波次 P4：目标看板呈现与交互对齐 data-analysis | 用户要求「一模一样」；`2026-12-04` / `2026-12-05` 两份目标看板 spec 把呈现类条目（相对进度着色、日榜日期选择器、导出/图片/分享）延后，本次接手 |
 
 ## §13 开工 / 收工清单
 

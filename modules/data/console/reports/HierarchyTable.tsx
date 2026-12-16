@@ -16,16 +16,14 @@ import { hierarchyLevelBodiesOf } from '../../domain/report-query'
 import { batchResultOf, mergeMeasureResults, type OkResult, type PanelResult } from '../../domain/report-view-result'
 import type { HierarchyTablePanel as HierarchyPanel } from '../../domain/report-spec'
 import { formatValue } from '../../domain/report-format'
+import { measureCellOf } from './cells'
 import { useIsMobile } from '../lib/useIsMobile'
 import { apiSend, messageOf } from '../lib/api'
 
-const GREEN = '#0FA958'
-const RED = '#E5484D'
-
 /** 列头 tooltip：只给口径不是自明的列（规则细节进 tooltip，不常驻版面——DESIGN.md Copy Discipline）。 */
 const COLUMN_HINT: Readonly<Record<string, string>> = {
-  当日销售金额: '期内最新一个完整数据日的销售额（不含物化当天）',
-  当日配送金额: '期内最新一个完整数据日的配送额（不含物化当天）',
+  当天销售金额: '期内最新一个有数日的销售额（今天有数就是今天至今）',
+  最新一日配送金额: '配送的数次日早上才到：这里显示期内最新一个有数日的配送额',
   剩余日均销售目标: '（销售目标 − 销售金额）÷ 剩余天数（至少 1 天）',
   剩余日均配送目标: '（配送目标 − 配送金额）÷ 剩余天数（至少 1 天）',
   配销比目标: '配送目标 ÷ 销售目标',
@@ -65,13 +63,19 @@ async function loadLevel(panel: HierarchyPanel, li: number, args: Record<string,
 const isBlank = (v: unknown): boolean => v === null || v === undefined || v === ''
 
 export function HierarchyTable({
-  panel, args, onSettled,
+  panel, args, onSettled, paces, emptyText = '-', compact = false,
 }: {
   panel: HierarchyPanel
   /** 与页面查询同源的 args（ReportView 用 panelArgsOf 装配好传入）。 */
   args: Record<string, unknown>
   /** 首层落定（成功或失败）后调一次——「打印全部」的就绪判据。 */
   onSettled?: () => void
+  /** 时间进度（P4-1）：指标 id → 值；由页面统一取一次，层级表自己不为它发请求。 */
+  paces?: Record<string, number | null>
+  /** 缺值文案（P4-1）。 */
+  emptyText?: string
+  /** 紧凑密度（P4-1）：缩进 24px、内容区最高 448px（表头吸顶）。 */
+  compact?: boolean
 }) {
   const isMobile = useIsMobile()
   const [states, setStates] = useState<Record<number, PanelResult | undefined>>({})
@@ -150,12 +154,12 @@ export function HierarchyTable({
 
   const columns: TableProps<HierarchyNode>['columns'] = [
     {
-      title: '战区 / 小区 / 门店', key: '__label', fixed: 'left',
+      title: panel.labelColumn ?? '战区 / 小区 / 门店', key: '__label', fixed: 'left',
       render: (_: unknown, node) => {
         const canDrill = node.depth + 1 < panel.levels.length && !nextUnavailable(node.depth)
         const isOpen = expanded.has(node.key)
         return (
-          <div style={{ paddingLeft: node.depth * 20, display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
+          <div style={{ paddingLeft: node.depth * (compact ? 24 : 20), display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' }}>
             {canDrill ? (
               <Button type="text" size="small" aria-label={isOpen ? '收起' : '展开'} aria-expanded={isOpen} onClick={() => toggle(node)}>
                 {isOpen ? '▾' : '▸'}
@@ -176,14 +180,21 @@ export function HierarchyTable({
       key: `m${mi}`, align: 'right' as const,
       render: (_: unknown, node: HierarchyNode) => {
         const raw = node.values[mi]
-        // 各层列形状一致（写侧已校验）⇒ 格式与颜色语义取**该层自己的**度量声明。
+        // 各层列形状一致（写侧已校验）⇒ 格式与着色取**该层自己的**度量声明。
+        // 单元格呈现只有一个实现（cells.ts，与普通表格共用）；时间进度由页面统一取。
         const own = panel.levels[node.depth]!.measures[mi]!
-        const num = typeof raw === 'number' ? raw : Number(raw)
-        const text = isBlank(raw) ? '-' : Number.isFinite(num) ? formatValue(num, own.format ?? 'number') : String(raw)
-        const color = own.colorSemantics === 'target' && own.target !== undefined && !isBlank(raw) && Number.isFinite(num)
-          ? (num >= own.target ? GREEN : RED)
-          : undefined
-        return <span style={color === undefined ? undefined : { color }}>{text}</span>
+        const cell = measureCellOf(raw, own, {
+          emptyText,
+          ...(own.tone?.kind === 'pace' ? { pace: paces?.[own.tone.paceMetricId] ?? null } : {}),
+          ...(own.tone?.kind === 'vs_target'
+            ? { row: Object.fromEntries(panel.levels[node.depth]!.measures.map((m, xi) => {
+                const v = node.values[xi]
+                const n = typeof v === 'number' ? v : Number(v)
+                return [m.label ?? m.metricId, isBlank(v) || !Number.isFinite(n) ? null : n]
+              })) }
+            : {}),
+        })
+        return cell.color === undefined ? cell.text : <span style={{ color: cell.color }}>{cell.text}</span>
       },
     })),
     ...(isMobile ? [{
@@ -199,7 +210,8 @@ export function HierarchyTable({
       {notice}
       <div data-testid="hierarchy-table" style={{ overflowX: 'auto' }}>
         <Table<HierarchyNode>
-          size="small" rowKey="key" pagination={false} scroll={{ x: 'max-content' }}
+          size="small" rowKey="key" pagination={false}
+          scroll={compact ? { x: 'max-content', y: 448 } : { x: 'max-content' }}
           locale={{ emptyText: '这一期还没有目标数据' }}
           dataSource={rows} columns={columns}
         />
@@ -222,7 +234,7 @@ export function HierarchyTable({
             size="small" pagination={false} showHeader={false} rowKey="k"
             dataSource={panel.levels[detail.depth]!.measures.map((m, mi) => ({
               k: m.label ?? m.metricId,
-              v: isBlank(detail.values[mi]) ? '-' : formatValue(Number(detail.values[mi]), m.format ?? 'number'),
+              v: isBlank(detail.values[mi]) ? emptyText : formatValue(Number(detail.values[mi]), m.format ?? 'number', m.decimals),
             }))}
             columns={[{ dataIndex: 'k' }, { dataIndex: 'v', align: 'right' as const }]}
           />

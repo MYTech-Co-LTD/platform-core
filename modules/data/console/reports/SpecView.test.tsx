@@ -38,6 +38,7 @@ import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import SpecView from './SpecView'
+import { resetTotalCache } from './kpi-totals'
 import { ECHARTS_REGISTRY } from './ReportView'
 import { KpiCard } from './KpiCard'
 import { QUERY_BATCH_MAX } from '../../domain/report-batch'
@@ -57,7 +58,7 @@ interface Panel {
   focus?: 'overview'
   metricId?: string
   denominatorMetricId?: string
-  format?: 'currency' | 'number' | 'percent'
+  format?: 'currency' | 'number' | 'percent' | 'currency_wan' | 'wan'
   compare?: 'auto' | 'prev_period' | 'prev_month' | 'none'
   goodDirection?: 'up' | 'down' | 'none'
   timeScoped?: boolean
@@ -85,17 +86,30 @@ interface Panel {
   }>
   /** 多页归属（R3）；缺省第 1 页。 */
   page?: number
+  /** P4-1 呈现字段（只用到的键）。 */
+  decimals?: number
+  columnLabels?: Record<string, string>
+  hide?: string[]
+  summary?: 'total'
+  footerRow?: { column: string; equals: string }
+  rowOrder?: string[]
+  labelColumn?: string
   content?: string
   /** 多度量宽表（W1/W2）：列定义（测试夹具只需这几个键）。 */
   measures?: Array<{
     metricId: string
     label?: string
-    format?: 'currency' | 'number' | 'percent'
+    format?: 'currency' | 'number' | 'percent' | 'currency_wan' | 'wan'
     target?: number
     colorSemantics?: 'target'
+    decimals?: number
+    muted?: boolean
+    tone?: { kind: 'pace'; paceMetricId: string } | { kind: 'vs_target'; targetLabel: string }
+      | { kind: 'vs_floor'; floor: number } | { kind: 'below_floor'; floor: number } | { kind: 'negative' }
   }>
 }
 interface SpecFixture {
+  presentation?: Record<string, unknown>
   period?: { mode: 'month' | 'last_7_days' | 'day' | 'custom'; month?: string; day?: string; from?: string; to?: string }
   /** 多页（R3）：页清单；面板用 `page` 归属（缺省第 1 页）。 */
   pages?: Array<{ title?: string }>
@@ -206,6 +220,8 @@ beforeEach(() => {
   calls.length = 0
   m.mockReset()
   mInit.mockClear()
+  // 合计缓存是模块级的（30s）：用例之间清掉，否则「某个指标只查一次」的断言会读到上一个用例的回包。
+  resetTotalCache()
 })
 afterEach(() => {
   cleanup()
@@ -1278,5 +1294,100 @@ describe('层级表接入报表页（P2）', () => {
     renderView()
     expect(await screen.findByText('东部战区')).toBeInTheDocument()
     expect(queryBodies().map((b) => b.metricId)).toEqual(['wz:sale'])
+  })
+})
+
+describe('表格呈现（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.4）', () => {
+  const brand = (over: Record<string, unknown> = {}) => ({
+    chart: 'table' as const, title: '品牌×指标', dims: ['brand_name'], span: 24,
+    slice: { dimensions: ['brand_name'] },
+    columnLabels: { brand_name: '品牌' }, hide: ['system_book'], summary: 'total' as const,
+    measures: [
+      { metricId: 'm:rate', label: '销售完成率', format: 'percent' as const, decimals: 1, tone: { kind: 'pace' as const, paceMetricId: 'm:pace' } },
+      { metricId: 'm:amt', label: '销售金额', format: 'currency_wan' as const },
+    ],
+    ...over,
+  })
+  const q = {
+    'm:rate': { columns: ['system_book', 'brand_name', 'value'], rows: [['3120', '熊喵鲜生', 0.274], ['64188', '品品甜', null]], total: 0.26 },
+    'm:amt': { columns: ['system_book', 'brand_name', 'value'], rows: [['3120', '熊喵鲜生', 2_184_000], ['64188', '品品甜', 199_000]], total: 2_382_000 },
+    'm:pace': { columns: ['value'], rows: [[0.516]], total: 0.516 },
+  }
+  const heads = () => [...document.querySelectorAll('.ant-table-thead th')].map((th) => th.textContent)
+  const bodyTexts = () => [...document.querySelectorAll('.ant-table-tbody tr.ant-table-row')]
+    .map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent).join(' | '))
+  const summaryTexts = () => [...document.querySelectorAll('.ant-table-summary tr')]
+    .map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent).join(' | '))
+
+  it('★ 隐藏列不渲染；列显示名生效；缺值用报表声明的文案；数字右对齐', async () => {
+    stub({ presentation: { emptyText: '—', density: 'compact' }, panels: [brand()] }, q, new Set())
+    renderView()
+    expect(await screen.findByText('熊喵鲜生')).toBeInTheDocument()
+    expect(heads()).toEqual(['品牌', '销售完成率', '销售金额'])
+    expect(screen.queryByText('system_book')).toBeNull()
+    expect(bodyTexts()).toEqual(['熊喵鲜生 | 27.4% | ¥218.4万', '品品甜 | — | ¥19.9万'])
+    // 度量列右对齐（antd 6 用内联 text-align），维度列不动
+    expect([...document.querySelectorAll<HTMLElement>('.ant-table-thead th')].map((th) => th.style.textAlign)).toEqual(['', 'right', 'right'])
+    expect(document.querySelector('.data-report')).toHaveClass('data-report-compact')
+  })
+
+  it('★ 合计行：末行「合计」，各度量列显示回包的 total；信任行不再重复合计', async () => {
+    stub({ presentation: { emptyText: '—' }, panels: [brand()] }, q, new Set())
+    renderView()
+    await screen.findByText('熊喵鲜生')
+    await screen.findByText('合计')
+    expect(summaryTexts()).toEqual(['合计 | 26.0% | ¥238.2万'])
+    // 信任行只剩它该说的（新鲜度等）；没有别的内容时整行不渲染
+    expect(screen.queryByTestId('trust-line')?.textContent ?? '').not.toContain('合计')
+  })
+
+  it('★ 按时间进度着色：0.27 ÷ 0.516 ⇒ 红；时间进度全页只查一次；合计随同一条查询带回', async () => {
+    stub({ panels: [brand()] }, q, new Set())
+    renderView()
+    const cell = await screen.findByText('27.4%')
+    await waitFor(() => expect(['#E5484D', 'rgb(229, 72, 77)']).toContain(cell.style.color))
+    expect(queryBodies().filter((b) => b.metricId === 'm:pace')).toHaveLength(1)
+    expect(queryBodies().filter((b) => b.metricId === 'm:rate')[0]).toMatchObject({ total: true })
+  })
+
+  it('★ footerRow：把「合计」数据行挪到表尾，正文不再出现它', async () => {
+    const cat = {
+      chart: 'table' as const, title: '类别', dims: ['category'], span: 24, slice: { dimensions: ['category'] },
+      footerRow: { column: 'category', equals: '合计' },
+      measures: [{ metricId: 'm:cat', label: '出库金额', format: 'currency_wan' as const }],
+    }
+    stub({ presentation: { density: 'compact' }, panels: [cat] },
+      { 'm:cat': { columns: ['category', 'value'], rows: [['水果', 1_000_000], ['合计', 1_800_000], ['标品', 800_000]] } }, new Set())
+    renderView()
+    await screen.findByText('水果')
+    expect(bodyTexts()).toEqual(['水果 | ¥100.0万', '标品 | ¥80.0万'])
+    expect(summaryTexts()).toEqual(['合计 | ¥180.0万'])
+  })
+
+  it('★ rowOrder：正文按声明的先后排，没列到的排其后；只影响展示、不进请求体', async () => {
+    const cat = {
+      chart: 'table' as const, title: '类别', dims: ['category'], span: 24,
+      rowOrder: ['水果', '耗材'],
+      measures: [{ metricId: 'm:cat', label: '出库金额', format: 'currency_wan' as const }],
+    }
+    stub({ panels: [cat] },
+      { 'm:cat': { columns: ['category', 'value'], rows: [['标品', 3], ['其他', 9], ['耗材', 2], ['水果', 1]] } }, new Set())
+    renderView()
+    await screen.findByText('水果')
+    expect(bodyTexts()).toEqual(['水果 | ¥1', '耗材 | ¥2', '标品 | ¥3', '其他 | ¥9'])
+    expect(queryBodies()[0]).toEqual({ metricId: 'm:cat', args: {}, dimensions: ['category'] })
+  })
+
+  it('不带新字段的宽表：表头原样、请求体不带 total、不查时间进度、没有表尾（旧报表逐字不变）', async () => {
+    const { columnLabels: _cl, hide: _h, summary: _s, ...plain } = brand()
+    const { tone: _t, decimals: _d, ...rate } = plain.measures[0]
+    stub({ panels: [{ ...plain, measures: [rate, { ...plain.measures[1], format: 'currency' as const }] }] }, q, new Set())
+    renderView()
+    await screen.findByText('熊喵鲜生')
+    expect(heads()).toEqual(['system_book', 'brand_name', '销售完成率', '销售金额'])
+    expect(queryBodies().every((b) => !('total' in b))).toBe(true)
+    expect(queryBodies().some((b) => b.metricId === 'm:pace')).toBe(false)
+    expect(document.querySelector('.ant-table-summary')).toBeNull()
+    expect(screen.getByText('¥2,184,000.00')).toBeInTheDocument()
   })
 })

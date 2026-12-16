@@ -27,6 +27,11 @@ describe('IR v2：解析与扁平化等价', () => {
   const cases: Array<{ name: string; v2: unknown; v1: unknown }> = [
     { name: 'kpi + line 共用数据集', v2: v2(), v1: v1() },
     {
+      name: '报表级 presentation 原样透传（P4-1）',
+      v2: v2({ presentation: { periodBar: false, print: false, density: 'compact', emptyText: '—' } }),
+      v1: v1({ presentation: { periodBar: false, print: false, density: 'compact', emptyText: '—' } }),
+    },
+    {
       name: 'kpi 带对比与方向',
       v2: v2({ blocks: [{ type: 'kpi', dataset: 'sales', title: '营业额', format: 'currency', compare: 'prev_month', compareYoY: true, goodDirection: 'up', span: 8 }] }),
       v1: v1({ panels: [{ chart: 'kpi', title: '营业额', metricId: 'm:sales', format: 'currency', args: { branch_num: '92' }, compare: 'prev_month', compareYoY: true, goodDirection: 'up', span: 8 }] }),

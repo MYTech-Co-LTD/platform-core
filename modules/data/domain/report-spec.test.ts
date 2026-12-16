@@ -612,3 +612,124 @@ describe('排行榜 topN（P3 S2）', () => {
     expect(codesOf({ panels: [{ ...base, topN: 5, expandable: {} }] })).toContain('TOPN_CONFLICTS_WITH_EXPANDABLE')
   })
 })
+
+describe('呈现字段（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.1）', () => {
+  const codesOf = (input: unknown): string[] => {
+    const parsed = ReportSpecSchema.safeParse(input)
+    return parsed.success ? [] : parsed.error.issues.map((i) => i.message)
+  }
+  const kpi = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    chart: 'kpi', title: '门店零售金额完成率', metricId: 'm:actual', denominatorMetricId: 'm:target', args: {},
+    format: 'percent', decimals: 1, compare: 'none', goodDirection: 'none', span: 4, timeScoped: true,
+    badge: true, hover: true, receipt: 'hover',
+    subLine: '{{metric:m:actual|fmt:wan}} / {{metric:m:target|fmt:wan}} · 进度 {{metric:m:pace|fmt:percent|decimals:0}}',
+    tone: { kind: 'pace', paceMetricId: 'm:pace' },
+    ...extra,
+  })
+
+  it('KPI 的徽标 / 副行 / 着色 / 悬停通过，解析后原样保留', () => {
+    const out = parseReportSpec({ panels: [kpi()] })
+    expect(out.ok).toBe(true)
+    if (!out.ok) return
+    expect(out.spec.panels[0]).toMatchObject({
+      badge: true, hover: true, receipt: 'hover', decimals: 1, tone: { kind: 'pace', paceMetricId: 'm:pace' },
+    })
+  })
+
+  it('★ 副行 token 语法不合法 ⇒ KPI_SUBLINE_TOKEN_INVALID', () => {
+    expect(codesOf({ panels: [kpi({ subLine: '{{metric:m:actual|fmt:money}}' })] }).some((c) => c.startsWith('KPI_SUBLINE_TOKEN_INVALID'))).toBe(true)
+    expect(codesOf({ panels: [kpi({ subLine: '进度 {{pace}}' })] }).some((c) => c.startsWith('KPI_SUBLINE_TOKEN_INVALID'))).toBe(true)
+  })
+
+  it('★ 副行只能引用报表内的指标；时间进度经 tone 声明后才算在报表里', () => {
+    expect(codesOf({ panels: [kpi({ tone: undefined })] })).toContain('KPI_SUBLINE_METRIC_NOT_IN_REPORT: m:pace')
+    expect(parseReportSpec({ panels: [kpi()] }).ok).toBe(true)
+  })
+
+  const table = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    chart: 'table', title: '品牌×指标', dims: ['brand_name'], args: {}, span: 24, timeScoped: true,
+    slice: { dimensions: ['brand_name'], total: true },
+    columnLabels: { brand_name: '品牌' }, hide: ['system_book'], summary: 'total',
+    measures: [
+      { metricId: 'm:amt', label: '销售金额', format: 'currency_wan', decimals: 0, tone: { kind: 'pace', paceMetricId: 'm:pace' } },
+      { metricId: 'm:ratio', label: '配销比', format: 'percent', decimals: 0, tone: { kind: 'vs_target', targetLabel: '配销比目标' } },
+      { metricId: 'm:ratio_t', label: '配销比目标', format: 'percent', muted: true },
+      { metricId: 'm:margin', label: '毛利率', format: 'percent', tone: { kind: 'below_floor', floor: 0.12 } },
+      { metricId: 'm:margin2', label: '毛利率2', format: 'percent', tone: { kind: 'vs_floor', floor: 0.12 } },
+      { metricId: 'm:rem', label: '剩余日均', format: 'currency_wan', tone: { kind: 'negative' } },
+    ],
+    ...extra,
+  })
+
+  it('表格的列显示名 / 隐藏列 / 合计行 / 五种着色通过并保留', () => {
+    const out = parseReportSpec({ panels: [table()] })
+    expect(out.ok).toBe(true)
+    if (!out.ok) return
+    const p = out.spec.panels[0]
+    expect(p).toMatchObject({ columnLabels: { brand_name: '品牌' }, hide: ['system_book'], summary: 'total' })
+    expect(parseReportSpec({ panels: [table({ rowOrder: ['甲', '乙'] })] }).ok).toBe(true)
+    expect(codesOf({ panels: [table({ rowOrder: [] })] })).not.toEqual([])
+  })
+
+  it('★ vs_target 的目标列头必须是同表的另一列 ⇒ TONE_TARGET_LABEL_NOT_FOUND', () => {
+    const t = table() as { measures: Array<Record<string, unknown>> }
+    const measures = t.measures.map((m, i) => (i === 1 ? { ...m, tone: { kind: 'vs_target', targetLabel: '不存在的列' } } : m))
+    expect(codesOf({ panels: [table({ measures })] })).toContain('TONE_TARGET_LABEL_NOT_FOUND')
+  })
+
+  it('★ footerRow 的列必须是分组维 ⇒ FOOTER_ROW_COLUMN_NOT_DIM；是分组维则通过', () => {
+    expect(codesOf({ panels: [table({ footerRow: { column: '不是分组维', equals: '合计' } })] })).toContain('FOOTER_ROW_COLUMN_NOT_DIM')
+    // 分组维上的表尾行合法
+    expect(parseReportSpec({ panels: [table({ footerRow: { column: 'brand_name', equals: '合计' } })] }).ok).toBe(true)
+    const cat = { chart: 'table', title: '类别', dims: ['category'], args: {}, footerRow: { column: 'category', equals: '合计' },
+      measures: [{ metricId: 'm:amt', label: '出库金额', format: 'currency_wan' }] }
+    expect(parseReportSpec({ panels: [cat] }).ok).toBe(true)
+  })
+
+  it('层级表的首列标题可改（labelColumn）', () => {
+    const tree = {
+      chart: 'hierarchy_table', title: '门店', args: {}, labelColumn: '大区名称',
+      levels: [
+        { level: 'war_zone', dims: ['region_l1'], measures: [{ metricId: 'm:amt', label: '销售金额', format: 'currency_wan' as const, tone: { kind: 'pace' as const, paceMetricId: 'm:pace' } }] },
+        { level: 'store', dims: ['region_l1', 'branch_num'], measures: [{ metricId: 'm:amt', label: '销售金额', format: 'currency_wan' as const, tone: { kind: 'pace' as const, paceMetricId: 'm:pace' } }] },
+      ],
+    }
+    const out = parseReportSpec({ panels: [tree] })
+    expect(out.ok).toBe(true)
+    if (!out.ok) return
+    expect(out.spec.panels[0]).toMatchObject({ labelColumn: '大区名称' })
+  })
+
+  it('presentation：页头 / 关切换条 / 关打印 / 紧凑密度 / 空值文案', () => {
+    const spec = {
+      period: { mode: 'month', month: '2026-12' },
+      presentation: {
+        header: { badge: 'period', subtitle: ['range', 'data_updated', 'last_collected'], back: { label: '目标', href: '/console/goals' } },
+        periodBar: false, print: false, monitor: 'header', density: 'compact', emptyText: '—',
+      },
+      panels: [kpi()],
+    }
+    expect(parseReportSpec(spec).ok).toBe(true)
+    // 模板编译时还没有 period（期由生成器后挂）⇒ schema 不拦「副标题含 range 但暂无 period」；
+    // 由语义 lint 在发布前给 warn（HEADER_RANGE_WITHOUT_PERIOD），见 report-lint.test.ts。
+    expect(parseReportSpec({ ...spec, period: undefined }).ok).toBe(true)
+  })
+
+  it('★ presentation 的白名单：未知键、站外返回链接、未知徽标一律拒', () => {
+    const base = { period: { mode: 'month', month: '2026-12' }, panels: [kpi()] }
+    for (const bad of [
+      { periodBar: false, css: 'body{}' },
+      { density: 'ultra' },
+      { monitor: 'sidebar' },
+      { header: { badge: 'goal_state' } },
+      { header: { back: { label: 'x', href: 'https://evil.example' } } },
+      { header: { back: { label: 'x', href: '//evil.example' } } },
+    ]) {
+      expect(parseReportSpec({ ...base, presentation: bad }).ok, JSON.stringify(bad)).toBe(false)
+    }
+  })
+
+  it('不带任何呈现字段的旧规格照常通过（新能力默认关闭）', () => {
+    expect(parseReportSpec(ok).ok).toBe(true)
+  })
+})

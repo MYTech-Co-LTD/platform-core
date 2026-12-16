@@ -1,0 +1,129 @@
+/* report-presentation.css — 报表观看面的呈现选项（P4-1，设计 2026-12-16-goal-dashboard-ui-parity）。
+ *
+ * 只作用于带呈现类的报表容器，不污染 console 其他页面；不声明对应选项的报表一个类都不挂、逐像素不变。
+ * ⚠️ 这里不是「任意 CSS 后门」（路线图 L5 永不做）：类名与取值都是代码常量，报表 spec 只能选开 / 关。
+ */
+
+/* ── KPI 卡：副行、状态徽标、悬停卡 ─────────────────────────────────────────────────────────── */
+
+.data-report-kpi-subline {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #6B7280;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-report-kpi-badge {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+/* 悬停卡：与老系统一致，电脑端悬停浮出；触屏（hover: none）不出，避免点一下卡就弹一层挡住下面的板。 */
+.data-report-kpi-hovercard {
+  display: none;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  z-index: 30;
+  min-width: 140px;
+  padding: 8px 12px;
+  background: #fff;
+  border: 1px solid #EBEDF0;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(27, 28, 30, 0.08);
+  font-size: 12px;
+  line-height: 1.9;
+  color: #1B1C1E;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (hover: hover) {
+  .data-report-kpi-hoverable:hover .data-report-kpi-hovercard,
+  .data-report-kpi-hoverable:focus-within .data-report-kpi-hovercard {
+    display: block;
+  }
+}
+
+/* 打印时悬停卡不出现（它本来也不在版面上）。 */
+@media print {
+  .data-report-kpi-hovercard {
+    display: none !important;
+  }
+}
+
+/* ── 紧凑密度（presentation.density = compact）──────────────────────────────────────────────
+ * 对齐 data-analysis 的表格观感：字号 12、行高约 33px、数字等宽。不声明这个选项的报表不受影响。
+ * DESIGN.md 的行高 52 是 console 列表页的规格；报表观看面按 2026-12-16 的决策记录走紧凑档。 */
+.data-report-compact .ant-table {
+  font-size: 12px;
+}
+
+.data-report-compact .ant-table-tbody > tr > td,
+.data-report-compact .ant-table-thead > tr > th,
+.data-report-compact .ant-table-summary > tr > td {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+
+.data-report-compact .ant-table-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 合计行 / 表尾行：顶边线 + 浅灰底 + 中等字重（老系统的合计行样式）。 */
+.data-report .ant-table-summary > tr.data-report-summary-row > td {
+  background: #FAFBFC;
+  border-top: 1px solid #EBEDF0;
+  font-weight: 500;
+  color: #1B1C1E;
+}
+
+/* 表尾行里的度量列右对齐（表头是 antd 的 column-right，单元格在 Summary 里要自己对齐）。 */
+.data-report .ant-table-summary > tr > td.data-report-num {
+  text-align: right;
+}
+
+/* ── 独立页页头（presentation.header）────────────────────────────────────────────────────── */
+.data-report-header {
+  margin-bottom: 12px;
+}
+
+.data-report-back {
+  font-size: 12px;
+  line-height: 18px;
+  color: #6B7280;
+  text-decoration: none;
+}
+
+.data-report-back:hover {
+  color: #1B1C1E;
+}
+
+.data-report-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.data-report-period-badge {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.data-report-subtitle {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #6B7280;
+  font-variant-numeric: tabular-nums;
+}

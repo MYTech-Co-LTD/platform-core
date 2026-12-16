@@ -4,12 +4,19 @@
 // （ok/denied/error、多度量外连接）。两处各写一份，语义迟早漂移（W1 的教训）。
 // 纯函数、无 React/无 IO。
 /** 一条查询的信任信号面（/query 回包里能出现的那几个字段；缺席 = 不展示）。 */
+import type { ValueFormat } from './value-formats'
 export interface TrustSignals {
   truncated: boolean
   masking?: Record<string, string>
   data_as_of?: unknown
   freshness_line?: string
   total?: string | number | null
+  /** 合计行（P4-1）：各度量列的合计，键 = 列头；该列没有合计 ⇒ null。只有声明了合计的多度量表才有。 */
+  totals?: Record<string, number | string | null>
+  /** 最新有数日（`YYYY-MM-DD`）；指标没声明来源时缺席。 */
+  watermark?: string
+  /** 该指标来源的最新物化时间（`YYYY-MM-DD HH:mm`，北京时间）；与 watermark 同进同出。 */
+  materialized_at?: string
 }
 
 /** 一个面板的查询结局。denied 单列一类：它不是错误，是「这条口径对这个租户不可见」（spec：看不见）。 */
@@ -49,7 +56,7 @@ export function okResultOf(b: unknown): OkResult {
  *     全部列都无 total 时不显示合计（缺席 = 没有，不编）。
  */
 export function mergeMeasureResults(
-  measures: ReadonlyArray<{ metricId: string; label?: string; format?: 'currency' | 'number' | 'percent' }>,
+  measures: ReadonlyArray<{ metricId: string; label?: string; format?: ValueFormat }>,
   parts: PanelResult[],
 ): PanelResult {
   if (parts.some((r) => r.kind === 'denied')) return { kind: 'denied' }
@@ -101,7 +108,10 @@ export function mergeMeasureResults(
     ...(masking !== undefined ? { masking } : {}),
     ...(dataAsOf !== undefined ? { data_as_of: dataAsOf } : {}),
     ...(freshness !== undefined ? { freshness_line: freshness } : {}),
-    ...(total !== undefined ? { total } : {}),
+    // 合计行（P4-1）：结构化 totals 与给信任行用的 total 字符串同进同出——数逐字来自各列自己的回包，这里只重排。
+    ...(total !== undefined
+      ? { total, totals: Object.fromEntries(measures.map((_m, i) => [labels[i]!, totals[i] === undefined ? null : totals[i]])) }
+      : {}),
   }
 }
 

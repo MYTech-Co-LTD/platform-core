@@ -147,7 +147,7 @@ export async function resolveTextTokens(
     const cur = await queryOf(token, token.metricId, token.window ?? 'range')
     if (!cur.ok) return cur
     if (token.kind === 'metric') {
-      text = text.replaceAll(token.raw, formatValue(cur.v.value, fmt))
+      text = text.replaceAll(token.raw, formatValue(cur.v.value, fmt, token.decimals))
       continue
     }
     // delta：当前窗口 − 对比窗口；比率指标由 formatDelta 给百分点（pp），与 KPI 卡同一条口径。

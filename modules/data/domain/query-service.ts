@@ -333,6 +333,11 @@ export interface QueryOk {
    */
   freshness_line?: string
   /**
+   * 该指标来源的最新物化时间（P4-1：`YYYY-MM-DD HH:mm`，北京时间）。与上面三字段同进同出（同一行里带出）：
+   * 报表页头的「数据更新 / 最近查询」用它，不为它另发请求。
+   */
+  materialized_at?: string
+  /**
    * 值级脱敏面（spec §5.3，P2 T2）：本响应中生效的「列 → 记号」（`round:1000` / `nullify`；
    * 整值掩码键为 `<value>`）。**仅当有掩码实际生效才在场**（空则不出现该键，与
    * `total?` / `freshness_*?` 同风格——缺席 = 原值）。消费方据此如实说明「这个数是脱敏后的」，
@@ -577,7 +582,7 @@ export async function runQuery(
   // 绝不反噬主查询（try/catch 包死，同 data_as_of）。metric 从已加载的合并词表取（同一行
   // 已过授权与裁剪，这里只是把它的链路声明读出来）。
   let freshnessFace:
-    | { watermark: string; freshness_status: FreshnessStatus; freshness_line: string }
+    | { watermark: string; freshness_status: FreshnessStatus; freshness_line: string; materializedAt: string }
     | undefined
   const metricRow = catalog.find((m) => m.id === metricId)
   const relations = metricRow === undefined ? [] : freshnessRelationsOf(metricRow)
@@ -594,7 +599,12 @@ export async function runQuery(
         const status = typeof metricRow?.slaDays === 'number'
           ? freshnessStatusOf(w, metricRow.slaDays, today)
           : 'unknown'
-        freshnessFace = { watermark: w, freshness_status: status, freshness_line: freshnessLineOf(status, w, matAt, today) }
+        // P4-1：同一行里顺手带出物化时间（`YYYY-MM-DD HH:mm`，北京时间）——报表页头的「数据更新 / 最近查询」用，
+        // 不为它另发请求。
+        freshnessFace = {
+          watermark: w, freshness_status: status, freshness_line: freshnessLineOf(status, w, matAt, today),
+          materializedAt: `${DATA_AS_OF_DATE_FMT.format(matAt)} ${DATA_AS_OF_TIME_FMT.format(matAt).slice(0, 5)}`,
+        }
       }
     } catch {
       // load_log 缺表/缺列 / 仓库未配 ⇒ 链路三字段缺席（新鲜度未知，主查询结果照常交付）
@@ -638,6 +648,7 @@ export async function runQuery(
           watermark: freshnessFace.watermark,
           freshness_status: freshnessFace.freshness_status,
           freshness_line: freshnessFace.freshness_line,
+          materialized_at: freshnessFace.materializedAt,
         }
       : {}),
     // 口径射程（spec §12.6）：声明了才带。插件据此把该行钉在答案末尾（与 freshness_line 同一套

@@ -92,3 +92,14 @@ describe('lintReportSpec', () => {
     expect(lintBlocksPublish(issues)).toBe(false)
   })
 })
+
+describe('P4-1 呈现字段的语义 lint', () => {
+  it('副标题声明日期范围却没有 period ⇒ warn（不拦发布：模板编译时还没有期）', () => {
+    const base = { presentation: { header: { subtitle: ['range'] } } }
+    const noPeriod = lintReportSpec(specOf({ ...base, panels: [kpi()] }))
+    expect(noPeriod).toContainEqual(expect.objectContaining({ level: 'warn', code: 'HEADER_RANGE_WITHOUT_PERIOD' }))
+    expect(lintBlocksPublish(noPeriod)).toBe(false)
+    const withPeriod = lintReportSpec(specOf({ ...base, period: { mode: 'month', month: '2026-12' }, panels: [kpi()] }))
+    expect(codes(withPeriod)).not.toContain('HEADER_RANGE_WITHOUT_PERIOD')
+  })
+})

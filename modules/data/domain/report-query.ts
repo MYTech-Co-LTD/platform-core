@@ -102,17 +102,22 @@ export function panelQueryBodyOf(
       // （2026-12-04 真机缺陷 #3127：目标看板「品牌×指标」出了 239 行门店而不是 2 行品牌）。
       // 与单度量表的有意差别：单度表的 `dims` 只用于行展开分组，原始明细形态是既有语义，不动。
       if (p.dims.length > 0) mBody.dimensions = p.dims
+      if (p.summary === 'total') mBody.total = true
       return mBody
     }
     const mDims = mSlice.dimensions ?? p.dims
     if (mSlice.dimensions !== undefined || mDims.length > 0) mBody.dimensions = mDims
     if (mSlice.orderBy !== undefined) mBody.orderBy = mSlice.orderBy
     if (mSlice.limit !== undefined) mBody.limit = mSlice.limit
+    // 合计行（P4-1）：面板要合计 ⇒ 每条度量查询都带 total（slice 没写时补 true；显式写了以 slice 为准）。
     if (mSlice.total !== undefined) mBody.total = mSlice.total
+    else if (p.summary === 'total') mBody.total = true
     return mBody
   }
   const body: Record<string, unknown> = { metricId: p.metricId, args }
   const slice = p.slice
+  // 合计行（P4-1）：面板要合计 ⇒ 带 total（slice 显式写了 total 时下面以 slice 为准）。
+  if ('summary' in p && p.summary === 'total' && slice?.total === undefined) body.total = true
   if (slice === undefined) return body
   const dims = slice.dimensions ?? p.dims
   // 空数组 = 显式合计 ≠「没声明维度」——后者不发这个键

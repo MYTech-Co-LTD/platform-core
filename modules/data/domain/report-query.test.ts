@@ -290,6 +290,17 @@ describe('多度量宽表（W1）：panelQueryBodyOf 取第一个度量，切片
     })
   })
 
+  it('★ 合计行（P4-1）：summary=total ⇒ 每条度量查询带 total=true（slice 没写时补上；显式写了以 slice 为准）', () => {
+    const { slice: _slice, ...noSlice } = panel
+    expect(panelQueryBodyOf({ ...noSlice, summary: 'total' } as never, { system_book: '3120' }))
+      .toEqual({ metricId: 'm:sales', args: { system_book: '3120' }, dimensions: ['branch_num'], total: true })
+    expect(panelQueryBodyOf({ ...panel, summary: 'total', slice: { ...panel.slice, total: false } } as never, {})).toMatchObject({ total: false })
+    // 单度量表（无 slice ⇒ 原始明细形态，dims 不下推，既有语义）同理；没声明 summary 的旧规格请求体逐字不变
+    const single = { chart: 'table', title: 't', dims: ['branch_num'], args: {}, metricId: 'm' }
+    expect(panelQueryBodyOf({ ...single, summary: 'total' } as never, {})).toEqual({ metricId: 'm', args: {}, total: true })
+    expect(panelQueryBodyOf(single as never, {})).toEqual({ metricId: 'm', args: {} })
+  })
+
   it('dims 为空且无 slice ⇒ 不带 dimensions（原始明细形态不变）', () => {
     const { slice: _slice, dims: _dims, ...bare } = panel
     expect(panelQueryBodyOf({ ...bare, dims: [] } as never, {})).toEqual({ metricId: 'm:sales', args: {} })

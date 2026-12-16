@@ -8,9 +8,13 @@
 //  ③ 表头冻结 + 自动列宽只是可读性，不改变数据形状。
 import ExcelJS from 'exceljs'
 import type { ReportReceipt } from './report-receipt'
+import type { ValueFormat } from './value-formats'
 
-const NUM_FMT: Record<'currency' | 'number' | 'percent', string> = {
+const NUM_FMT: Record<ValueFormat, string> = {
   currency: '#,##0.00',
+  // 万格式导出原始数值（不带 ¥/万）：金额按元、不带符号的万按数值（与老系统 Excel 导出一致）。
+  currency_wan: '#,##0.00',
+  wan: '#,##0.00',
   percent: '0.00%',
   number: '#,##0.00',
 }
