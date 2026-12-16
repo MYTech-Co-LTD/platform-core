@@ -24,14 +24,13 @@ import type { Pool } from 'pg'
 import {
   buildWecomQrUrl,
   buildWecomSilentUrl,
-  effectiveScopes,
   signSession,
   wecomUserIdForCode,
-  type CasdoorPermission,
-  type CasdoorUser,
 } from '@platform/auth-core'
 import type { TenantEnv } from '../tenant'
-import { serializeSessionCookie, type CasdoorFactory, type SessionEnv } from '../session-middleware'
+import type { IdentityStoreFactory } from '../identity/identity-store-factory'
+import { resolveIdentityByWecom, type ResolvedIdentity } from '../identity/resolve-identity'
+import { serializeSessionCookie, type SessionEnv } from '../session-middleware'
 import { warnRateLimitDeny, type LoginLimiter } from '../rate-limit'
 
 const CALLBACK_PATH = '/api/platform/auth/wecom/callback'
@@ -47,7 +46,13 @@ function iframeFailHtml(err: string): string {
 }
 
 export interface WecomRoutesDeps {
-  casdoor: CasdoorFactory
+  /**
+   * 身份存储工厂：按租户 org 取（宿主按身份源装配，ADR §4.1、§8.1）。本路由经 resolveIdentityByWecom 找账号——
+   * casdoor 源下就是「账号名 = 企微 userid」的既有行为。
+   */
+  identity: IdentityStoreFactory
+  /** 权限码全集。只有平台超管账号用得上（持全集）；未注入按空集处理 */
+  permissionUniverse?: readonly string[]
   sessionSecret: string
   pool: Pool
   /**
@@ -352,12 +357,11 @@ export function wecomRoutes(deps: WecomRoutesDeps) {
       }
 
       // 同 Task 13 登录路径：有效会话必须带可信 scopes（fail loudly）；
-      // getUser=null = 该 org 无此用户（企微 userid 未建 Casdoor 账号）→ fail-closed
-      let user: CasdoorUser | null
-      let perms: CasdoorPermission[]
-      const casdoor = deps.casdoor(t.casdoor_org)
+      // 存储答「无此账号」= 该 org 没有这个企微身份对应的账号 → fail-closed
+      let resolved: ResolvedIdentity | null
+      const store = deps.identity(t.casdoor_org)
       try {
-        ;[user, perms] = await Promise.all([casdoor.getUser(name), casdoor.getPermissions()])
+        resolved = await resolveIdentityByWecom(store, name, deps.permissionUniverse ?? [])
       } catch {
         // 计数（PR#5 终轮评审 M1）：路由上最后一处漏记的出口，与上面那条 catch 理由逐字相同
         // （"上游一出问题刹车就失效"），且每次做 **2 次**对共享 SSO 的出站调用（getUser +
@@ -366,7 +370,7 @@ export function wecomRoutes(deps: WecomRoutesDeps) {
         return fail('CASDOOR_UNAVAILABLE')
       }
       let jitCreated = false
-      if (user === null && wecomCode && t.wecom_auto_signup) {
+      if (resolved === null && wecomCode && t.wecom_auto_signup) {
         // JIT 自动建号（issue #32）：企微**直连**两路（qr-corp/silent）+ 租户显式开旗标才走。
         // 直连路拿到的 userid 已过企微身份认证（真实企业成员）⇒「企微成员即平台账号」是
         // 租户级决定；Casdoor OIDC code 路（代开发）的账号来源是 Casdoor 自己的注册/管理面，
@@ -375,9 +379,9 @@ export function wecomRoutes(deps: WecomRoutesDeps) {
         // **零授权**（2026-10-27）：建号 ≠ 授权。新号不挂任何权限码；模块可见性由管理员
         // 按角色 / 部门显式授予（否则打开自动建号 = 每个企微成员顺带拿到 tenant:admin）。
         try {
-          await casdoor.ensureUser(name)
-          // ensureUser 内部已处理 add 竞态（重读验证），这里 getUser 只可能拿到刚建的号
-          ;[user, perms] = await Promise.all([casdoor.getUser(name), casdoor.getPermissions()])
+          await store.createUser({ name, via: 'wecom-jit' })
+          // createUser 内部已处理 add 竞态（重读验证），这里重取只可能拿到刚建的号
+          resolved = await resolveIdentityByWecom(store, name, deps.permissionUniverse ?? [])
           jitCreated = true
         } catch {
           // 建号失败 = 上游故障，fail loudly：绝不静默放行一个半建成的号。
@@ -386,18 +390,18 @@ export function wecomRoutes(deps: WecomRoutesDeps) {
           return fail('CASDOOR_UNAVAILABLE')
         }
       }
-      if (user === null) {
+      if (resolved === null) {
         await writeAudit(deps.pool, t.id, name, 'login.fail', { via: auditVia, reason: 'no-account' })
         deps.limiter.record(t.id, 'wecom', null, false) // 企微路不建 user 桶（check 也不看它）
         return fail('NO_ACCOUNT')
       }
-      if (user.isForbidden) {
+      if (resolved.account.isForbidden) {
         await writeAudit(deps.pool, t.id, name, 'login.fail', { via: auditVia, reason: 'forbidden' })
         deps.limiter.record(t.id, 'wecom', null, false)
         return fail('NO_ACCOUNT')
       }
-      const roles = user.roles ?? []
-      const scopes = effectiveScopes(name, roles, perms)
+      const roles = resolved.roles
+      const scopes = resolved.scopes
 
       const now = Math.floor(Date.now() / 1000)
       const token = await signSession(

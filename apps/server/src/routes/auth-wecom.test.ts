@@ -20,6 +20,7 @@ import { runMigrations } from '../migrate'
 import { seedDemo } from '../seed'
 import { resolveTenantMiddleware, type TenantEnv } from '../tenant'
 import { sessionMiddleware, type CasdoorFactory, type SessionEnv } from '../session-middleware'
+import { identityOf } from '../identity/test-util'
 import { wecomRoutes } from './auth-wecom'
 import { authRoutes } from './auth'
 import { TENANT_FAIL_LIMIT, createLoginLimiter, type LoginLimiter } from '../rate-limit'
@@ -97,13 +98,15 @@ function makeApp(
   limiter: LoginLimiter = createLoginLimiter(),
   wecomFetch: typeof globalThis.fetch = fakeWecomFetch,
 ) {
+  // 身份自持 P2b：调用点只认 IdentityStore 工厂；测试仍按 Casdoor 形状播种，经适配器包一层
+  const identity = identityOf(casdoor)
   return new Hono<TenantEnv & SessionEnv>()
     .use('*', resolveTenantMiddleware({ pool, mode: 'multi', platformOrg: '' }))
-    .use('*', sessionMiddleware({ casdoor, sessionSecret: SECRET }))
+    .use('*', sessionMiddleware({ identity, sessionSecret: SECRET }))
     .route(
       '/api/platform/auth/wecom',
       wecomRoutes({
-        casdoor,
+        identity,
         sessionSecret: SECRET,
         pool,
         limiter, // ← 新增
@@ -121,13 +124,14 @@ function makeApp(
  * 上看——分成两个实例时那两条断言天然绿，测不到"桶的键是否隔开"。
  */
 function makeAppBothDoors(pool: Pool, limiter: LoginLimiter) {
+  const identity = identityOf(casdoorFor)
   return new Hono<TenantEnv & SessionEnv>()
     .use('*', resolveTenantMiddleware({ pool, mode: 'multi', platformOrg: '' }))
-    .use('*', sessionMiddleware({ casdoor: casdoorFor, sessionSecret: SECRET }))
+    .use('*', sessionMiddleware({ identity, sessionSecret: SECRET }))
     .route(
       '/api/platform/auth/wecom',
       wecomRoutes({
-        casdoor: casdoorFor,
+        identity,
         sessionSecret: SECRET,
         pool,
         limiter,
@@ -140,7 +144,7 @@ function makeAppBothDoors(pool: Pool, limiter: LoginLimiter) {
     )
     .route(
       '/api/platform/auth',
-      authRoutes({ casdoor: casdoorFor, sessionSecret: SECRET, pool, limiter }),
+      authRoutes({ identity, sessionSecret: SECRET, pool, limiter }),
     )
 }
 
