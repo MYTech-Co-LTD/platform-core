@@ -28,7 +28,7 @@
 ⇒ 仍由 `/opt/lemeng-run.sh` 按显式时区算好再传进去，**dim 管线一行不改**（S3-a 刚验证过）。
 宿主与容器**共用同一份守卫逻辑**（脚本加了个 `LEMENG_IN_CONTAINER=1` 的调用模式，见 PR #224）。
 
-## ⚠️ 薄管线为什么必须长这样（三条实测依据，缺一条就是静默错）
+## ⚠️ 薄管线为什么必须长这样（四条实测依据，缺一条就是静默错）
 
 1. **`code.shell` 不会因非零退出让管线失败。**
    实测：节点 `exit 3`，整条管线仍报 `status: ok` —— 退出码只是**一行数据**。
@@ -43,6 +43,16 @@
 
 3. **console 必须显式给 `--duckdb`。**
    实测：不给时每次触发都记 `last_run_error: "DuckDB engine isn't installed yet."`（管线没跑起来）。
+
+4. **判据类节点（`ctl.die` / `ctl.log` / `ctl.warn`）的上游不能是「没被物化的远程惰性源」（2026-12-16，生产 console 0.7.4，#3265）。**
+   实测：`src.minio` 默认是 `VIEW`；`ctl.die`(has-rows) 的判据是一条**裸计数**
+   （单起 duckdb 进程跑 `SELECT count(*) FROM "<上游>"`），这批语句**不带连接的会话设置** ⇒ 读不出远程对象，
+   而**引擎把读不出来当 0 行** ⇒ 哨兵静默放行（旧天文件 9,447 个键、新数据 1 个键，run 照样 `status: ok`）。
+   ⇒ 在远程源与判据之间放一段 **`pureSql` 自己 `CREATE OR REPLACE TABLE`** 的 `code.sql`（先例 `lemeng.recon.preagg` 的 `pday`，
+   `day.recollect` 的 `prevkeys`）：远程读取落在「失败即 run 失败」的阶段里，判据读本地表。
+   别靠「给源节点多挂一个消费方」——引擎确实会给被消费两次以上的节点建 `TABLE`，但那是内部启发式，变了又是静默失效。
+   验收看 `runtime.log` 阶段表的 `rows` 是不是数字（`None` = 判据没被求值）。
+   ⚠️ 一次性工作区里把远程源换成本地 parquet 做的端到端验证**证明不了生产会拦**——负向探针要在生产 console 做。
 
 ## 失败告警怎么接（2026-09-26）
 

@@ -61,6 +61,24 @@
 //      「合法删除」打破包含关系（只凭行数单调，键级未验——旧版本不保留）。
 //    · 接不住的：封版那一次本身的缺行（那时没有上一版）；要接只能「读两遍对比」（网关请求 ×2），登记不动。
 //
+// ⚠️ **哨兵②的判据读不到「没被物化的远程惰性源」——`prevkeys` 必须自己建 TABLE**（#3265，2026-12-16 生产 console
+//    负向探针实测）。#3260 上线当晚：旧天文件 9,447 个键、新数据只给 1 个键，run 照样 `ok`、`missdie: ok`。
+//    机理（同版引擎，用 duckdb 包装脚本实录每次下发的 SQL）：
+//    ① `ctl.die`(has-rows) 的判据是一条**裸计数**——单起一个 duckdb 进程跑 `SELECT count(*) FROM "<上游>"`，
+//       这批语句**不带连接的会话设置**（S3 的 endpoint / region / 凭据只在「建视图 / sink」那两批里）；
+//    ② 上游链上只要有一个「读远程对象的 VIEW」（`src.minio` 默认就是），这条计数就读不出来，
+//       而引擎**把读不出来当 0 行** ⇒ 放行（fail-open）；阶段表里那几个节点 `rows=None`，每步还多耗 1~2 秒。
+//    修法：`prevkeys` 用 `pureSql` 自己 `CREATE OR REPLACE TABLE`（先例：`lemeng.recon.preagg` 的 `pday`——生产阶段表里
+//    它后面的 `pguard` 判得出行数）。远程读取于是发生在**失败会让 run 失败**的阶段里，判据读的是本地表。
+//    不靠「给源节点多挂一个消费方、让引擎自动建 TABLE」：那是引擎的内部启发式（被消费两次以上才建表），
+//    哪天变了又是静默失效；`pureSql` 建表若不成立，下游绑定不到表、当场报错。
+//    · 哨兵①（`dupdie`）与容量哨兵（`guard`）不受影响：它们的上游是本地阶段（契约闸 / REST 页），计数读得到。
+//    · **验收看 `runtime.log` 的阶段表**：`kmerge` / `missing` / `missdie` 的 `rows` 必须是数字（`None` = 判据根本没被求值；
+//      `prev` 自己是 `None` 属正常——它那条裸计数读不到远程视图，无害）。每次升级 duckle 后都要重跑负向探针
+//      （新数据只给 1 个键，run 必须失败）。
+//    · 为什么当初没验出来：一次性工作区的端到端验证把 `prev` 换成了本地 parquet——本地文件不依赖会话设置，
+//      恰好绕开这个失效模式。**本地 e2e 过 ≠ 生产会拦**，哨兵类改动必须在生产 console 做负向探针。
+//
 // ⚠️ **每条入 `ctl.merge` 的边必须用 `targetHandle: main_1..main_N`**（逐路一个）。
 //    全部挂 `main` 会被验证器判「N 路进一个端口、只读一路」，**其余静默丢弃**
 //    （2026-10-20 实测：50 路挂 `main` ⇒ 该报错；现有 12 路管线逐路 main_N ⇒ 正常）。
@@ -339,22 +357,27 @@ function generate(out, pageCount, priorCheck) {
           },
         },
       },
+      // 物化锚（文件头注「哨兵②的判据读不到没被物化的远程惰性源」，#3265）：普通 code.sql 是视图，
+      // missdie 的裸计数读不到 ⇒ 静默放行。这里用 pureSql 自己建 TABLE，远程读取落在「失败即 run 失败」的阶段里。
+      // 写法照 lemeng.recon.preagg 的 pday：表名 = 节点 id（下游按节点 id 引用它），pureSql 不包 `input`。
       {
         id: 'prevkeys',
         type: 'transform',
         position: { x: 560, y: 420 },
         data: {
-          label: '旧天文件的粒度键',
+          label: '旧天文件的粒度键（显式物化成 TABLE）',
           componentId: 'code.sql',
           properties: {
+            pureSql: true,
             sql: [
+              'CREATE OR REPLACE TABLE "prevkeys" AS',
               'SELECT',
               '  CAST(system_book AS VARCHAR) AS system_book,',
               '  CAST(bizday AS DATE) AS bizday,',
               '  CAST(order_no AS VARCHAR) AS order_no,',
               '  CAST(order_detail_num AS VARCHAR) AS order_detail_num,',
               "  'old' AS origin",
-              'FROM input',
+              'FROM "prev"',
             ].join('\n'),
           },
         },
@@ -526,6 +549,10 @@ function generate(out, pageCount, priorCheck) {
       '   代价：封版失败过的日子没有旧天文件 ⇒ 那几天的重采 404 响亮失败，人工用 lemeng.retail.day.backfill（plain）补那一天。',
       '   依据：两账套 × 32 个营业日的 sink 行数，封版→T-1 重采、T-1→T-2 重采从不减少（观测窗口内没有合法删除打破包含关系）。',
       '   接不住：封版那一次本身的缺行（没有上一版可对）。',
+      '   prevkeys 用 pureSql 自己 CREATE OR REPLACE TABLE（物化锚，#3265，2026-12-16 生产负向探针）：ctl.die 的判据是一条裸计数、',
+      '   不带连接的会话设置，读「读远程对象的 VIEW」（src.minio 的 prev 默认就是）会失败并被引擎当成 0 行 ⇒ 哨兵静默放行',
+      '   （#3260 上线当晚生产里就是哑的）。把 prevkeys 改回普通 code.sql（视图）哨兵②立即失效。',
+      '   验收看 runtime.log 阶段表：kmerge / missing / missdie 的 rows 必须是数字，None = 判据没被求值（prev 自己是 None 属正常）。',
     )
   }
   writeFileSync(out, JSON.stringify({ name: basename(out, '.json'), nodes, edges, _note: NOTE }, null, 1) + '\n')
