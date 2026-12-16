@@ -7,7 +7,7 @@
 //  · `prev_month`：同日期段前移一个月，**按上月月末夹取**（3 月 31 日的上一月不是 2 月 31 日）。
 import { describe, expect, it } from 'vitest'
 import {
-  lastYearMonthToDate, monthStartOf, monthToDate, periodRangeOf, previousRangeOf, yearAgoRangeOf,
+  lastYearMonthToDate, monthStartOf, monthToDate, periodRangeOf, periodSpanOf, previousRangeOf, yearAgoRangeOf,
 } from './report-period'
 
 const now = new Date('2026-10-26T12:00:00+08:00')
@@ -21,6 +21,16 @@ describe('periodRangeOf', () => {
     expect(periodRangeOf({ mode: 'last_7_days' }, now)).toEqual({ from: '2026-10-20', to: '2026-10-26' })
     expect(periodRangeOf({ mode: 'day', day: '2026-10-13' }, now)).toEqual({ from: '2026-10-13', to: '2026-10-13' })
     expect(periodRangeOf({ mode: 'custom', from: '2026-10-01', to: '2026-10-19' }, now)).toEqual({ from: '2026-10-01', to: '2026-10-19' })
+  })
+})
+
+describe('periodSpanOf（P4-1：期间的全跨度——页头日期、板名 {range}、徽标用）', () => {
+  it('★ month 恒为整个自然月（当月也一样，不截到今天）；其余模式与 periodRangeOf 相同', () => {
+    expect(periodSpanOf({ mode: 'month', month: '2026-10' }, now)).toEqual({ from: '2026-10-01', to: '2026-10-31' })
+    expect(periodSpanOf({ mode: 'month', month: '2026-02' }, now)).toEqual({ from: '2026-02-01', to: '2026-02-28' })
+    expect(periodSpanOf({ mode: 'last_7_days' }, now)).toEqual(periodRangeOf({ mode: 'last_7_days' }, now))
+    expect(periodSpanOf({ mode: 'day', day: '2026-10-13' }, now)).toEqual({ from: '2026-10-13', to: '2026-10-13' })
+    expect(periodSpanOf({ mode: 'custom', from: '2026-08-29', to: '2026-10-07' }, now)).toEqual({ from: '2026-08-29', to: '2026-10-07' })
   })
 })
 

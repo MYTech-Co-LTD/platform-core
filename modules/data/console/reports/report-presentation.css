@@ -87,3 +87,43 @@
 .data-report .ant-table-summary > tr > td.data-report-num {
   text-align: right;
 }
+
+/* ── 独立页页头（presentation.header）────────────────────────────────────────────────────── */
+.data-report-header {
+  margin-bottom: 12px;
+}
+
+.data-report-back {
+  font-size: 12px;
+  line-height: 18px;
+  color: #6B7280;
+  text-decoration: none;
+}
+
+.data-report-back:hover {
+  color: #1B1C1E;
+}
+
+.data-report-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+
+.data-report-period-badge {
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 12px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.data-report-subtitle {
+  margin-top: 2px;
+  font-size: 12px;
+  line-height: 18px;
+  color: #6B7280;
+  font-variant-numeric: tabular-nums;
+}

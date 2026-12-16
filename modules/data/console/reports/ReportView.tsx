@@ -32,7 +32,7 @@
 //  ③ 窄屏柱状图的类目标签要**强制全显 + 倾斜**（Task 13 走查的 390px 实测：8 个 4–5 字类目
 //     默认 `interval:'auto'` 会被抽掉一半——柱还在、标签没了，读者无法把柱对齐到类目）。
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Alert, Button, Card, Col, DatePicker, Input, Modal, Row, Segmented, Select, Space, Spin, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Col, DatePicker, Dropdown, Input, Modal, Row, Segmented, Select, Space, Spin, Table, Tag, Typography } from 'antd'
 import './report-print.css'
 import dayjs, { Dayjs } from 'dayjs'
 import { init, use } from 'echarts/core'
@@ -41,7 +41,7 @@ import { BarChart, LineChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import { ApiError, apiGet, apiSend, messageOf } from '../lib/api'
-import { periodRangeOf, yearAgoRangeOf } from '../../domain/report-period'
+import { periodRangeOf, periodSpanOf, yearAgoRangeOf } from '../../domain/report-period'
 import type { DateRange } from '../../domain/report-period'
 import type { DataPanel } from '../../domain/report-query'
 import { chartCompareRangesOf, compareRangeOf, panelArgsOf, panelQueryBodyOf } from '../../domain/report-query'
@@ -52,6 +52,7 @@ import { applyTopN, batchResultOf, mergeMeasureResults, okResultOf, type OkResul
 import { KpiCard } from './KpiCard'
 import { totalOf } from './kpi-totals'
 import { measureCellOf, type Cell, type MeasureLike } from './cells'
+import { PERIOD_BADGE_LABEL, beijingToday, periodBadgeOf, resolvePanelTitle } from '../../domain/report-title'
 import { HierarchyTable } from './HierarchyTable'
 import AiTextPanel from './AiTextPanel'
 import { formatValue } from '../../domain/report-format'
@@ -60,7 +61,7 @@ import { waterfallBarsOf } from './waterfall'
 import { RichText } from '../lib/rich-text'
 import { layoutItemsOf, layoutKeysOf, layoutOrderOf, validateLayoutItems, type LayoutItem } from '../../domain/report-layout'
 import { LayoutEditorModal, type LayoutEditorPanel } from './LayoutEditorModal'
-import { MonitorButton, dimsOfPanel } from './MonitorModal'
+import { MonitorButton, MonitorModal, dimsOfPanel } from './MonitorModal'
 
 type Panel = ReportSpec['panels'][number]
 
@@ -70,6 +71,9 @@ type Panel = ReportSpec['panels'][number]
  * 视为「本格无内容」：不取数、不参与筛选栏默认值、只渲染一行「无此口径权限」。
  */
 type ViewPanel = Panel | DeniedPanel
+
+/** 面板标题的文本（降级占位符没有标题 ⇒ 空串）。 */
+const titleTextOf = (p: ViewPanel): string => ('title' in p && typeof p.title === 'string' ? p.title : '')
 const isDeniedPanel = (p: ViewPanel): p is DeniedPanel => 'denied' in p && p.denied === true
 
 /**
@@ -1159,6 +1163,9 @@ export default function ReportView({
     return [...ids]
   }, [panels])
   const [paces, setPaces] = useState<Record<string, number | null>>({})
+  // 页头（P4-1）：各 KPI 来源的水位与物化时间（来自 KPI 主取数已拿到的回包）；页头「更多」菜单选中的挂监控对象。
+  const [kpiFreshness, setKpiFreshness] = useState<Record<number, { watermark: string | null; materialized_at: string | null }>>({})
+  const [monitorTarget, setMonitorTarget] = useState<number | null>(null)
   const specFilters = plan.filters
 
   // ── 个人版式（issue #2295）───────────────────────────────────────────────────────
@@ -1185,13 +1192,39 @@ export default function ReportView({
   const layoutOrder = useMemo(() => layoutOrderOf(panels, myLayout), [panels, myLayout])
   /** 个人版式与当前面板集合对不上（所有者改过面板）⇒ 提示一次，回默认版式。 */
   const layoutStale = myLayout !== null && layoutOrder === null
+  const range = useMemo<DateRange | null>(() => {
+    if (period === null) return null
+    try {
+      return periodRangeOf(period, new Date())
+    } catch {
+      return null
+    }
+
+  }, [period])
+  // 期间的全跨度（P4-1）：页头日期、板名 `{range}`、徽标、KPI 数据状态都用它；查询窗口仍是上面的 range。
+  // 「今天」只在非月模式下起作用；月模式的跨度与日期无关 ⇒ 依赖只给 period。
+  const span = useMemo<DateRange | null>(() => {
+    if (period === null) return null
+    try {
+      return periodSpanOf(period, new Date())
+    } catch {
+      return range
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period])
+
+  // 板名占位（P4-1）：`{title}` / `{range}` 只在渲染时替换，不进查询、不进面板身份（没有占位的标题是同一个字符串）。
   const orderedPanels = useMemo(() => {
-    if (layoutOrder === null) return panels.map((panel, index) => ({ panel, index }))
+    const titleCtx = { reportTitle: title, range: span }
+    const withTitle = (panel: ViewPanel): ViewPanel =>
+      isDeniedPanel(panel) || panel.title === undefined ? panel : { ...panel, title: resolvePanelTitle(panel.title, titleCtx) }
+    if (layoutOrder === null) return panels.map((panel, index) => ({ panel: withTitle(panel), index }))
     return layoutOrder.order.map((index) => {
       const span = layoutOrder.spans.get(index)
-      return { panel: span === undefined ? panels[index] : { ...panels[index], span }, index }
+      const base = panels[index] as ViewPanel
+      return { panel: withTitle(span === undefined ? base : { ...base, span }), index }
     })
-  }, [panels, layoutOrder])
+  }, [panels, layoutOrder, title, span])
   const layoutKeys = useMemo(() => layoutKeysOf(panels), [panels])
   const editorPanels: LayoutEditorPanel[] = useMemo(
     () => panels.flatMap((p, i) => (isDeniedPanel(p) ? [] : [{
@@ -1229,15 +1262,6 @@ export default function ReportView({
   }
 
   // 期间 → 具体日期段（custom 形态写侧已校验 from<=to；坏规格兜底成「无期间」而不是崩页）。
-  const range = useMemo<DateRange | null>(() => {
-    if (period === null) return null
-    try {
-      return periodRangeOf(period, new Date())
-    } catch {
-      return null
-    }
-
-  }, [period])
 
   const paceKey = paceIds.join('\n')
   useEffect(() => {
@@ -1310,6 +1334,7 @@ export default function ReportView({
   useEffect(() => {
     setResults({})
     setCompareResults({})
+    setKpiFreshness({})
     compareLoaded.current.clear()
     // 跨面板合并（R4）：请求体**逐字相同**的面板只发一次，回包扇出到各自的格子。
     // 键 = 序列化后的 /query body（metric/args/dimensions/orderBy/limit/total 全在里面）——
@@ -1625,6 +1650,12 @@ export default function ReportView({
           compareRange={compareRangeOf(p, period?.mode, range)}
           yoyRange={p.compareYoY && range !== null ? yearAgoRangeOf(range) : null}
           onSettled={() => markSettled(i)}
+          periodEnd={span === null ? undefined : span.to}
+          onFreshness={(face) => setKpiFreshness((prev) => {
+            const old = prev[i]
+            return old !== undefined && old.materialized_at === face.materialized_at && old.watermark === face.watermark
+              ? prev : { ...prev, [i]: face }
+          })}
           receiptCtx={{
             reportId,
             panelIndex: i,
@@ -1638,7 +1669,7 @@ export default function ReportView({
         <Card
           size="small"
           title={p.title}
-          extra={p.chart === 'text' ? undefined : (
+          extra={p.chart === 'text' || spec.presentation?.monitor === 'header' ? undefined : (
             <MonitorButton
               reportId={reportId}
               panelIndex={i}
@@ -1673,11 +1704,79 @@ export default function ReportView({
     </Col>
   )
 
+  // ── 页头派生值（P4-1）：徽标 / 副标题的两处时间 / 页头「更多」里的挂监控对象 ──
+  const headerOpts = chrome === 'standalone' ? spec.presentation?.header : undefined
+  const periodBadge = headerOpts?.badge === 'period' ? periodBadgeOf(span, beijingToday()) : null
+  const matTimes = Object.values(kpiFreshness)
+    .map((f) => f.materialized_at)
+    .filter((v): v is string => v !== null)
+    .sort()
+  // `YYYY-MM-DD HH:mm` 是可以直接比大小的字符串：最早 = 最旧的来源，最晚 = 最近一次落地。
+  const dataUpdatedAt = matTimes[0] ?? null
+  const lastCollectedAt = matTimes.length === 0 ? null : matTimes[matTimes.length - 1]!
+  const kpiCount = panels.filter((p) => !isDeniedPanel(p) && p.chart === 'kpi').length
+  // KPI 都落定了仍没有物化时间（指标没声明来源）⇒ `—`；还没落定 ⇒ `…`（未知 ≠ 捏造）。
+  const freshnessSettled = kpiCount > 0 && Object.keys(kpiFreshness).length >= kpiCount
+  const timeText = (t: string | null): string => (t === null ? (freshnessSettled ? '—' : '…') : t)
+  const subtitle = (headerOpts?.subtitle ?? []).map((part) => {
+    if (part === 'range') return span === null ? '' : `${span.from} ~ ${span.to}`
+    if (part === 'data_updated') return `数据更新 ${timeText(dataUpdatedAt)}`
+    return `最近查询 ${timeText(lastCollectedAt)}`
+  }).filter((x) => x !== '')
+  // 页头「更多」里的挂监控对象 = 此前会挂「挂监控」按钮的那些面板（图表 / 表格）。
+  const monitorItems = spec.presentation?.monitor === 'header'
+    ? orderedPanels.filter(({ panel }) => !isDeniedPanel(panel) && panel.chart !== 'kpi' && panel.chart !== 'ai_text'
+        && panel.chart !== 'hierarchy_table' && panel.chart !== 'text')
+    : []
+  const monitorSel = monitorItems.find(({ index }) => index === monitorTarget) ?? null
+
   return (
     <div
       className={spec.presentation?.density === 'compact' ? 'data-report data-report-compact' : 'data-report'}
       style={chrome === 'standalone' ? { padding: 12 } : undefined}
     >
+      {/* 页头（P4-1，设计 §3.2）：只有独立页且声明了 `presentation.header` 才走这一套；否则是下面的既有页头。 */}
+      {headerOpts !== undefined ? (
+        <div className="data-report-header" data-testid="report-header">
+          {headerOpts.back !== undefined && (
+            <div>
+              <a className="data-report-back" href={headerOpts.back.href} data-testid="report-back">← {headerOpts.back.label}</a>
+            </div>
+          )}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+            <div className="data-report-title">
+              <Typography.Title level={4} style={{ margin: 0 }} data-testid="report-title">{title}</Typography.Title>
+              {periodBadge !== null && (
+                <span
+                  data-testid="report-badge" className="data-report-period-badge"
+                  style={periodBadge === 'active'
+                    ? { color: '#4D6BFE', background: 'rgba(77, 107, 254, 0.08)' }
+                    : { color: '#6B7280', background: '#EBEDF0' }}
+                >
+                  {PERIOD_BADGE_LABEL[periodBadge]}
+                </span>
+              )}
+              {chrome === 'standalone' && pinnedVersion !== null && pinnedVersion !== undefined && (
+                <Tag color="blue">历史版本 v{pinnedVersion}</Tag>
+              )}
+            </div>
+            {monitorItems.length > 0 && (
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: monitorItems.map(({ panel, index }) => ({ key: String(index), label: titleTextOf(panel) })),
+                  onClick: ({ key }) => setMonitorTarget(Number(key)),
+                }}
+              >
+                <Button size="small" aria-label="更多" className="data-report-chrome">⋯</Button>
+              </Dropdown>
+            )}
+          </div>
+          {headerOpts.subtitle !== undefined && (
+            <div className="data-report-subtitle" data-testid="report-subtitle">{subtitle.join(' · ')}</div>
+          )}
+        </div>
+      ) : (
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <Space align="center" size={8}>
           <Typography.Title level={5} style={{ margin: 0 }}>{title}</Typography.Title>
@@ -1691,8 +1790,10 @@ export default function ReportView({
             <Button size="small" onClick={() => { setLayoutError(null); setLayoutOpen(true) }}>布局</Button>
           )}
           {/* 打印 = **当前页**；多页另给「打印全部」（挂载所有页并等 KPI/AI 落定后一次开印）。 */}
-          <Button size="small" onClick={() => window.print()}>{isMultiPage ? '打印本页' : '打印'}</Button>
-          {isMultiPage && (
+          {spec.presentation?.print !== false && (
+            <Button size="small" onClick={() => window.print()}>{isMultiPage ? '打印本页' : '打印'}</Button>
+          )}
+          {isMultiPage && spec.presentation?.print !== false && (
             <Button size="small" loading={printAll} onClick={() => setPrintAll(true)}>
               {printAll ? '准备打印中…' : '打印全部'}
             </Button>
@@ -1700,6 +1801,7 @@ export default function ReportView({
           {chrome === 'console' && onClose !== undefined && <Button size="small" onClick={onClose}>关闭</Button>}
         </Space>
       </div>
+      )}
       {printAll && (
         <Alert
           type="info" showIcon className="data-report-chrome"
@@ -1715,7 +1817,7 @@ export default function ReportView({
           onClose={() => setMyLayout(null)}
         />
       )}
-      {(branchScope !== null || periodScope !== null) && (
+      {spec.presentation?.periodBar !== false && (branchScope !== null || periodScope !== null) && (
         <Typography.Text
           type="secondary"
           style={{ fontSize: 12, display: 'block', marginBottom: 8 }}
@@ -1740,7 +1842,7 @@ export default function ReportView({
           />
         </div>
       )}
-      {period !== null && (
+      {period !== null && spec.presentation?.periodBar !== false && (
         <div className="data-report-chrome">
           <PeriodBar period={period} range={range} onChange={setPeriod} />
         </div>
@@ -1837,6 +1939,20 @@ export default function ReportView({
         onSave={(items) => { void saveMyLayout(items) }}
         onReset={myLayout === null ? undefined : () => { void resetMyLayout() }}
       />
+      {/* 页头「更多」→ 挂监控（P4-1）：弹窗挂在页面层，不放进会收起的下拉菜单里。 */}
+      {monitorSel !== null && (
+        <MonitorModal
+          key={monitorSel.index}
+          open
+          reportId={reportId}
+          panelIndex={monitorSel.index}
+          panelTitle={titleTextOf(monitorSel.panel)}
+          {...('measures' in monitorSel.panel && monitorSel.panel.measures !== undefined ? { measures: monitorSel.panel.measures } : {})}
+          dims={dimsOfPanel(monitorSel.panel)}
+          onClose={() => setMonitorTarget(null)}
+        />
+      )}
+
     </div>
   )
 }

@@ -50,6 +50,18 @@ export function periodRangeOf(period: PeriodSpec, now: Date): DateRange {
   return { from: start.format(FMT), to }
 }
 
+/**
+ * 期间的**全跨度**（P4-1）：月 = 整个自然月（当月也不截到今天）；其余模式与 `periodRangeOf` 相同。
+ * 只给「期间本身是什么」的地方用——页头日期、板名里的 `{range}`、进行中 / 已结束徽标、KPI 数据状态。
+ * 查询窗口仍然用 `periodRangeOf`（当月到今天，不把未来日当数据日）。同一个模块、同一份日历逻辑，不另起一套。
+ */
+export function periodSpanOf(period: PeriodSpec, now: Date): DateRange {
+  if (period.mode !== 'month') return periodRangeOf(period, now)
+  if (period.month === undefined) throw new Error('INVALID_PERIOD')
+  const start = dayjs(`${period.month}-01`)
+  return { from: start.format(FMT), to: start.endOf('month').format(FMT) }
+}
+
 /** 去年同期：同月同日、等长区间（2/29 → 2/28 由 dayjs 自动夹取）。 */
 export function yearAgoRangeOf(range: DateRange): DateRange {
   return {

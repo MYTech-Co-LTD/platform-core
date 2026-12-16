@@ -121,7 +121,7 @@ export interface ReceiptCtx {
 }
 
 export function KpiCard({
-  panel, args, compareRange, yoyRange = null, receiptCtx, onSettled,
+  panel, args, compareRange, yoyRange = null, receiptCtx, onSettled, onFreshness, periodEnd,
 }: {
   panel: KpiPanel
   args: Record<string, unknown>
@@ -135,6 +135,16 @@ export function KpiCard({
    * KPI 落定，否则纸上印的是 `…`。
    */
   onSettled?: () => void
+  /**
+   * 来源水位与物化时间变化时回调（P4-1）：报表页头的「数据更新 / 最近查询」用。数来自主取数已拿到的回包，
+   * 不多发请求。
+   */
+  onFreshness?: (face: { watermark: string | null; materialized_at: string | null }) => void
+  /**
+   * 期间的全跨度期末（P4-1）：数据状态「已完成」的判据是水位到期末。不给时退回查询窗口的期末
+   * （当月即今天 ⇒ 只要今天有数就判完成，与老系统不符）。
+   */
+  periodEnd?: string
 }) {
   // undefined = 还没回来（渲染 …）；null = 已知没有数（渲染 -）。两者不可混：缺点面要可辨。
   const [current, setCurrent] = useState<number | null | undefined>(undefined)
@@ -269,7 +279,7 @@ export function KpiCard({
         const cur = await partsOf(panel, args)
         if (!alive) return
         setCurrent(cur.value)
-        if (presented) setParts(cur)
+        setParts(cur)
         if (compareRange !== null) {
           const prev = await baselineOf(compareRange, '环比')
           if (!alive) return
@@ -287,7 +297,7 @@ export function KpiCard({
         // 面板级的错误面由同报表的 line/table 面板承担。
         if (alive) {
           setCurrent(null)
-          if (presented) setParts(NO_PARTS)
+          setParts(NO_PARTS)
           if (compareRange !== null) setPrevious(null)
           if (yoyRange !== null) setYoy(null)
         }
@@ -302,6 +312,12 @@ export function KpiCard({
     // panel 的身份字段参与依赖；format/goodDirection 只影响呈现，不触发取数。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panel.metricId, panel.denominatorMetricId, JSON.stringify(args), JSON.stringify(compareRange), JSON.stringify(yoyRange)])
+
+  const onFreshnessRef = useRef(onFreshness)
+  onFreshnessRef.current = onFreshness
+  useEffect(() => {
+    onFreshnessRef.current?.({ watermark: parts.watermark, materialized_at: parts.materializedAt })
+  }, [parts.watermark, parts.materializedAt])
 
   // 副行与时间进度：点开才需要的两处小取数，各自一次；args 变了跟着重来。合计有 30s 缓存，与上面的主取数共用。
   const argsKey = JSON.stringify(args)
@@ -343,9 +359,8 @@ export function KpiCard({
         numerator: parts.num,
         denominator: parts.den,
         watermark: parts.watermark,
-        periodTo: typeof (args.bizday as { to?: unknown } | undefined)?.to === 'string'
-          ? (args.bizday as { to: string }).to
-          : BEIJING_DAY.format(new Date()),
+        periodTo: periodEnd
+          ?? (typeof (args.bizday as { to?: unknown } | undefined)?.to === 'string' ? (args.bizday as { to: string }).to : BEIJING_DAY.format(new Date())),
         today: BEIJING_DAY.format(new Date()),
       })
     : undefined

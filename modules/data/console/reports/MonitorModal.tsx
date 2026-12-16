@@ -42,8 +42,23 @@ const CADENCE_OPTIONS = [
   { value: 21600, label: '6 小时' },
 ]
 
-export function MonitorButton({ reportId, panelIndex, panelTitle, measures, dims }: MonitorButtonProps) {
+/** 受控的挂监控弹窗：`open` / `onClose` 由调用方管（页头「更多」菜单用它，P4-1）。 */
+export interface MonitorModalProps extends MonitorButtonProps {
+  open: boolean
+  onClose: () => void
+}
+
+export function MonitorButton(props: MonitorButtonProps) {
   const [open, setOpen] = useState(false)
+  return (
+    <>
+      <Button size="small" onClick={() => setOpen(true)}>挂监控</Button>
+      <MonitorModal {...props} open={open} onClose={() => setOpen(false)} />
+    </>
+  )
+}
+
+export function MonitorModal({ reportId, panelIndex, panelTitle, measures, dims, open, onClose }: MonitorModalProps) {
   const [name, setName] = useState(`${panelTitle}监控`)
   const [measureMetricId, setMeasureMetricId] = useState<string | null>(null)
   const [groupBy, setGroupBy] = useState<string | null>(null)
@@ -113,7 +128,7 @@ export function MonitorButton({ reportId, panelIndex, panelTitle, measures, dims
         return
       }
       messageApi.success('已创建（影子期：先只记录、不发送）')
-      setOpen(false)
+      onClose()
       reset()
     } finally {
       setSaving(false)
@@ -123,11 +138,10 @@ export function MonitorButton({ reportId, panelIndex, panelTitle, measures, dims
   return (
     <>
       {ctx}
-      <Button size="small" onClick={() => setOpen(true)}>挂监控</Button>
       <Modal
         open={open}
         title={`给「${panelTitle}」挂监控`}
-        onCancel={() => setOpen(false)}
+        onCancel={onClose}
         onOk={submit}
         okText="创建"
         confirmLoading={saving}

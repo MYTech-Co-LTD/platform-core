@@ -703,7 +703,7 @@ describe('呈现字段（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.1
       period: { mode: 'month', month: '2026-12' },
       presentation: {
         header: { badge: 'period', subtitle: ['range', 'data_updated', 'last_collected'], back: { label: '目标', href: '/console/goals' } },
-        periodBar: false, print: false, density: 'compact', emptyText: '—',
+        periodBar: false, print: false, monitor: 'header', density: 'compact', emptyText: '—',
       },
       panels: [kpi()],
     }
@@ -716,6 +716,7 @@ describe('呈现字段（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.1
     for (const bad of [
       { periodBar: false, css: 'body{}' },
       { density: 'ultra' },
+      { monitor: 'sidebar' },
       { header: { badge: 'goal_state' } },
       { header: { back: { label: 'x', href: 'https://evil.example' } } },
       { header: { back: { label: 'x', href: '//evil.example' } } },

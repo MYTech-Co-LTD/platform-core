@@ -414,6 +414,8 @@ const PresentationSchema = z.object({
   periodBar: z.boolean().optional(),
   /** false = 不渲染「打印」按钮（浏览器菜单仍可打印）。 */
   print: z.boolean().optional(),
+  /** 「挂监控」入口的位置：`panel` = 各面板头（既有）；`header` = 收进页头「更多」菜单（面板头不放）。 */
+  monitor: z.enum(['panel', 'header']).optional(),
   /** 表格密度：`compact` = 行高 33px、字号 12（DESIGN.md 决策记录 2026-12-16）。 */
   density: z.enum(['compact']).optional(),
   /** 空值文案（缺省 `-`）。 */

@@ -701,6 +701,7 @@ describePg('runQuery —— freshness_line（spec §10.7，需要 DATABASE_URL�
     expect('watermark' in out).toBe(false)
     expect('freshness_status' in out).toBe(false)
     expect('freshness_line' in out).toBe(false)
+    expect('materialized_at' in out, '物化时间随链路面同进同出').toBe(false)
     expect('data_as_of' in out, 'data_as_of 与链路面正交，照常在').toBe(true)
   })
 
@@ -716,6 +717,8 @@ describePg('runQuery —— freshness_line（spec §10.7，需要 DATABASE_URL�
     expect(out.watermark, '短板 = 两关系里更旧的那个').toBe(daysAgo(1))
     expect(out.freshness_status, 'd=1 ≤ sla=1 ⇒ normal').toBe('normal')
     expect(out.freshness_line).toBe(`📅 数据已更新至 ${formatHumanDay(daysAgo(1))}（该日数据完整）｜更新于 10-15 11:27`)
+    // P4-1：同一行里带出物化时间（`YYYY-MM-DD HH:mm`，北京时间）——报表页头的「数据更新 / 最近查询」用
+    expect(out.materialized_at).toBe('2026-10-15 11:27')
   })
 
   it('W10 同一关系多行历史 ⇒ 取**最新那一行**的水位（issue #844：追加式日志不是状态表）', async () => {
