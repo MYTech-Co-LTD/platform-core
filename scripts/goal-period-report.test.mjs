@@ -12,6 +12,7 @@ import {
   reportTitle,
   resolveInstance,
   slotValuesFor,
+  retitleLinkedReport,
   templateIdForScheme,
   templateValuesForScheme,
   wantPeriod,
@@ -130,6 +131,21 @@ describe('看板实例的查找（P4-1：标题规则变了，既有实例不能
     expect(r).toEqual({ title: '12月经营指标', status: 'dry-run-create', id: undefined })
     const titles = calls.filter((c) => c.sql.includes('select id, published_version_id')).map((c) => c.params[1])
     expect(titles).toEqual(['12月经营指标', '目标看板 · 2026-12'])
+  })
+
+  it('★ 挂接实例改名：新标题空闲 ⇒ 按 id 改到新标题；已被别的报表占着 ⇒ title_taken（不新建第二张、不改名）', async () => {
+    /** @type {Array<{sql: string, params: unknown[]}>} */
+    const calls = []
+    const poolFree = { query: async (/** @type {string} */ sql, /** @type {unknown[]} */ params) => { calls.push({ sql, params }); return { rows: [] } } }
+    expect(await retitleLinkedReport(poolFree, 'acme', 'rep-1', '11月经营指标')).toBe('ok')
+    expect(calls.map((c) => c.sql.trim().slice(0, 6))).toEqual(['select', 'update'])
+    expect(calls[1]?.params).toEqual(['acme', 'rep-1', '11月经营指标'])
+
+    const poolTaken = { query: async () => ({ rows: [{ id: 'rep-other' }] }) }
+    expect(await retitleLinkedReport(poolTaken, 'acme', 'rep-1', '11月经营指标')).toBe('title_taken')
+
+    const poolSame = { query: async () => ({ rows: [{ id: 'rep-1' }] }) }
+    expect(await retitleLinkedReport(poolSame, 'acme', 'rep-1', '11月经营指标')).toBe('ok')
   })
 
   it('--period 只处理指名的期；不给就全处理', () => {
