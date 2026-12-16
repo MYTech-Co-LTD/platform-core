@@ -173,6 +173,74 @@ describePg('PgIdentityStore', () => {
     })
   })
 
+  describe('角色与授权的写', () => {
+    it('createRole：显示名缺省用角色名；重复 → ROLE_EXISTS；名字不合法 → INVALID_INPUT', async () => {
+      await store.createRole({ name: 'auditors' })
+      await store.createRole({ name: 'leads', displayName: '组长' })
+      expect((await store.listRoles()).filter((r) => r.name === 'auditors' || r.name === 'leads'))
+        .toEqual([
+          { name: 'auditors', displayName: 'auditors', users: [] },
+          { name: 'leads', displayName: '组长', users: [] },
+        ])
+      await expectCode(store.createRole({ name: 'auditors' }), 'ROLE_EXISTS')
+      // 与控制台既有规则同源：不含 / ? : # & % = + ; ，1–64 个字符
+      for (const bad of ['', 'a/b', 'a:b', 'x'.repeat(65)]) {
+        await expectCode(store.createRole({ name: bad }), 'INVALID_INPUT')
+      }
+    })
+
+    it('setRoleMembers：整组替换并去重；读回来按名排序', async () => {
+      await store.setRoleMembers('auditors', ['alice', 'carol', 'alice'])
+      expect((await store.listRoles()).find((r) => r.name === 'auditors')?.users).toEqual(['alice', 'carol'])
+      await store.setRoleMembers('auditors', ['carol'])
+      expect((await store.listRoles()).find((r) => r.name === 'auditors')?.users).toEqual(['carol'])
+      await store.setRoleMembers('auditors', [])
+      expect((await store.listRoles()).find((r) => r.name === 'auditors')?.users).toEqual([])
+    })
+
+    it('setRoleMembers：成员里有不存在的账号 → ACCOUNT_NOT_FOUND，且原成员不变（事务回滚）', async () => {
+      await store.setRoleMembers('auditors', ['alice'])
+      await expectCode(store.setRoleMembers('auditors', ['alice', 'ghost']), 'ACCOUNT_NOT_FOUND')
+      expect((await store.listRoles()).find((r) => r.name === 'auditors')?.users).toEqual(['alice'])
+    })
+
+    it('setRoleMembers：角色不存在 → ROLE_NOT_FOUND', async () => {
+      await expectCode(store.setRoleMembers('no-such-role', ['alice']), 'ROLE_NOT_FOUND')
+    })
+
+    it('deleteRole：有成员 → ROLE_NOT_EMPTY；有授权 → ROLE_NOT_EMPTY；摘干净后可删；再删 → ROLE_NOT_FOUND', async () => {
+      await store.setRoleMembers('auditors', ['alice'])
+      await expectCode(store.deleteRole('auditors'), 'ROLE_NOT_EMPTY')
+      await store.setRoleMembers('auditors', [])
+      await store.grantToRole('ticket:view', 'auditors')
+      await expectCode(store.deleteRole('auditors'), 'ROLE_NOT_EMPTY')
+      await store.revokeFromRole('ticket:view', 'auditors')
+      await store.deleteRole('auditors')
+      expect((await store.listRoles()).some((r) => r.name === 'auditors')).toBe(false)
+      await expectCode(store.deleteRole('auditors'), 'ROLE_NOT_FOUND')
+    })
+
+    it('grant / revoke（对账号、对角色）：幂等；目标不存在 → 对应的 NOT_FOUND；收回不存在的行不报错', async () => {
+      await store.grantToUser('forms:fill', 'alice')
+      await store.grantToUser('forms:fill', 'alice') // 再授一次不报错
+      await store.grantToRole('forms:review', 'ops')
+      await store.grantToRole('forms:review', 'ops')
+      expect((await store.getGrants()).filter((g) => g.code.startsWith('forms:'))).toEqual([
+        { code: 'forms:fill', users: ['alice'], roles: [] },
+        { code: 'forms:review', users: [], roles: ['ops'] },
+      ])
+      await expectCode(store.grantToUser('forms:fill', 'ghost'), 'ACCOUNT_NOT_FOUND')
+      await expectCode(store.grantToRole('forms:fill', 'no-such-role'), 'ROLE_NOT_FOUND')
+      // 权限码只校验形状：是否在 manifest 里由调用方判
+      await expectCode(store.grantToUser('', 'alice'), 'INVALID_INPUT')
+
+      await store.revokeFromUser('forms:fill', 'alice')
+      await store.revokeFromUser('forms:fill', 'alice') // 再收一次不报错
+      await store.revokeFromRole('forms:review', 'ops')
+      expect((await store.getGrants()).filter((g) => g.code.startsWith('forms:'))).toEqual([])
+    })
+  })
+
   it('org 在 platform.tenant 里不存在 → UNKNOWN_ORG', async () => {
     await expectCode(new PgIdentityStore(pool, 'org-idp1-no-such').getUser('alice'), 'UNKNOWN_ORG')
   })

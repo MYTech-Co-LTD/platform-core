@@ -56,6 +56,19 @@ function assertName(raw: string): string {
   return raw
 }
 
+/** 角色名约束：与管理路由既有的 `RoleNameSchema` 同源（不含 / ? : # & % = + ; ，1–64 个字符） */
+const ROLE_NAME_RE = /^[^/?:#&%=+;]{1,64}$/
+
+/** 权限码只校验形状（1–128 个非空白字符）；码是否在 manifest 里由调用方判 */
+const CODE_RE = /^\S{1,128}$/
+
+function assertCode(code: string): string {
+  if (!CODE_RE.test(code)) {
+    throw new IdentityStoreError('INVALID_INPUT', `权限码不合法：${JSON.stringify(code)}`)
+  }
+  return code
+}
+
 const ACCOUNT_SELECT = `select a.name, a.display_name, a.wecom_userid, a.is_forbidden, a.is_platform_admin,
        coalesce((select array_agg(r.role_name order by r.role_name) from platform.account_role r
                   where r.tenant_id = a.tenant_id and r.account_name = a.name), '{}') as roles
@@ -240,5 +253,117 @@ export class PgIdentityStore implements IdentityStore {
       [await this.#tenant(), name],
     )
     if (rowCount === 0) throw new IdentityStoreError('ACCOUNT_NOT_FOUND', `账号不存在：${name}`)
+  }
+
+  async createRole(input: { name: string; displayName?: string }): Promise<void> {
+    if (!ROLE_NAME_RE.test(input.name)) {
+      throw new IdentityStoreError('INVALID_INPUT', `角色名不合法：${JSON.stringify(input.name)}`)
+    }
+    try {
+      await this.#pool.query(
+        'insert into platform.role(tenant_id, name, display_name) values ($1, $2, $3)',
+        [await this.#tenant(), input.name, (input.displayName ?? '').trim() || input.name],
+      )
+    } catch (err) {
+      if (isPgError(err, '23505')) throw new IdentityStoreError('ROLE_EXISTS', `角色已存在：${input.name}`)
+      throw err
+    }
+  }
+
+  async deleteRole(name: string): Promise<void> {
+    try {
+      const { rowCount } = await this.#pool.query(
+        'delete from platform.role where tenant_id = $1 and name = $2',
+        [await this.#tenant(), name],
+      )
+      if (rowCount === 0) throw new IdentityStoreError('ROLE_NOT_FOUND', `角色不存在：${name}`)
+    } catch (err) {
+      // 外键 restrict：角色还有成员或授权。先放行上面自己抛的 ROLE_NOT_FOUND
+      if (err instanceof IdentityStoreError) throw err
+      if (isPgError(err, '23503')) {
+        throw new IdentityStoreError('ROLE_NOT_EMPTY', `角色还有成员或授权，先摘干净再删：${name}`)
+      }
+      throw err
+    }
+  }
+
+  async setRoleMembers(name: string, users: readonly string[]): Promise<void> {
+    const tenantId = await this.#tenant()
+    const members = [...new Set(users)]
+    for (const m of members) {
+      if (!NAME_RE.test(m)) {
+        throw new IdentityStoreError('INVALID_INPUT', `成员名不合法：${JSON.stringify(m)}`)
+      }
+    }
+    // 整组替换在同一事务里：成员里有不存在的账号时整组回滚，原成员保持不变
+    const client = await this.#pool.connect()
+    try {
+      await client.query('begin')
+      const role = await client.query(
+        'select 1 from platform.role where tenant_id = $1 and name = $2',
+        [tenantId, name],
+      )
+      if (role.rowCount === 0) throw new IdentityStoreError('ROLE_NOT_FOUND', `角色不存在：${name}`)
+      await client.query('delete from platform.account_role where tenant_id = $1 and role_name = $2', [tenantId, name])
+      if (members.length > 0) {
+        await client.query(
+          `insert into platform.account_role(tenant_id, role_name, account_name)
+           select $1, $2, unnest($3::text[]) on conflict do nothing`,
+          [tenantId, name, members],
+        )
+      }
+      await client.query('commit')
+    } catch (err) {
+      await client.query('rollback').catch(() => {})
+      if (err instanceof IdentityStoreError) throw err
+      if (isPgError(err, '23503')) {
+        throw new IdentityStoreError('ACCOUNT_NOT_FOUND', `成员里有不存在的账号（角色 ${name}）`)
+      }
+      throw err
+    } finally {
+      client.release()
+    }
+  }
+
+  async grantToUser(code: string, user: string): Promise<void> {
+    assertCode(code)
+    try {
+      await this.#pool.query(
+        'insert into platform.account_grant(tenant_id, code, account_name) values ($1, $2, $3) on conflict do nothing',
+        [await this.#tenant(), code, user],
+      )
+    } catch (err) {
+      if (isPgError(err, '23503')) throw new IdentityStoreError('ACCOUNT_NOT_FOUND', `账号不存在：${user}`)
+      throw err
+    }
+  }
+
+  async revokeFromUser(code: string, user: string): Promise<void> {
+    assertCode(code)
+    await this.#pool.query(
+      'delete from platform.account_grant where tenant_id = $1 and code = $2 and account_name = $3',
+      [await this.#tenant(), code, user],
+    )
+  }
+
+  async grantToRole(code: string, role: string): Promise<void> {
+    assertCode(code)
+    try {
+      await this.#pool.query(
+        'insert into platform.role_grant(tenant_id, code, role_name) values ($1, $2, $3) on conflict do nothing',
+        [await this.#tenant(), code, role],
+      )
+    } catch (err) {
+      if (isPgError(err, '23503')) throw new IdentityStoreError('ROLE_NOT_FOUND', `角色不存在：${role}`)
+      throw err
+    }
+  }
+
+  async revokeFromRole(code: string, role: string): Promise<void> {
+    assertCode(code)
+    await this.#pool.query(
+      'delete from platform.role_grant where tenant_id = $1 and code = $2 and role_name = $3',
+      [await this.#tenant(), code, role],
+    )
   }
 }
