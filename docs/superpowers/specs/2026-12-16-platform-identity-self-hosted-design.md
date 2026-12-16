@@ -1,6 +1,6 @@
 # 平台自持身份与权限：账号、角色、授权、订阅迁出 Casdoor（ADR + 设计）
 
-> 状态：🔸 **草案待审（2026-12-16）**。§0 的取舍已人裁；本文是落地前的设计稿，审过才排实施计划（umbrella issue #3240）。
+> 状态：✅ **已定（2026-12-16 人审通过）**。§0 的取舍已人裁，全文经人审；落地按 §10 分 PR（umbrella issue #3240）。
 > 性质：ADR + 设计。**收窄** `2026-11-23-casdoor-boundary-and-subscription-ownership.md`（下称「边界 ADR」）§2 职责矩阵的三行：员工账号、权限码→角色→人、订阅。边界 ADR 的其余终裁原样保留。
 > 范围：只约束 platform-core。共享 Casdoor 继续为山海 data-analysis、WeKnora、case-engine 服务到各自停运；**Casdoor 整体停机不在本文**。
 
