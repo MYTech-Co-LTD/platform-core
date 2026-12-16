@@ -10,7 +10,7 @@
 
 **设计的事实源：** `docs/superpowers/specs/2026-12-16-platform-identity-self-hosted-design.md`（下称 ADR，已定）。umbrella issue：#3240。
 
-**演练记录（2026-12-16）：** 本计划的代码块已在 main `83c80d3f` 的隔离检出上整份落盘跑过一遍——新增 53 个用例全过（auth-core 15 个、server 38 个，其中 33 个挂真 PG）；`pnpm typecheck`、`lint-architecture`、`check-env-example`、`check-org-scope`、`check-tenant-isolation`、`check-data-dependencies` 全部通过；带 `DATABASE_URL` 的全量 `pnpm test` 跑了三遍，两遍 14 个包全绿，一遍只有既有的 `routes/auth-wecom.test.ts`「★ 坏 code 流量自己把租户失败计数推满」撞了 5 秒超时（负载敏感，见 Task 10 Step 1）。各步骤的 Expected 行写的是这次演练的实际输出。演练里改出来过两个真缺陷（企微 ID 与账号名撞车时回退排序错、`listRoles` 把蛇形列名漏给了调用方），都已落在下面的代码里。
+**演练记录（2026-12-16）：** 本计划的代码块已在 main `83c80d3f` 的隔离检出上整份落盘跑过一遍——新增 53 个用例全过（auth-core 15 个、server 38 个，其中 33 个挂真 PG）；`pnpm typecheck`、`lint-architecture`、`check-env-example`、`check-org-scope`、`check-tenant-isolation`、`check-data-dependencies` 全部通过；带 `DATABASE_URL` 的全量 `pnpm test` 跑了三遍，两遍 14 个包全绿，一遍只有既有的 `routes/auth-wecom.test.ts`「★ 坏 code 流量自己把租户失败计数推满」撞了 5 秒超时（负载敏感，见 Task 10 Step 1）。各步骤的 Expected 行写的是这次演练的实际输出。演练里改出来过两个真缺陷（企微 ID 与账号名撞车时回退排序错、`listRoles` 把蛇形列名漏给了调用方），都已落在下面的代码里。正式执行时又订正了两处与实际不符的步骤说明：Task 3 的红灯在类型检查而不在 vitest；Task 8 的测试要补一行 import。
 
 **任务之间是串行的。** Task 5–8 改的是同两个文件（`pg-identity-store.ts` 与它的测试），后一个任务接着前一个的终稿往下写——不要并行派发，也不要打乱顺序。
 
@@ -494,10 +494,12 @@ describe('IdentityStore 契约', () => {
 })
 ```
 
-- [ ] **Step 2: 跑测试，确认失败**
+- [ ] **Step 2: 确认红灯在类型检查这一侧**
 
-Run: `pnpm --filter @platform/auth-core exec vitest run src/identity-store.test.ts`
-Expected: FAIL，`Test Files 1 failed`、`Tests no tests`，报错形如 `Error: Failed to load url ./identity-store (resolved id: ./identity-store) in …/identity-store.test.ts. Does the file exist?`。
+Run: `pnpm --filter @platform/auth-core typecheck`
+Expected: 报 `src/identity-store.test.ts(2,68): error TS2307: Cannot find module './identity-store' or its corresponding type declarations.`，退出码 2。
+
+> 这个任务别拿 vitest 当红灯：测试只做 `import type`，类型导入在运行时被擦掉，文件不存在时 vitest 照样 `1 passed`——那是空转的绿。
 
 - [ ] **Step 3: 实现类型文件**
 
@@ -1687,7 +1689,13 @@ git commit -m "feat(auth): PgIdentityStore 的角色与授权写方法" -m "Part
 
 - [ ] **Step 1: 写失败的测试**
 
-在 `pg-identity-store.test.ts` 的 `describe('角色与授权的写', …)` 之后、`UNKNOWN_ORG` 用例之前插入：
+先在 `pg-identity-store.test.ts` 顶部的 import 区加一行（放在 `import { Pool } from 'pg'` 之后）——下面的用例要用它核对库里存的确实是哈希：
+
+```ts
+import { verifyPasswordHash } from '@platform/auth-core'
+```
+
+然后在 `pg-identity-store.test.ts` 的 `describe('角色与授权的写', …)` 之后、`UNKNOWN_ORG` 用例之前插入：
 
 ```ts
   describe('平台超管（只在 PgIdentityStore 上，不走 IdentityStore 接口）', () => {
