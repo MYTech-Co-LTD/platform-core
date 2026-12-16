@@ -10,19 +10,27 @@
 // relay JWT（sub=String(userId)，userId 即用户名）同语义，UUID 化待客户端扩展时统一切换。
 import { Hono } from 'hono'
 import type { Pool } from 'pg'
-import { csrfToken, effectiveScopes, signSession } from '@platform/auth-core'
+import { csrfToken, signSession } from '@platform/auth-core'
 import type { TenantEnv } from '../tenant'
+import type { IdentityStoreFactory } from '../identity/identity-store-factory'
+import { resolveIdentity } from '../identity/resolve-identity'
 import {
   clearSessionCookie,
   serializeSessionCookie,
-  type CasdoorFactory,
   type SessionEnv,
 } from '../session-middleware'
 import { tooManyRequests, type LoginLimiter } from '../rate-limit'
 
 export interface AuthRoutesDeps {
-  /** org 随租户变：multi 模式下各租户各自的 Casdoor org（c.get('tenant').casdoor_org） */
-  casdoor: CasdoorFactory
+  /**
+   * 身份存储工厂：org 随租户变（multi 模式下各租户各自的 org，c.get('tenant').casdoor_org）。
+   * 宿主按身份源装配（ADR §4.1、§8.1）——casdoor 源下包的就是现有 CasdoorClient。
+   */
+  identity: IdentityStoreFactory
+  /**
+   * 权限码全集。只有平台超管账号用得上（持全集）；普通账号的权限来自授权行。未注入按空集处理。
+   */
+  permissionUniverse?: readonly string[]
   sessionSecret: string
   pool: Pool
   /**
@@ -166,10 +174,10 @@ export function authRoutes(deps: AuthRoutesDeps) {
         return c.json({ error: 'BAD_CREDENTIALS' }, 401)
       }
 
-      const casdoor = deps.casdoor(t.casdoor_org)
+      const store = deps.identity(t.casdoor_org)
       let name: string | null
       try {
-        name = (await casdoor.verifyPassword(username, password))?.name ?? null
+        name = (await store.verifyPassword(username, password))?.name ?? null
       } catch {
         // 传输层故障（网络/5xx）≠ 坏凭据：502 如实暴露，不记 login.fail（非用户过错）
         return c.json({ error: 'CASDOOR_UNAVAILABLE' }, 502)
@@ -185,7 +193,7 @@ export function authRoutes(deps: AuthRoutesDeps) {
       let scopes: string[]
       let roles: string[] = []
       try {
-        const [user, perms] = await Promise.all([casdoor.getUser(name), casdoor.getPermissions()])
+        const resolved = await resolveIdentity(store, name, deps.permissionUniverse ?? [])
         // 密码已验证通过却查无此人 = 上游不一致（M1 闭债 R3）：绝不发一个"没有角色派生
         // scopes"的会话——那表现为"登录成功但每个模块 API 都 403"，且无人知道为什么。
         // 与企微路同属"查无此人就不发会话"这一族，但**呈现不同**：那里 `null` 是真的无账户
@@ -195,13 +203,13 @@ export function authRoutes(deps: AuthRoutesDeps) {
         // `callback：NO_ACCOUNT → 302 /login?error=NO_ACCOUNT` 用例）。
         // 这里是密码已验过却查无此人 ⇒ 上游不一致 ⇒ 502 `CASDOOR_UNAVAILABLE`
         // （502 是对的呈现，别改成 401——那会把上游故障误报成"你没有账户"）。
-        if (user === null) return c.json({ error: 'CASDOOR_UNAVAILABLE' }, 502)
-        if (user.isForbidden) {
+        if (resolved === null) return c.json({ error: 'CASDOOR_UNAVAILABLE' }, 502)
+        if (resolved.account.isForbidden) {
           await writeAudit(deps.pool, t.id, name, 'login.fail', { via: 'password', reason: 'forbidden' })
           return c.json({ error: 'BAD_CREDENTIALS' }, 401)
         }
-        roles = user.roles ?? []
-        scopes = effectiveScopes(name, roles, perms)
+        roles = resolved.roles
+        scopes = resolved.scopes
       } catch {
         return c.json({ error: 'CASDOOR_UNAVAILABLE' }, 502)
       }
