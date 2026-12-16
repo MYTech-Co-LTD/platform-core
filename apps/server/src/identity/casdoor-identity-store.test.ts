@@ -6,7 +6,7 @@
 //    投影成 IdentityStore 的形状，以及「只有真不存在才返回 null、故障抛错」的契约。
 // 不需要数据库。
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import { CasdoorClient } from '@platform/auth-core'
+import { CasdoorClient, effectiveScopes, scopesFor } from '@platform/auth-core'
 import { MockCasdoor } from '@platform/auth-core/src/test-util/mock-casdoor'
 import { CasdoorIdentityStore } from './casdoor-identity-store'
 
@@ -282,5 +282,53 @@ describe('CasdoorIdentityStore：写（真机形状替身）', () => {
     expect((await store.getGrants()).find((g) => g.code === 'ticket:view')?.roles).toEqual(['ops', `${ORG}/finance`])
     await store.revokeFromRole('ticket:view', 'finance')
     expect((await store.getGrants()).find((g) => g.code === 'ticket:view')?.roles).toEqual(['ops'])
+  })
+})
+
+describe('惰性的结构保证：同一份 Casdoor 数据，经适配器算出的权限与旧算法逐值一致', () => {
+  const universe = ['tenant:admin', 'ticket:view', 'ticket:edit', 'ticket:admin']
+
+  it('每个账号：scopesFor(适配器的账号与授权) ≡ effectiveScopes(原始客户端的用户与权限)', async () => {
+    const mock = seed()
+    await mock.start()
+    try {
+      const client = clientFor(mock)
+      const store = new CasdoorIdentityStore(client)
+      const grants = await store.getGrants()
+      const names = (await client.listUsers()).map((u) => u.name)
+      expect(names).toEqual(['alice', 'bob', 'carol']) // 自证：样本确实是三个，不是空转
+      const legacyPerms = await client.getPermissions()
+      for (const name of names) {
+        const [rawUser, account] = await Promise.all([client.getUser(name), store.getUser(name)])
+        if (rawUser === null || account === null) {
+          // 两边对「存不存在」的判断必须一致：要么都查到，要么都没查到
+          expect(rawUser).toBe(account)
+          continue
+        }
+        const legacy = effectiveScopes(name, rawUser.roles ?? [], legacyPerms)
+        expect(scopesFor(account, account.roles, grants, universe)).toEqual(legacy)
+      }
+    } finally {
+      await mock.stop()
+    }
+  })
+
+  it('具体值也钉一遍（免得上面的等式两边一起错）：直挂、角色全形、没有授权三种形态', async () => {
+    const mock = seed()
+    await mock.start()
+    try {
+      const store = new CasdoorIdentityStore(clientFor(mock))
+      const grants = await store.getGrants()
+      const scopesOf = async (name: string): Promise<string[]> => {
+        const account = await store.getUser(name)
+        if (account === null) throw new Error(`样本账号 ${name} 查不到`)
+        return scopesFor(account, account.roles, grants, universe)
+      }
+      expect(await scopesOf('alice')).toEqual(['ticket:edit', 'ticket:view']) // 直挂 + 角色 ops
+      expect(await scopesOf('carol')).toEqual(['ticket:admin']) // 角色是 acme/finance 全形
+      expect(await scopesOf('bob')).toEqual([]) // 谁也没授
+    } finally {
+      await mock.stop()
+    }
   })
 })
