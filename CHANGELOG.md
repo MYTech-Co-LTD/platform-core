@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.448.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.2...v0.448.3) - 2026-12-16
+- 【修复】lemeng: 月度对账等排队中的 run，触发撞单飞 409 时等锁重试 ([#3233](https://github.com/MYTech-Co-LTD/platform-core/pull/3233), [1581e15](https://github.com/MYTech-Co-LTD/platform-core/commit/1581e1506130717c696560125c61bca4e34bc2e5))
+
+
 ## [0.448.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.1...v0.448.2) - 2026-12-10
 - 【修复】aftersales: 门店一个都映射不上的员工整行不导入 ([#3226](https://github.com/MYTech-Co-LTD/platform-core/pull/3226), [08c7832](https://github.com/MYTech-Co-LTD/platform-core/commit/08c78327843245ab0534c34f7a38c0c0e9a5a1b6))
 
