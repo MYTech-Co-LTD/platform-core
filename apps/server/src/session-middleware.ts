@@ -8,16 +8,16 @@
 // 重签策略：needsScopeRefresh（now-sfa>=300）或 needsRenew（exp-now<6天）任一命中即重签一次
 // （signSession 以注入的同一 now 签发，iat/exp/sfa 三值与本地构造的载荷严格一致，csrf 可复算）；
 // scopes 值只在 scope 刷新命中时重算，按载荷形状三路（账户统一 Task 5）：
-//   · 正式态（authVia='wechat-oa' 且带 acct）→ 账户分支：向 Casdoor（getUser(acct)+
-//     getPermissions+effectiveScopes(acct)），ext 绑定集合独立重算（解析器抛错只降 ext，
-//     不牵连 scopes 刷新）；
-//   · 中间态（authVia='wechat-oa' 无 acct，审查 I1）→ 访客分支：不查 Casdoor（openid 在那
+//   · 正式态（authVia='wechat-oa' 且带 acct）→ 账户分支：经身份存储 resolveIdentity(acct)
+//     （取账号 + 取授权 + 算 scopes 的唯一入口；身份源 = casdoor 时背后就是 Casdoor），
+//     ext 绑定集合独立重算（解析器抛错只降 ext，不牵连 scopes 刷新）；
+//   · 中间态（authVia='wechat-oa' 无 acct，审查 I1）→ 访客分支：不查身份存储（openid 在那
 //     没有账户，查了必清会话），改用注入的 guestScopes 按当前租户已启用模块重算；
-//   · 其余 → 内部分支：向 Casdoor（getUser(name)+getPermissions+effectiveScopes(name)）。
+//   · 其余 → 内部分支：经身份存储 resolveIdentity(name)。
 //
-// 可用性优先：Casdoor 拉取失败（网络/5xx → CasdoorClient 抛错）→ 降级用旧 scopes 继续本次
-// 请求且【不重签】（重签会把 sfa 抹成 now，遮蔽故障 5 分钟）；仅 Casdoor 明确返回"用户不存在"
-// （getUser resolve 为 null，区别于抛错）时清会话 cookie。
+// 可用性优先：存储拉取失败（网络/5xx → IdentityStore 抛错）→ 降级用旧 scopes 继续本次
+// 请求且【不重签】（重签会把 sfa 抹成 now，遮蔽故障 5 分钟）；仅存储明确答「账号不存在」
+// （resolveIdentity 返回 null，区别于抛错）或账号已禁用时清会话 cookie。
 //
 // 验签失败/过期/租户 org 不符 → 不注 identity/session，照常放行（公开路由可达），
 // 鉴权交给 requireScope（@platform/sdk）。
@@ -26,7 +26,6 @@ import { createMiddleware } from 'hono/factory'
 import {
   SESSION_COOKIE,
   SESSION_TTL_SEC,
-  effectiveScopes,
   needsRenew,
   needsScopeRefresh,
   signSession,
@@ -35,6 +34,8 @@ import {
   type SessionPayload,
 } from '@platform/auth-core'
 import type { Identity } from '@platform/sdk'
+import type { IdentityStoreFactory } from './identity/identity-store-factory'
+import { resolveIdentity } from './identity/resolve-identity'
 import type { TenantEnv } from './tenant'
 
 /** 本中间件向 Hono context 注入的变量（与 TenantEnv 交并由宿主/路由组合） */
@@ -46,15 +47,26 @@ export interface SessionEnv {
 }
 
 /**
- * CasdoorClient 工厂：org 随租户变（multi 模式各租户各自 org），中间件与 auth 路由共用
- * 同一形状。构造函数轻量（仅存配置），按 org 换实例零成本；admin 会话缓存在实例内——
- * 需要跨请求复用 admin 会话的宿主应返回按 org 缓存的实例（Task 16 装配时定）。
+ * CasdoorClient 工厂：org 随租户变（multi 模式各租户各自 org）。
+ *
+ * 身份自持 P2b 起会话中间件与各登录路不再用它——它们只认 `IdentityStoreFactory`
+ * （apps/server/src/identity/identity-store-factory.ts，按身份源装配）。这个类型现在只剩
+ * Casdoor 独有的几处还在用（管理路由的建号/改密/用户列表、集成探针），随 PR2c 与清理 PR 退役。
  */
 export type CasdoorFactory = (org: string) => CasdoorClient
 
 export interface SessionMiddlewareDeps {
-  casdoor: CasdoorFactory
+  /**
+   * 身份存储工厂：org 随租户变（multi 模式各租户各自 org）。宿主 app.ts 按身份源装配——
+   * 身份源 = casdoor 时它包的是现有 CasdoorClient（经适配器），= platform 时是平台库。
+   */
+  identity: IdentityStoreFactory
   sessionSecret: string
+  /**
+   * 权限码全集（平台内置码 + 已装载模块码）。只有平台超管账号用得上（持全集，ADR §4.1.2）；
+   * 普通账号的权限来自授权行，不看它。未注入（部分测试）按空集处理。
+   */
+  permissionUniverse?: readonly string[]
   /**
    * 访客 session（authVia='wechat-oa'）的 guest 码解析器（loader runtime.enabledGuestScopes，
    * 由 app.ts 注入）。访客 session 的 scopes 刷新**不查 Casdoor**——openid 在 Casdoor 没有
@@ -188,14 +200,12 @@ export const sessionMiddleware = (
           // 会话分支）；抛错 ⇒ 降级不重签（可用性优先）。effectiveScopes 以 acct 为准，
           // 与 Task 4 签发同源同语义（内部路则以 name 为准——两键在各自形状下等价）。
           try {
-            const casdoor = deps.casdoor(p.org)
-            const user = await casdoor.getUser(p.acct)
-            if (user === null || user.isForbidden) {
+            const resolved = await resolveIdentity(deps.identity(p.org), p.acct, deps.permissionUniverse ?? [])
+            if (resolved === null || resolved.account.isForbidden) {
               userGone = true
             } else {
-              const perms = await casdoor.getPermissions()
-              scopes = effectiveScopes(p.acct, user.roles ?? [], perms)
-              roles = user.roles ?? []
+              scopes = resolved.scopes
+              roles = resolved.roles
               refreshOk = true
             }
           } catch (err) {
@@ -230,19 +240,17 @@ export const sessionMiddleware = (
           }
         } else {
           try {
-            const casdoor = deps.casdoor(p.org)
-            const user = await casdoor.getUser(p.name)
-            if (user === null || user.isForbidden) {
-              // Casdoor 明确说没这个人（2xx + body status:'ok' 且 data:null）→ 唯一清会话分支；
+            const resolved = await resolveIdentity(deps.identity(p.org), p.name, deps.permissionUniverse ?? [])
+            if (resolved === null || resolved.account.isForbidden) {
+              // 存储明确说没这个人（casdoor 源：2xx + body status:'ok' 且 data:null）→ 唯一清会话分支；
               // 或用户被禁用（isForbidden=true，2026-10-27）⇒ 同处置：清 cookie，最多等下一次
-              // scopes 刷新（≤5 分钟）。**不是** status:error —— error 覆盖的是与"不存在/禁用"
-              // 无关的一堆情形（admin 会话失效、id 非两段、DB 出错…），CasdoorClient.getUser
+              // scopes 刷新（≤5 分钟）。**不是** 上游报错 —— 那覆盖的是与"不存在/禁用"
+              // 无关的一堆情形（admin 会话失效、id 非两段、DB 出错…），IdentityStore
               // 对它们一律抛错（上方 catch 接住降级）
               userGone = true
             } else {
-              const perms = await casdoor.getPermissions()
-              scopes = effectiveScopes(p.name, user.roles ?? [], perms)
-              roles = user.roles ?? []
+              scopes = resolved.scopes
+              roles = resolved.roles
               refreshOk = true
             }
           } catch (err) {

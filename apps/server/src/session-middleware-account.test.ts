@@ -26,6 +26,7 @@ import { runMigrations } from './migrate'
 import { seedDemo } from './seed'
 import { resolveTenantMiddleware, type TenantEnv } from './tenant'
 import { sessionMiddleware, type CasdoorFactory, type SessionEnv } from './session-middleware'
+import { identityOf } from './identity/test-util'
 
 const dbUrl = process.env.DATABASE_URL
 const SECRET = 'test-session-secret-0123456789abcdef' // ≥32 字符，测试专用
@@ -109,7 +110,7 @@ function makeApp(pool: Pool, opts: MakeAppOpts) {
   return new Hono<TenantEnv & SessionEnv>()
     .use('*', resolveTenantMiddleware({ pool, mode: 'multi', platformOrg: '' }))
     .use('*', sessionMiddleware({
-      casdoor: opts.casdoor,
+      identity: identityOf(opts.casdoor),
       sessionSecret: SECRET,
       guestScopes: opts.guestScopes,
       boundExternalIds: opts.boundExternalIds,
