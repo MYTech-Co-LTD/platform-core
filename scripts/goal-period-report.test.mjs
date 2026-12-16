@@ -14,6 +14,7 @@ import {
   slotValuesFor,
   templateIdForScheme,
   templateValuesForScheme,
+  wantPeriod,
 } from './goal-period-report.mjs'
 
 const scheme = {
@@ -66,11 +67,12 @@ describe('目标期报表指标推导（F1.2）', () => {
     }
   })
 
-  it('P1b 看板：标题按期、模板固定、槽位用 GOAL_DASHBOARD_VALUES', () => {
-    expect(dashboardTitle('2026-12')).toBe('目标看板 · 2026-12')
+  it('P1b 看板：标题 = <月>月<方案名>（P4-1 对齐 data-analysis）、模板固定、槽位用 GOAL_DASHBOARD_VALUES', () => {
+    expect(dashboardTitle('2026-12', '经营指标')).toBe('12月经营指标')
+    expect(dashboardTitle('2026-11', '经营指标')).toBe('11月经营指标')
     expect(resolveInstance(scheme, '2026-12', DASHBOARD_TEMPLATE_ID)).toEqual({
       templateId: 'goal_dashboard_p1',
-      title: '目标看板 · 2026-12',
+      title: '12月门店月度销售目标',
     })
     expect(slotValuesFor(DASHBOARD_TEMPLATE_ID, scheme)).toBe(GOAL_DASHBOARD_VALUES)
     expect(resolveInstance(scheme, '2026-12', undefined).templateId).toBe('goal_achievement')
@@ -87,6 +89,53 @@ describe('目标期报表指标推导（F1.2）', () => {
       expect(parsed.success, parsed.success ? '' : JSON.stringify(parsed.error.issues)).toBe(true)
       expect(spec.panels).toHaveLength(13)
     }
+  })
+})
+
+describe('看板实例的查找（P4-1：标题规则变了，既有实例不能断链）', () => {
+  const dashScheme = { ...scheme, label: '经营指标' }
+
+  it('★ 先按 goal_period.report_id 找；找到就沿用它（标题换了也是同一张报表）', async () => {
+    /** @type {Array<{sql: string, params: unknown[]}>} */
+    const calls = []
+    const pool = {
+      query: async (/** @type {string} */ sql, /** @type {unknown[]} */ params) => {
+        calls.push({ sql, params })
+        if (sql.includes('join data.reports')) return { rows: [{ id: 'rep-9', published_version_id: 'v3' }] }
+        return { rowCount: 1, rows: [] }
+      },
+    }
+    const r = await ensurePeriodReport(pool, dashScheme, '2026-12', {
+      apply: true, templateId: DASHBOARD_TEMPLATE_ID, sources: new Set(),
+    })
+    expect(r).toEqual({ title: '12月经营指标', status: 'skipped-exists-published', id: 'rep-9' })
+    expect(calls[0]?.sql).toContain('join data.reports')
+    expect(calls[0]?.params).toEqual(['shanhaiyiguo-org', 'monthly_store_sale', '2026-12'])
+    // 没有按标题再查一遍（旧实例的标题还是「目标看板 · 2026-12」，按新标题查会误建第二张）
+    expect(calls.some((c) => c.sql.includes('select id, published_version_id'))).toBe(false)
+  })
+
+  it('★ 没挂接 report_id 时兜底：先按新标题、再按旧标题「目标看板 · <期>」找，都没有才新建', async () => {
+    /** @type {Array<{sql: string, params: unknown[]}>} */
+    const calls = []
+    const pool = {
+      query: async (/** @type {string} */ sql, /** @type {unknown[]} */ params) => {
+        calls.push({ sql, params })
+        return { rows: [] }
+      },
+    }
+    const r = await ensurePeriodReport(pool, dashScheme, '2026-12', {
+      apply: false, templateId: DASHBOARD_TEMPLATE_ID, sources: new Set(),
+    })
+    expect(r).toEqual({ title: '12月经营指标', status: 'dry-run-create', id: undefined })
+    const titles = calls.filter((c) => c.sql.includes('select id, published_version_id')).map((c) => c.params[1])
+    expect(titles).toEqual(['12月经营指标', '目标看板 · 2026-12'])
+  })
+
+  it('--period 只处理指名的期；不给就全处理', () => {
+    expect(wantPeriod(undefined, '2026-11')).toBe(true)
+    expect(wantPeriod('2026-11', '2026-11')).toBe(true)
+    expect(wantPeriod('2026-11', '2026-12')).toBe(false)
   })
 })
 

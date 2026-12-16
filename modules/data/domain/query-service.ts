@@ -333,6 +333,11 @@ export interface QueryOk {
    */
   freshness_line?: string
   /**
+   * 该指标来源的最新物化时间（P4-1：`YYYY-MM-DD HH:mm`，北京时间）。与上面三字段同进同出（同一行里带出）：
+   * 报表页头的「数据更新 / 最近查询」用它，不为它另发请求。
+   */
+  materialized_at?: string
+  /**
    * 值级脱敏面（spec §5.3，P2 T2）：本响应中生效的「列 → 记号」（`round:1000` / `nullify`；
    * 整值掩码键为 `<value>`）。**仅当有掩码实际生效才在场**（空则不出现该键，与
    * `total?` / `freshness_*?` 同风格——缺席 = 原值）。消费方据此如实说明「这个数是脱敏后的」，

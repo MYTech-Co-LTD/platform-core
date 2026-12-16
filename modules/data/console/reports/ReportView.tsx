@@ -691,6 +691,19 @@ function PanelBody({ panel, result, compares = [], detailCtx, textCtx, presentat
     const footerIdx = panel.footerRow === undefined ? -1 : result.columns.indexOf(panel.footerRow.column)
     const isFooterRow = (row: unknown[]): boolean =>
       footerIdx >= 0 && panel.footerRow !== undefined && String(row[footerIdx]) === panel.footerRow.equals
+    // 行序（只影响展示）：按第一个维度列的取值排；没列到的排其后、保持服务端顺序（sort 是稳定的）。
+    const orderCol = cols.find((c) => measureOf(c) === undefined)
+    const rankOf = (row: unknown[]): number => {
+      const i = panel.rowOrder === undefined || orderCol === undefined
+        ? -1 : panel.rowOrder.indexOf(String(row[result.columns.indexOf(orderCol)]))
+      return i < 0 ? Number.MAX_SAFE_INTEGER : i
+    }
+    const bodyRows = result.rows.map((row, idx) => ({ row, idx }))
+      .filter(({ row }) => !isFooterRow(row))
+      .sort((a, b) => {
+        const d = rankOf(a.row) - rankOf(b.row)
+        return d !== 0 ? d : a.idx - b.idx
+      })
     const footerRows = result.rows.filter(isFooterRow)
     // 合计行：各度量列显示回包的 total（比率指标由服务端按 Σ分子/Σ分母 给）；该列没有合计 ⇒ 缺值文案。
     const totalCells = panel.summary === 'total' && measures !== undefined
@@ -725,7 +738,7 @@ function PanelBody({ panel, result, compares = [], detailCtx, textCtx, presentat
               ...(measureOf(c) === undefined || !numAlign ? {} : { align: 'right' as const }),
               render: (_: unknown, record: Record<string, unknown>) => nodeOf(cellOf(c, result.rows[Number(record.__idx)] ?? [])),
             }))}
-            dataSource={result.rows.map((row, idx) => ({ row, idx })).filter(({ row }) => !isFooterRow(row)).map(({ row, idx }) => ({
+            dataSource={bodyRows.map(({ row, idx }) => ({
               __idx: idx,
               ...Object.fromEntries(cols.map((c) => [c, cellOf(c, row).text])),
             }))}

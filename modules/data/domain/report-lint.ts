@@ -51,6 +51,17 @@ export function lintReportSpec(spec: ReportSpec): LintIssue[] {
     }
   }
 
+  // ①b 副标题声明了日期范围，报表却没有期间 ⇒ 日期范围那一段会是空的（P4-1）。
+  // 只 warn 不拦：模板编译时还没有 period（期由生成器按实例后挂，见 scripts/goal-period-report.mjs），
+  // schema 层拦会误伤「模板 → 编译（无期）→ 实例挂期 → 发布」这条正常路径。
+  if (!hasPeriod && spec.presentation?.header?.subtitle?.includes('range') === true) {
+    issues.push({
+      level: 'warn',
+      code: 'HEADER_RANGE_WITHOUT_PERIOD',
+      message: '副标题声明了日期范围，但报表没有 period；日期范围那一段会是空的',
+    })
+  }
+
   // ② ai_text 必须至少有一个数据面板：没有事实，叙事只能空转。
   const aiPanels = spec.panels
     .map((panel, index) => ({ panel, index }))

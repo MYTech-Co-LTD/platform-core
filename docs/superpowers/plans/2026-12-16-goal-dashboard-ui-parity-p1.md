@@ -212,7 +212,7 @@ const ToneSchema = z.discriminatedUnion('kind', [
 | KPI `subLine` 必须能被 `parseTokens` 解析，且每个 `{{metric:…}}` 引用的指标在报表内已声明 | `KPI_SUBLINE_TOKEN_INVALID` / `KPI_SUBLINE_METRIC_NOT_IN_REPORT` |
 | `tone.kind === 'vs_target'` 时 `targetLabel` 必须是同面板另一度量的列头 | `TONE_TARGET_LABEL_NOT_FOUND` |
 | `footerRow.column` 必须是面板的分组维 | `FOOTER_ROW_COLUMN_NOT_DIM` |
-| `presentation.header.subtitle` 含 `range` 时报表必须声明 `period` | `HEADER_RANGE_REQUIRES_PERIOD` |
+| （实施订正）`presentation.header.subtitle` 含 `range` 但报表没有 `period` | 不放进 schema：模板编译时还没有期（期由生成器按实例后挂），改由语义 lint 给 `HEADER_RANGE_WITHOUT_PERIOD`（warn，不拦发布） |
 
 - [ ] **Step 1: 写失败的测试**：每条规则一个用例（合法通过、非法报对应错误码）；旧 spec 不带新字段照常通过。
 - [ ] **Step 2: 跑到红**

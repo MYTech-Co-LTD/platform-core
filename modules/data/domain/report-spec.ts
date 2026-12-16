@@ -278,6 +278,8 @@ const TablePanel = z.object({
   hide: z.array(z.string().trim().min(1).max(64)).max(16).optional(),
   /** 合计行（P4-1）：末行「合计」，各度量列显示回包的 `total`（服务端算，渲染层不做算术）。 */
   summary: z.literal('total').optional(),
+  /** 行序（P4-1，只影响展示）：第一个维度列取值的先后；没列出的排其后、保持服务端顺序。 */
+  rowOrder: z.array(z.string().trim().min(1).max(64)).min(1).max(50).optional(),
   /** 表尾行（P4-1）：把 `column = equals` 的那一行数据（如 mart 自带的「合计」）挪到表尾。 */
   footerRow: z.object({ column: z.string().trim().min(1).max(64), equals: z.string().trim().min(1).max(64) }).strict().optional(),
 }).strict()
@@ -322,7 +324,7 @@ const KpiPanel = z.object({
   /** 数据状态徽标（P4-1）：已完成 / 部分 / 缺失 / 未就绪。 */
   badge: z.boolean().optional(),
   /** 副行（P4-1）：L2 token 文本，如 `{{metric:a|fmt:wan}} / {{metric:b|fmt:wan}} · 进度 {{metric:p|fmt:percent|decimals:0}}`。 */
-  subLine: z.string().trim().min(1).max(240).optional(),
+  subLine: z.string().trim().min(1).max(400).optional(),
   /** 大数字着色（P4-1）。 */
   tone: ToneSchema.optional(),
   /** 悬停卡（P4-1）：总目标 / 总完成 / 完成率。 */
@@ -641,9 +643,6 @@ export const ReportSpecSchema = z.object({
       }
     }
   })
-  if (spec.presentation?.header?.subtitle?.includes('range') === true && spec.period === undefined) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['presentation', 'header', 'subtitle'], message: 'HEADER_RANGE_REQUIRES_PERIOD' })
-  }
   // 层级表（P2）：层序 / 父子维度衔接 / 各层列形状——写侧给人话，不留到观看时才发现整棵树对不上。
   spec.panels.forEach((p, i) => {
     if (p.chart !== 'hierarchy_table') return

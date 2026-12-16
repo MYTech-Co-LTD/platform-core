@@ -92,6 +92,7 @@ interface Panel {
   hide?: string[]
   summary?: 'total'
   footerRow?: { column: string; equals: string }
+  rowOrder?: string[]
   labelColumn?: string
   content?: string
   /** 多度量宽表（W1/W2）：列定义（测试夹具只需这几个键）。 */
@@ -1361,6 +1362,20 @@ describe('表格呈现（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.4
     await screen.findByText('水果')
     expect(bodyTexts()).toEqual(['水果 | ¥100.0万', '标品 | ¥80.0万'])
     expect(summaryTexts()).toEqual(['合计 | ¥180.0万'])
+  })
+
+  it('★ rowOrder：正文按声明的先后排，没列到的排其后；只影响展示、不进请求体', async () => {
+    const cat = {
+      chart: 'table' as const, title: '类别', dims: ['category'], span: 24,
+      rowOrder: ['水果', '耗材'],
+      measures: [{ metricId: 'm:cat', label: '出库金额', format: 'currency_wan' as const }],
+    }
+    stub({ panels: [cat] },
+      { 'm:cat': { columns: ['category', 'value'], rows: [['标品', 3], ['其他', 9], ['耗材', 2], ['水果', 1]] } }, new Set())
+    renderView()
+    await screen.findByText('水果')
+    expect(bodyTexts()).toEqual(['水果 | ¥1', '耗材 | ¥2', '标品 | ¥3', '其他 | ¥9'])
+    expect(queryBodies()[0]).toEqual({ metricId: 'm:cat', args: {}, dimensions: ['category'] })
   })
 
   it('不带新字段的宽表：表头原样、请求体不带 total、不查时间进度、没有表尾（旧报表逐字不变）', async () => {

@@ -667,6 +667,8 @@ describe('呈现字段（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.1
     if (!out.ok) return
     const p = out.spec.panels[0]
     expect(p).toMatchObject({ columnLabels: { brand_name: '品牌' }, hide: ['system_book'], summary: 'total' })
+    expect(parseReportSpec({ panels: [table({ rowOrder: ['甲', '乙'] })] }).ok).toBe(true)
+    expect(codesOf({ panels: [table({ rowOrder: [] })] })).not.toEqual([])
   })
 
   it('★ vs_target 的目标列头必须是同表的另一列 ⇒ TONE_TARGET_LABEL_NOT_FOUND', () => {
@@ -708,7 +710,9 @@ describe('呈现字段（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.1
       panels: [kpi()],
     }
     expect(parseReportSpec(spec).ok).toBe(true)
-    expect(codesOf({ ...spec, period: undefined })).toContain('HEADER_RANGE_REQUIRES_PERIOD')
+    // 模板编译时还没有 period（期由生成器后挂）⇒ schema 不拦「副标题含 range 但暂无 period」；
+    // 由语义 lint 在发布前给 warn（HEADER_RANGE_WITHOUT_PERIOD），见 report-lint.test.ts。
+    expect(parseReportSpec({ ...spec, period: undefined }).ok).toBe(true)
   })
 
   it('★ presentation 的白名单：未知键、站外返回链接、未知徽标一律拒', () => {
