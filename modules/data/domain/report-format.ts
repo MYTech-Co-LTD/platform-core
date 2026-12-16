@@ -54,3 +54,57 @@ export function toneOf(panel: KpiPanel, current: number, previous: number): 'suc
   const good = panel.goodDirection === 'up' ? rose : !rose
   return good ? 'success' : 'danger'
 }
+
+// ── 三色与数据状态（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.3 / §3.4）────────────────────────
+//
+// 对齐 data-analysis 的判定，但**只有一个实现**：KPI 卡、表格、层级表都调这两个纯函数，不各写一份。
+// 颜色只用 DESIGN.md 的语义色；完成率超过 150% 不另标红（人裁 2026-12-16 ⑨），只按三色走。
+
+export type TrafficTone = 'good' | 'warn' | 'bad'
+
+/** 三色 → DESIGN.md 语义色（成功 / 警告 / 错误）。 */
+export const TONE_COLOR: Readonly<Record<TrafficTone, string>> = { good: '#0FA958', warn: '#E08A00', bad: '#E5484D' }
+
+const isFiniteNum = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
+
+/**
+ * ÷ 参照的三色：≥1 绿、≥0.8 琥珀、其余红。参照 = 时间进度 / 目标 / 固定阈值。
+ * 值或参照缺值、参照 ≤0 ⇒ `undefined`（没有依据就不染）。
+ */
+export function threeToneOf(value: number | null | undefined, ref: number | null | undefined): TrafficTone | undefined {
+  if (!isFiniteNum(value) || !isFiniteNum(ref) || ref <= 0) return undefined
+  const ratio = value / ref
+  return ratio >= 1 ? 'good' : ratio >= 0.8 ? 'warn' : 'bad'
+}
+
+export type DataStatus = 'complete' | 'partial' | 'missing' | 'not_ready'
+
+/** 状态词用中文（人裁 2026-12-16 ④；老系统电脑端显示英文、手机端显示中文）。 */
+export const DATA_STATUS_LABEL: Readonly<Record<DataStatus, string>> =
+  { complete: '已完成', partial: '部分', missing: '缺失', not_ready: '未就绪' }
+
+export const DATA_STATUS_COLOR: Readonly<Record<DataStatus, string>> =
+  { complete: '#0FA958', partial: '#E08A00', missing: '#E5484D', not_ready: '#9AA0A6' }
+
+/**
+ * KPI 的数据状态（对齐 data-analysis 的 data_status）：
+ *  · 分母为 0 或缺数 ⇒ 目标未就绪；
+ *  · 分子没有数 ⇒ 缺失；
+ *  · 水位（最新有数日）到期末 ⇒ 已完成；否则部分。
+ * 水位未知（指标没声明来源）时退回按日期判：期已过且有数 ⇒ 已完成。
+ * 已知近似：期中缺的中间日不算（老系统数有数天数）。
+ */
+export function dataStatusOf(x: {
+  numerator: number | null
+  /** 单指标卡传 `undefined`（没有分母这一说）。 */
+  denominator: number | null | undefined
+  /** 最新有数日（`YYYY-MM-DD`）；未知为 null。 */
+  watermark: string | null
+  periodTo: string
+  today: string
+}): DataStatus {
+  if (x.denominator !== undefined && (x.denominator === null || x.denominator === 0)) return 'not_ready'
+  if (x.numerator === null) return 'missing'
+  if (x.watermark === null) return x.periodTo < x.today ? 'complete' : 'partial'
+  return x.watermark >= x.periodTo ? 'complete' : 'partial'
+}

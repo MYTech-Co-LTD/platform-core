@@ -6,7 +6,7 @@
 //  · 对比基数为 0 ⇒ `-`（增长率无定义）；
 //  · 颜色只由 `goodDirection` 决定；持平 / 无方向 ⇒ 中性（别把「持平」染成失败）。
 import { describe, expect, it } from 'vitest'
-import { formatDelta, formatValue, toneOf } from './report-format'
+import { DATA_STATUS_LABEL, dataStatusOf, formatDelta, formatValue, threeToneOf, TONE_COLOR, toneOf } from './report-format'
 import type { KpiPanel } from './report-spec'
 
 describe('formatValue', () => {
@@ -66,5 +66,43 @@ describe('toneOf', () => {
     expect(toneOf(kpi('down'), 2, 1)).toBe('danger')
     expect(toneOf(kpi('up'), 1, 1)).toBe('secondary')
     expect(toneOf(kpi('none'), 2, 1)).toBe('secondary')
+  })
+})
+
+describe('三色与数据状态（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.3 / §3.4）', () => {
+  it('三色：值 ÷ 参照 ≥1 绿、≥0.8 琥珀、其余红；值或参照缺值、参照 ≤0 ⇒ 不着色', () => {
+    expect(threeToneOf(0.52, 0.516)).toBe('good')
+    expect(threeToneOf(1, 1)).toBe('good')
+    expect(threeToneOf(0.415, 0.516)).toBe('warn')
+    expect(threeToneOf(0.364, 0.516)).toBe('bad')
+    expect(threeToneOf(0.3, null)).toBeUndefined()
+    expect(threeToneOf(null, 0.5)).toBeUndefined()
+    expect(threeToneOf(undefined, 0.5)).toBeUndefined()
+    expect(threeToneOf(Number.NaN, 0.5)).toBeUndefined()
+    expect(threeToneOf(0.3, 0)).toBeUndefined()
+    // 超过 150% 不另标红（人裁 ⑨）：只按三色走
+    expect(threeToneOf(13.8, 0.516)).toBe('good')
+  })
+
+  it('三色只用 DESIGN.md 语义色', () => {
+    expect(TONE_COLOR).toEqual({ good: '#0FA958', warn: '#E08A00', bad: '#E5484D' })
+  })
+
+  it('数据状态：分母为 0 或缺 ⇒ 未就绪；无数据 ⇒ 缺失；水位到期末 ⇒ 已完成；否则部分', () => {
+    const base = { numerator: 100, denominator: 200, watermark: '2026-12-16', periodTo: '2026-12-31', today: '2026-12-16' }
+    expect(dataStatusOf(base)).toBe('partial')
+    expect(dataStatusOf({ ...base, watermark: '2026-12-31' })).toBe('complete')
+    expect(dataStatusOf({ ...base, numerator: null })).toBe('missing')
+    expect(dataStatusOf({ ...base, denominator: 0 })).toBe('not_ready')
+    expect(dataStatusOf({ ...base, denominator: null })).toBe('not_ready')
+    // 水位未知（没声明来源）：期已过且有数 ⇒ 已完成，否则部分
+    expect(dataStatusOf({ ...base, watermark: null, periodTo: '2026-11-30' })).toBe('complete')
+    expect(dataStatusOf({ ...base, watermark: null })).toBe('partial')
+    // 单指标卡（没有分母）只看数据与水位
+    expect(dataStatusOf({ ...base, denominator: undefined, numerator: null })).toBe('missing')
+  })
+
+  it('状态词用中文（人裁 ④）', () => {
+    expect(DATA_STATUS_LABEL).toEqual({ complete: '已完成', partial: '部分', missing: '缺失', not_ready: '未就绪' })
   })
 })
