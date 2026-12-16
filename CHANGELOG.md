@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.450.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.450.1...v0.450.2) - 2026-12-16
+- 【修复】data: publish-dims 取价面加 union 列对齐回归守卫与主键重复归因硬闸 ([#3256](https://github.com/MYTech-Co-LTD/platform-core/pull/3256), [17004f3](https://github.com/MYTech-Co-LTD/platform-core/commit/17004f30b39c092ab7512e289dd4e72c1ca88583))
+
+
 ## [0.450.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.450.0...v0.450.1) - 2026-12-16
 - 【修复】ci: 数据单元部署没成功时也撤排空信号（只撤本 job 写入的那份） ([#3254](https://github.com/MYTech-Co-LTD/platform-core/pull/3254), [c860bd3](https://github.com/MYTech-Co-LTD/platform-core/commit/c860bd34ab5a18b7e93ef1eabe9985c8c9c47b4e))
 
