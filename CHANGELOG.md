@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.452.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.452.0...v0.452.1) - 2026-12-16
+- 【修复】data: 零售重采哨兵②改用 pureSql 自建表物化——ctl.die 的判据读不到未物化的远程惰性源 ([#3266](https://github.com/MYTech-Co-LTD/platform-core/pull/3266), [8ba77d9](https://github.com/MYTech-Co-LTD/platform-core/commit/8ba77d92a7544c6bb8350ed08006888d8586ae38))
+
+
 ## [0.452.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.451.0...v0.452.0) - 2026-12-16
 - 【新增】auth: 鉴权链路改接 IdentityStore、身份源开关进配置（身份自持 P2b） ([#3264](https://github.com/MYTech-Co-LTD/platform-core/pull/3264), [3fe2013](https://github.com/MYTech-Co-LTD/platform-core/commit/3fe20139ffab9d481047edd48db3e91a46822265))
 
