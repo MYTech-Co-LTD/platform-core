@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.448.6](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.5...v0.448.6) - 2026-12-16
+- 【修复】lemeng: console_drift 对每个卷都比内容，名字齐、内容不同不再假绿 ([#3237](https://github.com/MYTech-Co-LTD/platform-core/pull/3237), [b47b8da](https://github.com/MYTech-Co-LTD/platform-core/commit/b47b8da683bd98cdb6d67c6fb617701a5f2774bc))
+
+
 ## [0.448.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.448.4...v0.448.5) - 2026-12-16
 - 【修复】goals: 目标看板实际值改查询时现算，完成率与事实表新鲜度对齐 ([#3239](https://github.com/MYTech-Co-LTD/platform-core/pull/3239), [9b0c652](https://github.com/MYTech-Co-LTD/platform-core/commit/9b0c6526c1f62494424e30ec5d706d77ecf500a0))
 - 【修复】data: 零售明细整天重采加「落盘前哨兵：重复粒度键」，重复就不换旧文件（#3231） ([#3234](https://github.com/MYTech-Co-LTD/platform-core/pull/3234), [5846c8c](https://github.com/MYTech-Co-LTD/platform-core/commit/5846c8cc13691f9a86fc97bb01a214a6a9b98239))
