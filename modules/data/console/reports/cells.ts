@@ -21,6 +21,8 @@ export interface MeasureLike {
   target?: number
   /** 整列浅灰（次要列）。 */
   muted?: boolean
+  /** 期已结束就显示空值文案（当天 / 剩余日均这类只对进行中的期有意义的列）。 */
+  hideAfterPeriodEnd?: boolean
 }
 
 export interface CellContext {
@@ -28,6 +30,8 @@ export interface CellContext {
   pace?: number | null
   /** 缺值文案。 */
   emptyText: string
+  /** 期间已结束（期末早于今天）；缺省 false。 */
+  periodEnded?: boolean
   /** 同一行的其它度量原始值（键 = 列头 label ?? metricId），供 `vs_target` 取目标。 */
   row?: Record<string, number | null>
 }
@@ -47,6 +51,8 @@ const toneColorOf = (tone: TrafficTone | undefined): string | undefined =>
 
 export function measureCellOf(raw: unknown, m: MeasureLike, ctx: CellContext): Cell {
   if (isBlank(raw)) return { text: ctx.emptyText }
+  // 期已结束：只对进行中的期有意义的列不再显示数（老系统如此）。
+  if (m.hideAfterPeriodEnd === true && ctx.periodEnded === true) return { text: ctx.emptyText }
   const num = typeof raw === 'number' ? raw : Number(raw)
   // 非数值（文本维、坏值）原样展示，不染色。
   if (!Number.isFinite(num)) return { text: String(raw) }

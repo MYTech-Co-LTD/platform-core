@@ -34,6 +34,15 @@ describe('measureCellOf（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.
     expect(measureCellOf(9696, { metricId: 'm', tone: { kind: 'negative' } }, { emptyText: '-' }).color).toBeUndefined()
   })
 
+  it('★ 期已结束：声明了 hideAfterPeriodEnd 的列显示空值文案（老系统在已结束的期里，当天 / 剩余日均是 —）；期未结束照常显示', () => {
+    const m = { metricId: 'm', format: 'currency_wan' as const, hideAfterPeriodEnd: true }
+    expect(measureCellOf(179_063.8, m, { emptyText: '—', periodEnded: true })).toEqual({ text: '—' })
+    expect(measureCellOf(179_063.8, m, { emptyText: '—', periodEnded: false })).toEqual({ text: '¥17.9万' })
+    expect(measureCellOf(179_063.8, m, { emptyText: '—' })).toEqual({ text: '¥17.9万' })
+    // 没声明的列不受影响
+    expect(measureCellOf(4_555_447.61, { metricId: 'm', format: 'currency_wan' as const }, { emptyText: '—', periodEnded: true })).toEqual({ text: '¥455.5万' })
+  })
+
   it('没声明 tone ⇒ 保持 W2 的达标绿 / 未达标红；muted 浅灰；缺值不染', () => {
     const w2 = { metricId: 'm', target: 1, colorSemantics: 'target' as const }
     expect(measureCellOf(1.04, w2, { emptyText: '-' }).color).toBe(TONE_COLOR.good)

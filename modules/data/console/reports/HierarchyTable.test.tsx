@@ -166,3 +166,22 @@ describe('HierarchyTable 呈现（P4-1，设计 2026-12-16-goal-dashboard-ui-par
     expect(screen.getByText('—')).toBeInTheDocument()
   })
 })
+
+describe('HierarchyTable 期已结束（P4-2 前置：对齐老系统已结束的期）', () => {
+  const closed: HierarchyTablePanel = {
+    ...panel,
+    levels: panel.levels.map((lv) => ({
+      ...lv,
+      measures: lv.measures.map((m, mi) => (mi === 0 ? { ...m, format: 'currency_wan' as const, hideAfterPeriodEnd: true } : m)),
+    })),
+  }
+
+  it('★ periodEnded：声明了 hideAfterPeriodEnd 的列显示空值文案，其余列照常', async () => {
+    stubBatch()
+    render(<HierarchyTable panel={closed} args={{ bizday: { from: '2026-11-01', to: '2026-11-30' } }} periodEnded emptyText="—" />)
+    expect(await screen.findByText('西部战区')).toBeInTheDocument()
+    expect(screen.queryByText('¥80')).toBeNull()
+    expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getByText('120.00%')).toBeInTheDocument()
+  })
+})
