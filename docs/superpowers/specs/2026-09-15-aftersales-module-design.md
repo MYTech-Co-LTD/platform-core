@@ -156,8 +156,8 @@ M1 落协议字段与发放逻辑，M2 的 aftersales manifest
 
 | 面 | scope | 端点 |
 |---|---|---|
-| 管理端 | `aftersales:manage` | `GET /tickets`（分页/筛选）· `GET /tickets/counts` · `GET /tickets/:id` · `POST /tickets/:id/quote` · `POST /tickets/:id/process` · `GET /tickets/export` · `GET /tickets/export-manifest` · `GET/POST /rules` · `PUT/DELETE /rules/:id` · `GET /stores` · `GET /products` · `GET/POST /employees` · `POST /employees/:id/approve` · `GET /attachments/:id` · `GET /employee-approvals` · `POST /employee-approvals/:id/decide` |
-| 管理端（高危） | `aftersales:delete` | `POST /tickets/batch-delete`（2026-11-26：单独权限码，默认无人持有；不限状态；逐单事务 + 审计 + 附件清理） |
+| 管理端 | `aftersales:manage` | `GET /tickets`（分页/筛选）· `GET /tickets/counts` · `GET /tickets/:id` · `POST /tickets/:id/quote` · `POST /tickets/:id/process` · `GET /tickets/export` · `GET /tickets/export-manifest` · `GET/POST /rules` · `PUT/DELETE /rules/:id` · `GET /stores` · `GET /products` · `GET/POST /employees` · `POST /employees/:id/approve` · `PUT /employees/:id`（2026-12-17：后台直接编辑档案） · `GET /attachments/:id` · `GET /employee-approvals` · `POST /employee-approvals/:id/decide` |
+| 管理端（高危） | `aftersales:delete` | `POST /tickets/batch-delete`（2026-11-26：单独权限码，默认无人持有；不限状态；逐单事务 + 审计 + 附件清理） · `DELETE /employees/:id`（2026-12-17：删除员工档案，同一档高危写；清门店链 + 审计前像） |
 | 访客端 | `aftersales:guest` | `GET /guest/tickets`（**只回自己的**，按 `identity.userId`＝openid 过滤）· `GET /guest/tickets/:id` · `POST /guest/tickets`（提交）· `POST /guest/attachments`（元数据→预签名 PUT URL）· `GET /guest/me/registration`（我的登记 + 我的门店 + 有无待审）· `POST /guest/employee-approvals`（提交登记/变更）· `GET /guest/products`（选商品；见 §2.5）· `GET /guest/stores`（选/查门店；见 §3.2） |
 
 分面而非靠「同一个 handler 里判 scope」是**故意的**：门卫按声明逐条判定，一个端点一个 scope
@@ -327,6 +327,24 @@ M3a 的 console 员工页实现的是**单表简化版**（直接改 `employee.a
 
 **M3a 的 `POST /employees/:id/approve` 保持不动**——它管的是「已有员工行的状态」，语义不同，
 **加而不改**已上线的行为。
+
+#### 管理端直接编辑 / 删除（2026-12-17，#3272）
+
+**为什么补这一节**：两表流程（员工提交 → 管理员审批）上线后，员工调店这条路在生产**从未走通**——
+已登记员工在应用内进不了登记页（只有未登记时才有「去注册」），后台人员页又只能新建与改审批态。
+正典：`2026-12-17-aftersales-employee-admin-edit-and-mobile-entry-design.md`。
+
+| 端点 | scope | 语义 |
+|---|---|---|
+| `PUT /employees/:id` | manage | `{ name, phone?, storeCodes }`：**直接生效 + 审计**，不进审批队列（管理员本身就是审批人）；同事务重建 `employee_store` |
+| `DELETE /employees/:id` | `aftersales:delete` | 清门店链与员工行，审计带前像；工单按 openid 挂、不受影响 |
+
+- **门店链的唯一数据源是 `employee_store`**：移动端「我的登记」读的是它，不是 `employee.store_code`。
+  新建与编辑都同事务写两处（`store_code` = 第一个门店）。M3a 的「新建员工」此前只写 `store_code`
+  ⇒ 后台建的员工在手机上没有门店——本次修。
+- 两表流程**保留不动**：员工自助变更仍走 `POST /guest/employee-approvals`；移动端补「我的信息」入口
+  （「我的工单」页门店行），登记页在变更审批中隐藏「编辑信息」。
+- 门店搜索仍是整名/编号精确匹配（保密裁定 #2762 / #2772 未变）。
 
 #### 明确不做
 
@@ -739,6 +757,12 @@ GET https://data.wujisite.com/api/private/object
 - module-protocol.md（userApp 闸门缺口、租户数据隔离约定）。
 
 ## 7. 修订记录
+
+- 2026-12-17（**员工档案：后台编辑/删除 + 移动端「我的信息」入口**，#3272，用户批准）：
+  ① **§2.2 端点面扩**——管理面补 `PUT /employees/:id`；`aftersales:delete` 增承载
+  `DELETE /employees/:id`（同一档高危写，显示名改「售后删除」）；② **§2.5 补一小节**——
+  管理端直接编辑/删除：直接生效 + 审计、门店链同事务重建；顺带修「新建员工」不落 `employee_store`。
+  正典：`docs/superpowers/specs/2026-12-17-aftersales-employee-admin-edit-and-mobile-entry-design.md`。
 
 - 2026-11-26（**工单页对齐无极：筛选/计数/金额预览/导出/批量删除**，用户逐项拍板）：
   ① **§2.1 补落地注记**——`damage_quantity` → `numeric(12,2)`；`basic_quantity` →
