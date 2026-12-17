@@ -29,8 +29,9 @@ const SubmitBody = z.object({
   // 长度上限与发布契约对齐；存在性由后面的 dim_branch / dim_item 查询兜底（STORE_NOT_FOUND）。
   storeCode: z.string().regex(/^[\p{L}\p{N}_-]{1,64}$/u),
   itemCode: z.string().regex(/^[\p{L}\p{N}_-]{1,64}$/u),
-  // 挂原单取价（spec §6.2）：MO…/WO… 单号 + 单内商品行键（MO=item_grade_num / WO=order_detail_num）。
-  // 行级三元组一起精确锁价——价随单走，票面可追溯到具体那张 MO/WO 的那一行。
+  // 挂原单取价（spec §6.2）：MO…/WO… 单号 + 单内商品行键。
+  // 2026-12-17 起 MO 按批次拆行：单批行 line_key=grade；同单同商品跨多批时 line_key=grade-<批次md5前12位>；
+  // WO=order_detail_num。行级三元组一起精确锁价——票面可追溯到具体那张 MO/WO 的那一批。
   orderNo: z.string().regex(/^(MO|WO)[0-9]{6,}$/),
   lineKey: z.string().regex(/^[0-9A-Za-z_-]{1,32}$/),
   // 2026-11-26（迁移 010）：列改成 numeric(12,2)，移动端已按两位小数收——服务端不再拒小数。
@@ -187,24 +188,25 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
 
     const res = await ctx.pool.query<{
       source: string; order_no: string; order_bizday: string; order_time: string | null
-      item_code: string; item_name: string | null; line_key: string
+      item_code: string; item_name: string | null; lot_no: string | null; line_key: string
       quantity: string | null; price_minor: string; item_unit: string | null
     }>(
       // item_unit（2026-12-02）：提单页选行后展示「基本单位」，与处理弹窗冻结的单位同源。
+      // lot_no（2026-12-17）：MO 按批次拆行后每行一个批次（空串=无批次）——移动端选单按批次挑。
       `select source, order_no, order_bizday::text as order_bizday, order_time,
-              item_code, item_name, line_key, quantity, price_minor, item_unit
+              item_code, item_name, lot_no, line_key, quantity, price_minor, item_unit
          from data.dim_settlement_order_line
         where org = $1 and store_code = $2
           and order_bizday >= current_date - $3::int
           and ($4 = '' or item_code = $4)
-        order by order_bizday desc, order_no, item_code, line_key`,
+        order by order_bizday desc, order_no, item_code, lot_no, line_key`,
       [org, storeCode, days, itemCode],
     )
-    /** 按单分组：一单 = {orderNo, source, bizday, createTime, lines[]}——选单页的两级选择面。 */
+    /** 按单分组：一单 = {orderNo, source, bizday, createTime, lines[]}——选单页的数据面（一行=一个批次）。 */
     const orders = new Map<string, {
       orderNo: string; source: string; bizday: string; createTime: string | null
       lines: {
-        itemCode: string; itemName: string | null; lineKey: string
+        itemCode: string; itemName: string | null; lotNo: string; lineKey: string
         quantity: number | null; priceMinor: number; unitName: string | null
       }[]
     }>()
@@ -217,6 +219,7 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
       o.lines.push({
         itemCode: r.item_code,
         itemName: r.item_name,
+        lotNo: r.lot_no ?? '',
         lineKey: r.line_key,
         quantity: r.quantity === null ? null : Number(r.quantity),
         priceMinor: Number(r.price_minor),

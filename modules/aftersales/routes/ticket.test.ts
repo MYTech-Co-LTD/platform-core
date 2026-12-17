@@ -308,10 +308,63 @@ describePg('工单域', () => {
     expect(mo, 'S01 应看到 MO 行').toBeDefined()
     expect(mo!.source).toBe('transfer')
     // unitName（2026-12-02）：选行后展示基本单位；夹具 MO 行 item_unit='箱'
-    expect(mo!.lines[0]).toMatchObject({ itemCode: 'I001', lineKey: '0', priceMinor: 500, unitName: '箱' })
+    // lotNo（2026-12-17）：选单页按批次挑——每行带批次号（空串=无批次）
+    expect(mo!.lines[0]).toMatchObject({ itemCode: 'I001', lineKey: '0', priceMinor: 500, unitName: '箱', lotNo: 'LOT-A、LOT-B' })
 
     const noStore = await appGuest.request('/guest/settlement-orders')
     expect(noStore.status).toBe(400)
+  })
+
+  it('按批次拆行（2026-12-17）：同单同商品两批 ⇒ 两条可用行，各行带批次号；用第二批次行提交冻结该批数量/单价/批次', async () => {
+    const orderNo = 'MO3120992612090105'
+    await pool.query(
+      `insert into data.dim_settlement_order_line(
+         org, source, store_code, store_name, order_no, order_bizday, order_time,
+         item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)
+       values
+         ($1,'transfer','S01','测试门店',$2,current_date - 1,'2026-12-09 17:07:21',
+          'I001','测试商品','20261208144白二带','公斤','0-bbbbbbbbbbbb',21,735,3500),
+         ($1,'transfer','S01','测试门店',$2,current_date - 1,'2026-12-09 17:07:21',
+          'I001','测试商品','20261209150白二带','公斤','0-aaaaaaaaaaaa',21,735,3500)`,
+      [ORG, orderNo],
+    )
+    try {
+      const res = await appGuest.request(`/guest/settlement-orders?storeCode=S01&itemCode=I001`)
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as {
+        orders: { orderNo: string; lines: { lotNo: string; lineKey: string; quantity: number; priceMinor: number; unitName: string }[] }[]
+      }
+      const ord = body.orders.find((o) => o.orderNo === orderNo)
+      expect(ord).toBeDefined()
+      // 同一单号出现两条 = 两个批次（移动端一行一选据此展开）
+      expect(ord!.lines).toHaveLength(2)
+      // 按 lot_no 排序 ⇒ 20261208144 在前
+      expect(ord!.lines.map((l) => l.lotNo)).toEqual(['20261208144白二带', '20261209150白二带'])
+      expect(ord!.lines[0]).toMatchObject({ lineKey: '0-bbbbbbbbbbbb', quantity: 21, priceMinor: 3500, unitName: '公斤' })
+
+      // 选第二批次提交 ⇒ 冻结该批次的数量（21 而不是 42）、单价、批次号
+      const sub = await submit(appGuest, {
+        ...validBody('req-per-lot'),
+        orderNo,
+        lineKey: '0-aaaaaaaaaaaa',
+        damageQuantity: 2.11,
+      })
+      expect(sub.status).toBe(201)
+      const { id } = (await sub.json()) as { id: number }
+      const row = await pool.query(
+        `select settlement_lot_no, settlement_line_key, basic_quantity, settlement_price_minor, damage_quantity
+           from aftersales.ticket where org = $1 and id = $2`, [ORG, id])
+      expect(row.rows[0]).toMatchObject({
+        settlement_lot_no: '20261209150白二带',
+        settlement_line_key: '0-aaaaaaaaaaaa',
+        basic_quantity: '21.000000',
+        settlement_price_minor: '3500',
+      })
+      expect(Number(row.rows[0].damage_quantity)).toBeCloseTo(2.11)
+    } finally {
+      await pool.query(`delete from aftersales.ticket where org = $1 and client_request_id = $2`, [ORG, 'req-per-lot'])
+      await pool.query(`delete from data.dim_settlement_order_line where org = $1 and order_no = $2`, [ORG, orderNo])
+    }
   })
 
   it('幂等：同 clientRequestId 二次提交 ⇒ 返回【同一张】工单，且不新增行', async () => {
