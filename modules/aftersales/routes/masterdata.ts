@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { PoolClient } from 'pg'
 import type {
   ApproveStatus, EmployeeItem, Paged, ProductItem, StoreItem, StoreProfileOptions,
 } from '../api-types'
@@ -16,9 +17,68 @@ const EmployeeBody = z.object({
   storeCode: z.string().min(1).max(64).optional(),
   /** 微信 openid，移动端身份锚（spec §1.2）。console 侧注册时可留空，随迁时由 M2b 补。 */
   openId: z.string().max(200).optional(),
+  /** 多门店（2026-12-17）：给了就落 `employee_store`。单值 storeCode 保留兼容，两者都落链。 */
+  storeCodes: z.array(z.string().min(1).max(64)).max(50).optional(),
 })
 
 const ApproveBody = z.object({ approveStatus: z.enum(['approved', 'rejected']) })
+
+/**
+ * 后台直接编辑员工档案（2026-12-17）。
+ * `phone` 省略 ⇒ 不改；`name` / `storeCodes` 每次给全量。
+ * `storeCodes` 至少一家：没有门店的已登记员工，在移动端是「登记已通过却哪家店都不能提单」。
+ */
+const EmployeeUpdateBody = z.object({
+  name: z.string().trim().min(1).max(200),
+  phone: z.string().max(50).optional(),
+  storeCodes: z.array(z.string().min(1).max(64)).min(1).max(50),
+})
+
+/** 去重保序：第一个 = 主门店，顺序有意义。 */
+function toStoreCodes(raw: readonly string[]): string[] {
+  return [...new Set(raw)]
+}
+
+/**
+ * 门店必须在**本租户**的 `data.dim_branch`（#476）——跨租户编码落进去 = 跨租户外键。
+ * 返回第一个不存在的编码；都在 ⇒ null。
+ */
+async function firstStoreMissingInOrg(
+  client: PoolClient, org: string, codes: readonly string[],
+): Promise<string | null> {
+  if (codes.length === 0) return null
+  const res = await client.query<{ code: string }>(
+    'select code from data.dim_branch where org = $1 and code = any($2::text[])', [org, [...codes]])
+  const found = new Set(res.rows.map((r) => r.code))
+  return codes.find((c) => !found.has(c)) ?? null
+}
+
+/**
+ * 门店链快照替换（先删后插）。移动端「我的登记 / 我的门店」读的是 `employee_store`，
+ * **不是** `employee.store_code` ⇒ 两处必须一起写；只写主门店 = 手机上「已登记却没有门店」
+ * （「新建员工」此前就是这样，2026-12-17 修）。
+ */
+async function replaceEmployeeStores(
+  client: PoolClient, org: string, employeeId: number, codes: readonly string[],
+): Promise<void> {
+  await client.query(
+    'delete from aftersales.employee_store where org = $1 and employee_id = $2', [org, employeeId])
+  for (const code of codes) {
+    await client.query(
+      `insert into aftersales.employee_store (org, employee_id, store_code) values ($1, $2, $3)
+       on conflict (org, employee_id, store_code) do nothing`,
+      [org, employeeId, code],
+    )
+  }
+}
+
+/** 员工当前门店集合（升序）。在事务里调 ⇒ 读到的是已加锁的当前值。 */
+async function readEmployeeStores(client: PoolClient, org: string, employeeId: number): Promise<string[]> {
+  const res = await client.query<{ store_code: string }>(
+    `select store_code from aftersales.employee_store
+      where org = $1 and employee_id = $2 order by store_code`, [org, employeeId])
+  return res.rows.map((r) => r.store_code)
+}
 
 export function registerMasterData(r: ModuleHono, ctx: RouteCtx): void {
   // 门店页签的编辑选项 + 覆盖率（#2924）。写面在 data（`data:store`）；这里只读。
@@ -196,9 +256,16 @@ export function registerMasterData(r: ModuleHono, ctx: RouteCtx): void {
       `select count(*)::int as n from aftersales.employee where ${where}`,
       params,
     )
-    const res = await ctx.pool.query(
-      `select id, name, phone, store_code, open_id, approve_status from aftersales.employee
-        where ${where} order by id desc limit $${params.length + 1} offset $${params.length + 2}`,
+    const res = await ctx.pool.query<{
+      id: string; name: string; phone: string; store_code: string | null
+      open_id: string; approve_status: ApproveStatus; store_codes: string[]
+    }>(
+      `select e.id, e.name, e.phone, e.store_code, e.open_id, e.approve_status,
+              coalesce((select array_agg(s.store_code order by s.store_code)
+                          from aftersales.employee_store s
+                         where s.org = e.org and s.employee_id = e.id), '{}'::text[]) as store_codes
+        from aftersales.employee e
+        where ${where} order by e.id desc limit $${params.length + 1} offset $${params.length + 2}`,
       [...params, size, (page - 1) * size],
     )
     // 响应形状与 console 共用同一份类型（api-types.ts）
@@ -208,8 +275,10 @@ export function registerMasterData(r: ModuleHono, ctx: RouteCtx): void {
         name: e.name,
         phone: e.phone,
         storeCode: e.store_code === null ? null : String(e.store_code),
+        // 2026-12-17：门店链全集（编辑弹窗回填 / 列表显示全部门店）
+        storeCodes: e.store_codes ?? [],
         openId: e.open_id,
-        approveStatus: e.approve_status as ApproveStatus,
+        approveStatus: e.approve_status,
       })),
       total: totalRes.rows[0]!.n,
       page,
@@ -222,30 +291,31 @@ export function registerMasterData(r: ModuleHono, ctx: RouteCtx): void {
     const org = c.get('identity').orgId
     const parsed = EmployeeBody.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) return c.json({ error: 'INVALID_BODY' }, 400)
-    const { name, phone, storeCode, openId } = parsed.data
+    const { name, phone, openId } = parsed.data
+    // 单值 storeCode 与多值 storeCodes 取并集（两者都给 ⇒ 顺序：storeCodes 在前）
+    const storeCodes = toStoreCodes([...(parsed.data.storeCodes ?? []), ...(parsed.data.storeCode ? [parsed.data.storeCode] : [])])
 
     // 门店必须属于本 org——跨租户的 store_code 落进去 = 一个跨租户外键，后面每个 join 都是洞。
     // 引用目标 = `data.dim_branch`（#476）；校验与写入同事务，避免"校验通过后被并发删掉"的窗口。
     const client = await ctx.pool.connect()
     try {
       await client.query('begin')
-      if (storeCode !== undefined) {
-        const st = await client.query('select code from data.dim_branch where org = $1 and code = $2', [org, storeCode])
-        if (st.rowCount === 0) {
-          await client.query('rollback')
-          return c.json({ error: 'STORE_NOT_FOUND' }, 400)
-        }
+      const missing = await firstStoreMissingInOrg(client, org, storeCodes)
+      if (missing !== null) {
+        await client.query('rollback')
+        return c.json({ error: 'STORE_NOT_FOUND' }, 400)
       }
       const res = await client.query<{ id: string }>(
         `insert into aftersales.employee(org, name, phone, store_code, open_id, approve_status)
          values ($1, $2, $3, $4, $5, 'pending') returning id`,
-        [org, name, phone ?? '', storeCode ?? '', openId ?? ''],
+        [org, name, phone ?? '', storeCodes[0] ?? '', openId ?? ''],
       )
       const newId = Number(res.rows[0].id)
+      await replaceEmployeeStores(client, org, newId, storeCodes)
       // 同事务审计（评审 P0-2）：detail 不记手机号明文
       await writeAudit(client, {
         org, actor: c.get('identity').userId, action: 'employee.create', target: String(newId),
-        detail: { name, storeCode: storeCode ?? '' },
+        detail: { name, storeCode: storeCodes[0] ?? '', storeCodes },
       })
       await client.query('commit')
       return c.json({ id: newId }, 201)
@@ -277,5 +347,100 @@ export function registerMasterData(r: ModuleHono, ctx: RouteCtx): void {
       detail: { approveStatus: parsed.data.approveStatus },
     })
     return c.json({ ok: true, id, approveStatus: parsed.data.approveStatus })
+  })
+
+  // ── 后台直接编辑（2026-12-17）────────────────────────────────────────────
+  // 为什么不走审批队列：管理员本身就是审批人，再提一遍申请是空转。直接生效 + 审计留前像。
+  // 不动 approve_status / open_id / source_id——它们不是「档案」字段。
+  r.put('/employees/:id', async (c) => {
+    const org = c.get('identity').orgId
+    const id = parseIdParam(c.req.param('id'))
+    if (id === null) return c.json({ error: 'NOT_FOUND' }, 404)
+
+    const parsed = EmployeeUpdateBody.safeParse(await c.req.json().catch(() => null))
+    if (!parsed.success) return c.json({ error: 'INVALID_BODY' }, 400)
+    const storeCodes = toStoreCodes(parsed.data.storeCodes)
+
+    const client = await ctx.pool.connect()
+    try {
+      await client.query('begin')
+      const cur = await client.query<{ name: string; phone: string }>(
+        'select name, phone from aftersales.employee where org = $1 and id = $2 for update', [org, id])
+      if (cur.rowCount === 0) {
+        await client.query('rollback')
+        return c.json({ error: 'NOT_FOUND' }, 404)
+      }
+      const missing = await firstStoreMissingInOrg(client, org, storeCodes)
+      if (missing !== null) {
+        await client.query('rollback')
+        return c.json({ error: 'STORE_NOT_FOUND' }, 400)
+      }
+      const beforeStores = await readEmployeeStores(client, org, id)
+      const phone = parsed.data.phone ?? cur.rows[0]!.phone
+      await client.query(
+        `update aftersales.employee set name = $3, phone = $4, store_code = $5
+          where org = $1 and id = $2`,
+        [org, id, parsed.data.name, phone, storeCodes[0]!],
+      )
+      await replaceEmployeeStores(client, org, id, storeCodes)
+      // detail 不记手机号明文：只记「改没改」
+      await writeAudit(client, {
+        org, actor: c.get('identity').userId, action: 'employee.update', target: String(id),
+        detail: {
+          before: { name: cur.rows[0]!.name, storeCodes: beforeStores },
+          after: { name: parsed.data.name, storeCodes },
+          phoneChanged: phone !== cur.rows[0]!.phone,
+        },
+      })
+      await client.query('commit')
+      return c.json({ id })
+    } catch (err) {
+      await client.query('rollback').catch(() => {})
+      throw err
+    } finally {
+      client.release()
+    }
+  })
+
+  // ── 后台删除（2026-12-17；scope = aftersales:delete，manifest 声明处）──────
+  // 删掉的是「登记」本身：该微信回到未登记，可以重新登记。工单按 submitter_openid 挂、
+  // 不挂员工 id ⇒ 不受影响；审批历史与身份绑定（platform.identity_link）都不动。
+  // 审计带前像（openid / source_id）：误删可据此重建——迁移行重跑导入即补回。
+  r.delete('/employees/:id', async (c) => {
+    const org = c.get('identity').orgId
+    const id = parseIdParam(c.req.param('id'))
+    if (id === null) return c.json({ error: 'NOT_FOUND' }, 404)
+
+    const client = await ctx.pool.connect()
+    try {
+      await client.query('begin')
+      const cur = await client.query<{
+        name: string; approve_status: ApproveStatus; open_id: string; source_id: string
+      }>(
+        `select name, approve_status, open_id, source_id from aftersales.employee
+          where org = $1 and id = $2 for update`, [org, id])
+      if (cur.rowCount === 0) {
+        await client.query('rollback')
+        return c.json({ error: 'NOT_FOUND' }, 404)
+      }
+      const stores = await readEmployeeStores(client, org, id)
+      await client.query('delete from aftersales.employee_store where org = $1 and employee_id = $2', [org, id])
+      await client.query('delete from aftersales.employee where org = $1 and id = $2', [org, id])
+      await writeAudit(client, {
+        org, actor: c.get('identity').userId, action: 'employee.delete', target: String(id),
+        detail: {
+          name: cur.rows[0]!.name, storeCodes: stores,
+          approveStatus: cur.rows[0]!.approve_status, openId: cur.rows[0]!.open_id,
+          sourceId: cur.rows[0]!.source_id,
+        },
+      })
+      await client.query('commit')
+      return c.json({ ok: true, id })
+    } catch (err) {
+      await client.query('rollback').catch(() => {})
+      throw err
+    } finally {
+      client.release()
+    }
   })
 }

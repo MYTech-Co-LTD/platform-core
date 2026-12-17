@@ -17,6 +17,12 @@ describePg('主数据域', () => {
     makeIdentity({ orgId: ORG, scopes: ['aftersales:manage'] }),
     { pool },
   )
+  // 删除员工声明在 aftersales:delete 下（2026-12-17）：持码的会话才能删
+  const appDelete = buildTestApp(
+    mod,
+    makeIdentity({ orgId: ORG, scopes: ['aftersales:manage', 'aftersales:delete'] }),
+    { pool },
+  )
 
   beforeAll(async () => {
     await applyMigrations(pool)
@@ -301,5 +307,158 @@ describePg('主数据域', () => {
     } finally {
       await pool.query('delete from data.dim_item where org = $1 and item_code like \'900%\'', [ORG])
     }
+  })
+  // ── 2026-12-17：员工档案后台编辑 / 删除（设计：2026-12-17-aftersales-employee-admin-edit-and-mobile-entry）──
+  // 为什么要有这两条：员工调店原先只有「员工自助提交变更 → 管理员审批」一条路，而已登记员工在
+  // 应用内进不了登记页、后台又改不了 ⇒ 这条路在生产从未走通。
+  const put = (body: unknown) => ({
+    method: 'PUT' as const,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  const del = () => ({ method: 'DELETE' as const })
+  /** 种一个「已登记」员工：带 openid、已通过、挂一家门店（employee 与 employee_store 同步）。 */
+  async function seedRegistered(over: { openId?: string; store?: string } = {}): Promise<number> {
+    const r = await pool.query<{ id: string }>(
+      `insert into aftersales.employee(org, name, phone, open_id, approve_status, store_code)
+       values ($1, '旧名', '13800000000', $2, 'approved', $3) returning id`,
+      [ORG, over.openId ?? 'o-edit-1', over.store ?? '101'],
+    )
+    const id = Number(r.rows[0]!.id)
+    await pool.query(
+      'insert into aftersales.employee_store(org, employee_id, store_code) values ($1, $2, $3)',
+      [ORG, id, over.store ?? '101'],
+    )
+    return id
+  }
+  const storesOf = async (id: number) =>
+    (await pool.query<{ store_code: string }>(
+      'select store_code from aftersales.employee_store where org = $1 and employee_id = $2 order by store_code',
+      [ORG, id],
+    )).rows.map((r) => r.store_code)
+  const auditsOf = async (action: string, target: number) =>
+    (await pool.query<{ detail: Record<string, unknown> }>(
+      'select detail from aftersales.audit where org = $1 and action = $2 and target = $3',
+      [ORG, action, String(target)],
+    )).rows
+
+  it('PUT /employees/:id：改姓名/门店 ⇒ 重建 employee_store、store_code=第一家、写 employee.update', async () => {
+    const id = await seedRegistered()
+    const res = await app.request(`/employees/${id}`, put({ name: '新名', storeCodes: ['102', '101'] }))
+    expect(res.status).toBe(200)
+    const row = await pool.query(
+      'select name, phone, approve_status, open_id, store_code from aftersales.employee where id = $1', [id])
+    // 省略 phone ⇒ 不改；审批态与 openid 不动（它们不是「档案」字段）
+    expect(row.rows[0]).toMatchObject({
+      name: '新名', phone: '13800000000', approve_status: 'approved', open_id: 'o-edit-1', store_code: '102',
+    })
+    expect(await storesOf(id)).toEqual(['101', '102'])
+    const audit = await auditsOf('employee.update', id)
+    expect(audit).toHaveLength(1)
+    expect(audit[0]!.detail).toEqual({
+      before: { name: '旧名', storeCodes: ['101'] },
+      after: { name: '新名', storeCodes: ['102', '101'] },
+      phoneChanged: false,
+    })
+  })
+
+  it('PUT 改手机号 ⇒ phoneChanged=true；审计不含手机号明文', async () => {
+    const id = await seedRegistered({ openId: 'o-edit-2' })
+    const res = await app.request(`/employees/${id}`, put({ name: '旧名', phone: '13911112222', storeCodes: ['101'] }))
+    expect(res.status).toBe(200)
+    const row = await pool.query('select phone from aftersales.employee where id = $1', [id])
+    expect(row.rows[0]!.phone).toBe('13911112222')
+    const audit = await auditsOf('employee.update', id)
+    expect(audit[0]!.detail).toMatchObject({ phoneChanged: true })
+    const detail = JSON.stringify(audit[0]!.detail)
+    expect(detail).not.toContain('13911112222')
+    expect(detail).not.toContain('13800000000')
+  })
+
+  it('PUT：门店不在本租户 ⇒ 400 STORE_NOT_FOUND；空数组 / 超长编码 ⇒ 400；库里与审计都没动', async () => {
+    await pool.query(
+      `insert into data.dim_branch(org, code, name, source_book, snapshot)
+       values ($1,'998','别家的店','3120',current_date)`, [OTHER_ORG])
+    const id = await seedRegistered({ openId: 'o-edit-3' })
+    const cross = await app.request(`/employees/${id}`, put({ name: '改名', storeCodes: ['101', '998'] }))
+    expect(cross.status).toBe(400)
+    expect((await cross.json()) as { error: string }).toMatchObject({ error: 'STORE_NOT_FOUND' })
+    for (const storeCodes of [[], ['x'.repeat(65)]]) {
+      const bad = await app.request(`/employees/${id}`, put({ name: '改名', storeCodes }))
+      expect(bad.status).toBe(400)
+      expect((await bad.json()) as { error: string }).toMatchObject({ error: 'INVALID_BODY' })
+    }
+    const row = await pool.query('select name from aftersales.employee where id = $1', [id])
+    expect(row.rows[0]!.name).toBe('旧名')
+    expect(await storesOf(id)).toEqual(['101'])
+    expect(await auditsOf('employee.update', id)).toHaveLength(0)
+    await pool.query('delete from data.dim_branch where org = $1', [OTHER_ORG])
+  })
+
+  it('PUT / DELETE 别的 org 的员工 ⇒ 404（rowCount 0 与不存在同形）', async () => {
+    const id = await seedRegistered({ openId: 'o-edit-4' })
+    const other = buildTestApp(
+      mod, makeIdentity({ orgId: OTHER_ORG, scopes: ['aftersales:manage', 'aftersales:delete'] }), { pool })
+    const edited = await other.request(`/employees/${id}`, put({ name: '越权', storeCodes: ['101'] }))
+    expect(edited.status).toBe(404)
+    const removed = await other.request(`/employees/${id}`, del())
+    expect(removed.status).toBe(404)
+    const row = await pool.query('select name from aftersales.employee where id = $1', [id])
+    expect(row.rows[0]!.name).toBe('旧名')
+  })
+
+  it('DELETE /employees/:id：清门店链与员工行、写审计；工单按 openid 保留', async () => {
+    const id = await seedRegistered({ openId: 'o-edit-5' })
+    const ticket = await pool.query<{ id: string }>(
+      `insert into aftersales.ticket(org, code, submitter_openid, product_name, store_name, damage_quantity, basic_quantity)
+       values ($1, $2, 'o-edit-5', '苹果', '上海门店', 1, 10) returning id`,
+      [ORG, `AS-T-EMP-DEL-${Date.now()}`])
+    const ticketId = Number(ticket.rows[0]!.id)
+
+    const missing = await appDelete.request('/employees/999999999', del())
+    expect(missing.status).toBe(404)
+
+    const res = await appDelete.request(`/employees/${id}`, del())
+    expect(res.status).toBe(200)
+    expect((await res.json()) as { ok: boolean; id: number }).toEqual({ ok: true, id })
+    expect((await pool.query('select 1 from aftersales.employee where id = $1', [id])).rows).toHaveLength(0)
+    expect(await storesOf(id)).toEqual([])
+    // 工单不受影响：它按 submitter_openid 挂，不挂员工 id
+    const kept = await pool.query('select submitter_openid from aftersales.ticket where id = $1', [ticketId])
+    expect(kept.rows[0]!.submitter_openid).toBe('o-edit-5')
+    // 审计带前像：openid / source_id 在，误删可据此重建
+    const audit = await auditsOf('employee.delete', id)
+    expect(audit).toHaveLength(1)
+    expect(audit[0]!.detail).toMatchObject({
+      name: '旧名', storeCodes: ['101'], approveStatus: 'approved', openId: 'o-edit-5', sourceId: '',
+    })
+    await pool.query('delete from aftersales.ticket where id = $1', [ticketId])
+  })
+
+  // 权限不在模块里判：buildTestApp 是裸模块路由、不带宿主门卫 ⇒ 「不持 aftersales:delete ⇒ 403」
+  // 在这里测不到（也不是模块的职责）。声明面由 module.test.ts 钉：DELETE 挂 aftersales:delete。
+
+  it('POST /employees 带 storeCodes ⇒ 同步落 employee_store（此前只写 store_code，移动端读不到门店）', async () => {
+    const res = await app.request('/employees', json({ name: '后台新建', storeCodes: ['102', '101'] }))
+    expect(res.status).toBe(201)
+    const { id } = (await res.json()) as { id: number }
+    expect(await storesOf(id)).toEqual(['101', '102'])
+    const row = await pool.query('select store_code from aftersales.employee where id = $1', [id])
+    expect(row.rows[0]!.store_code).toBe('102')
+    // 兼容：旧的单值 storeCode 也落链
+    const legacy = await app.request('/employees', json({ name: '旧式新建', storeCode: '101' }))
+    const legacyId = Number((await legacy.json() as { id: number }).id)
+    expect(await storesOf(legacyId)).toEqual(['101'])
+  })
+
+  it('GET /employees 每行带 storeCodes（employee_store 全集）；没有门店链的行回空数组', async () => {
+    const id = await seedRegistered({ openId: 'o-edit-7' })
+    const bare = await pool.query<{ id: string }>(
+      `insert into aftersales.employee(org, name, store_code) values ($1, '只有主门店', '101') returning id`, [ORG])
+    const body = (await (await app.request('/employees')).json()) as {
+      items: { id: number; storeCodes: string[] }[]
+    }
+    expect(body.items.find((e) => e.id === id)!.storeCodes).toEqual(['101'])
+    expect(body.items.find((e) => e.id === Number(bare.rows[0]!.id))!.storeCodes).toEqual([])
   })
 })

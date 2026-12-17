@@ -159,4 +159,24 @@ describe('storeEmployeeApproval 页面', () => {
     expect(identity_link.query).toHaveBeenCalledTimes(2)
     expect(w.text()).not.toContain('这不是我')
   })
+  // ── 2026-12-17（#3272）：变更审批态与返回入口 ──
+  it('已登记且有变更在审批中 ⇒ 显示「信息修改审批中」，不给「编辑信息」', async () => {
+    vi.mocked(employee_info.query).mockResolvedValue([REGISTERED])
+    vi.mocked(employee_info_approve.query).mockResolvedValue([{ id: 0, openid: '', status: '待审批' }])
+    const w = mount(StoreEmployeeApproval, { global })
+    await flushPromises()
+    // 提交修改后再进来：档案还是旧的（审批通过才写回），必须让人知道「已经提过了」
+    expect(w.text()).toContain('信息修改审批中')
+    expect(w.findAll('button').some((b) => b.text().includes('编辑信息'))).toBe(false)
+  })
+
+  it('已登记 ⇒ 有「返回我的工单」，点击回工单页', async () => {
+    vi.mocked(employee_info.query).mockResolvedValue([REGISTERED])
+    const w = mount(StoreEmployeeApproval, { global })
+    await flushPromises()
+    const back = w.findAll('button').find((b) => b.text().includes('返回我的工单'))
+    expect(back).toBeTruthy()
+    await back!.trigger('click')
+    expect(push).toHaveBeenCalledWith({ name: 'myTickets' })
+  })
 })

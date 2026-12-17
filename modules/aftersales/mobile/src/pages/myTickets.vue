@@ -26,14 +26,19 @@
     </div>
 
     <div v-else class="p-4 pb-28">
-      <!-- 门店：多店才给切换；单店是事实 -->
-      <div v-if="myStores.length > 1" class="mb-3">
-        <t-select v-model="selectedStore" class="w-full" @change="handleStoreChange">
+      <!-- 门店：多店才给切换；单店是事实。
+           「我的信息」（2026-12-17，#3272）：调店 / 改手机号走登记页的「编辑信息」——
+           此前已登记员工在应用内没有任何入口进登记页（只有未登记时才有「去注册」），
+           员工调店这条路因此在生产从未走通。放在门店行：员工正是在这里看到「我的门店」。 -->
+      <div v-if="myStores.length > 1" class="mb-3 flex items-center gap-2">
+        <t-select v-model="selectedStore" class="min-w-0 flex-1" @change="handleStoreChange">
           <t-option v-for="s in myStores" :key="s.code" :value="s.code" :label="s.name" />
         </t-select>
+        <button class="shrink-0 text-xs text-[#4D6BFE]" @click="goProfile">我的信息 ›</button>
       </div>
       <div v-else-if="myStores.length === 1" class="mb-3 flex items-center gap-2 text-sm text-gray-500">
         <i class="fa fa-store" />{{ myStores[0].name }}
+        <button class="ml-auto shrink-0 text-xs text-[#4D6BFE]" @click="goProfile">我的信息 ›</button>
       </div>
 
       <!-- 筛选：折叠（默认收起，不占首屏） -->
@@ -247,6 +252,8 @@ const openDetail = async (id: number) => {
 
 const goSubmit = () => router.push({ name: 'submit' })
 const goRegister = () => router.push({ name: 'register' })
+/** 已登记员工进登记页（信息卡 +「编辑信息」） */
+const goProfile = () => router.push({ name: 'register' })
 
 const statusText = (s: string) => ({ pending: '待处理', completed: '已处理', cancelled: '已驳回' }[s] ?? s)
 const statusColor = (s: string) =>

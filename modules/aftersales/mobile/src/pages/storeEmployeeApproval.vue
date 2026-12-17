@@ -108,15 +108,40 @@
           </div>
         </t-card>
 
-        <!-- 编辑按钮 -->
+        <!-- 变更审批中（2026-12-17）：提交修改后档案还是旧的（审批通过才写回）。此前这里照旧显示
+             旧信息卡和「编辑信息」，再点提交才报「您已有待审批的申请」——看起来像没提上。 -->
+        <t-card v-if="hasPendingApproval" class="mb-4 rounded-xl shadow-sm bg-[#FFF7E6] border-[#F5E1B8]">
+          <div class="flex items-start gap-3">
+            <i class="fa fa-clock text-[#E08A00] text-xl mt-0.5"></i>
+            <div class="text-sm text-gray-700">
+              <p class="font-medium mb-1">信息修改审批中</p>
+              <p class="text-gray-600">管理员通过后，这里的信息会更新为新内容。</p>
+            </div>
+          </div>
+        </t-card>
+
+        <!-- 编辑按钮（有变更在审时不给：同一 openid 同时只能有一条待审申请） -->
         <t-button
-          v-if="employeeInfo.status !== '待审批'"
+          v-if="employeeInfo.status !== '待审批' && !hasPendingApproval"
           theme="primary"
           size="large"
           block
           @click="handleEdit"
         >
           <i class="fa fa-edit mr-2"></i>编辑信息
+        </t-button>
+
+        <!-- 返回：已登记员工是从「我的工单」的「我的信息」进来的（2026-12-17），给一条回路；
+             回去再进来 = 重新拉档案（审批结果在这条路上刷新）。 -->
+        <t-button
+          theme="default"
+          variant="outline"
+          size="large"
+          block
+          class="mt-3"
+          @click="goMyTickets"
+        >
+          <i class="fa fa-arrow-left mr-2"></i>返回我的工单
         </t-button>
       </div>
 
@@ -255,7 +280,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { Message } from '@wujibase/wuji'
 import { useStoreEmployeeApproval } from '@/composables/useStoreEmployeeApproval'
 import dayjs from 'dayjs'
@@ -273,6 +298,7 @@ defineWujiPageMeta({
 })
 
 const route = useRoute()
+const router = useRouter()
 
 // 使用 composable
 const composable = useStoreEmployeeApproval()
@@ -438,6 +464,11 @@ const handleSubmit = async (): Promise<void> => {
   } finally {
     submitting.value = false
   }
+}
+
+/** 回「我的工单」（已登记员工是从那里的「我的信息」进来的）。 */
+const goMyTickets = (): void => {
+  router.push({ name: 'myTickets' })
 }
 
 /**

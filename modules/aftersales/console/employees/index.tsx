@@ -5,11 +5,18 @@
 // 写操作仍走宿主提供的 `/identity-links/:id/*`，本页不直连 platform。
 //
 // 审批请求体是 `{ approveStatus }`（英文枚举，spec §5 #9：中文是展示层的事、不入库）。
+//
+// 编辑 / 删除（2026-12-17，#3272）：员工调店原先只有「员工自助提交变更 → 管理员审批」一条路，
+// 而已登记员工在应用内进不了登记页 ⇒ 那条路从未走通。这里补后台直接改档案：
+// 编辑直接生效（不进审批队列，管理员本身就是审批人）；删除是高危写，按钮按 `aftersales:delete` 显隐。
 import { useCallback, useEffect, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import {
-  Alert, Button, Descriptions, Drawer, Form, Input, Modal, Segmented, Space, Table, Tag,
+  Alert, Button, Descriptions, Drawer, Form, Input, Modal, Segmented, Space, Table, Tag, Tooltip, message,
 } from 'antd'
+import type { FormInstance } from 'antd'
 import { apiGet, apiSend, messageOf } from '../lib/api'
+import { StorePicker, useAllStores } from './StorePicker'
 import { ListCard, Status } from '../lib/ui'
 import type { ApproveStatus, EmployeeItem, Paged } from '../../api-types'
 import type { IdentityLinkView } from '@platform/sdk'
@@ -50,13 +57,25 @@ async function fetchAllEmployees(): Promise<EmployeeItem[]> {
   const all: EmployeeItem[] = []
   for (let page = 1; page <= 100; page++) {
     const paged = await apiGet<Paged<EmployeeItem>>(`/employees?page=${page}&size=100`)
-    all.push(...paged.items)
+    // storeCodes 是 2026-12-17 才加的字段：万一打到旧服务端（没有这个字段）⇒ 按空集兜底，不让页面白屏
+    all.push(...paged.items.map((e) => ({ ...e, storeCodes: e.storeCodes ?? [] })))
     if (all.length >= paged.total || paged.items.length === 0) break
   }
   return all
 }
 
 const CHANNELS: IdentityLinkView['provider'][] = ['wechat-oa', 'wecom']
+
+/** 新建与编辑弹窗共用的表单形状（门店是多选：员工可能管多家店） */
+interface EmployeeForm {
+  name: string
+  phone?: string
+  storeCodes?: string[]
+}
+
+/** 行数超过这个值才开分页（console 约定：分页默认关闭，>50 行才开） */
+const PAGE_SIZE = 20
+const PAGINATION_THRESHOLD = 50
 
 /**
  * 员工 → 绑定。当前直接关联只有公众号 openid；若该员工已有公众号绑定，再用它的
@@ -191,7 +210,15 @@ export default function EmployeesPage() {
   const [linkError, setLinkError] = useState<string | null>(null)
   const [view, setView] = useState<'people' | 'unmatched'>('people')
   const [creating, setCreating] = useState(false)
-  const [form] = Form.useForm<{ name: string; phone?: string; storeCode?: string }>()
+  const [createForm] = Form.useForm<EmployeeForm>()
+  const [editForm] = Form.useForm<EmployeeForm>()
+  const [editing, setEditing] = useState<EmployeeItem | null>(null)
+  const [keyword, setKeyword] = useState('')
+  const [messageApi, contextHolder] = message.useMessage()
+  const outlet = useOutletContext<{ session?: { scopes?: string[] } } | null>()
+  // 入口显隐 = session.scopes；API 门卫才是真闸（两者同语义，不互相替代）
+  const canDelete = (outlet?.session?.scopes ?? []).includes('aftersales:delete')
+  const { stores } = useAllStores()
   const [drawer, setDrawer] = useState<EmployeeItem | null>(null)
   const [rebind, setRebind] = useState<IdentityLinkView | null>(null)
   const [target, setTarget] = useState('')
@@ -232,20 +259,66 @@ export default function EmployeesPage() {
     }
   }
 
-  const create = async () => {
-    const v = await form.validateFields()
+  /** 表单校验不过 ⇒ antd 已在行内标红，这里静默收尾（不把校验失败当异常弹窗）。 */
+  const validate = async (form: FormInstance<EmployeeForm>): Promise<EmployeeForm | null> => {
     try {
-      await apiSend('/employees', 'POST', {
-        name: v.name,
-        ...(v.phone ? { phone: v.phone } : {}),
-        ...(v.storeCode ? { storeCode: v.storeCode } : {}),
-      })
+      return await form.validateFields()
+    } catch {
+      return null
+    }
+  }
+
+  const create = async () => {
+    const v = await validate(createForm)
+    if (v === null) return
+    try {
+      await apiSend('/employees', 'POST', { name: v.name, phone: v.phone ?? '', storeCodes: v.storeCodes ?? [] })
       setCreating(false)
-      form.resetFields()
+      createForm.resetFields()
       await reload()
+      messageApi.success('已新建')
     } catch (e: unknown) {
       Modal.error({ title: '新建失败', content: messageOf(e) })
     }
+  }
+
+  /** 编辑的门店初值：优先门店链全集；老数据只有主门店 ⇒ 用它兜底。 */
+  const initialCodes = (r: EmployeeItem) => (r.storeCodes.length > 0 ? r.storeCodes : r.storeCode ? [r.storeCode] : [])
+
+  const saveEdit = async () => {
+    if (editing === null) return
+    const v = await validate(editForm)
+    if (v === null) return
+    try {
+      await apiSend(`/employees/${editing.id}`, 'PUT', {
+        name: v.name, phone: v.phone ?? '', storeCodes: v.storeCodes ?? [],
+      })
+      setEditing(null)
+      await reload()
+      messageApi.success('已保存')
+    } catch (e: unknown) {
+      Modal.error({ title: '保存失败', content: messageOf(e) })
+    }
+  }
+
+  // 危险动作二次确认，文案写清后果（console 约定 §5）
+  const remove = (r: EmployeeItem) => {
+    Modal.confirm({
+      title: `删除员工「${r.name}」？`,
+      content: '删除后该微信需要重新登记才能提单；已提交的工单不受影响。此操作不可恢复。',
+      okText: '删除',
+      okButtonProps: { danger: true },
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await apiSend(`/employees/${r.id}`, 'DELETE')
+          await reload()
+          messageApi.success('已删除')
+        } catch (e: unknown) {
+          Modal.error({ title: '删除失败', content: messageOf(e) })
+        }
+      },
+    })
   }
 
   const runLinkOp = async (row: IdentityLinkView, op: () => Promise<unknown>) => {
@@ -276,6 +349,18 @@ export default function EmployeesPage() {
   const unmatched = links.filter((l) => !matchedIds.has(l.id))
   const drawerLinks = drawer === null ? [] : linksOf(drawer, links)
 
+  // 关键词筛选（姓名 / 手机 / 门店名或编码）：花名册迁移后人员有 630+ 行，纯前端过滤足够
+  const storeName = (code: string) => stores.find((x) => x.code === code)?.name ?? code
+  const kw = keyword.trim().toLowerCase()
+  const filtered = kw === ''
+    ? employees
+    : employees.filter((e) => {
+        const codes = e.storeCodes.length > 0 ? e.storeCodes : e.storeCode ? [e.storeCode] : []
+        return e.name.toLowerCase().includes(kw)
+          || (e.phone ?? '').toLowerCase().includes(kw)
+          || codes.some((c) => c.toLowerCase().includes(kw) || storeName(c).toLowerCase().includes(kw))
+      })
+
   return (
     <ListCard>
       <Space wrap style={{ marginBottom: 12 }}>
@@ -288,7 +373,16 @@ export default function EmployeesPage() {
           ]}
         />
         {view === 'people' ? (
-          <Button type="primary" onClick={() => setCreating(true)}>新建员工</Button>
+          <>
+            <Input
+              allowClear
+              placeholder="搜索姓名 / 手机号 / 门店"
+              value={keyword}
+              onChange={(e) => setKeyword(e.target.value)}
+              style={{ width: 240 }}
+            />
+            <Button type="primary" onClick={() => setCreating(true)}>新建员工</Button>
+          </>
         ) : null}
       </Space>
 
@@ -304,14 +398,37 @@ export default function EmployeesPage() {
         <Table<EmployeeItem>
           rowKey="id"
           size="small"
-          dataSource={employees}
+          dataSource={filtered}
           loading={loading}
-          pagination={false}
-          locale={{ emptyText: '还没有员工档案。员工在公众号登记并审批通过后会出现在这里。' }}
+          pagination={filtered.length > PAGINATION_THRESHOLD ? { pageSize: PAGE_SIZE, showSizeChanger: false } : false}
+          locale={{
+            // 空态与「搜索无结果」说不同的话（console 约定 §3）
+            emptyText: kw !== '' && employees.length > 0
+              ? `没有匹配「${keyword.trim()}」的员工`
+              : '还没有员工档案。员工在公众号登记并审批通过后会出现在这里。',
+          }}
           columns={[
             { title: '姓名', dataIndex: 'name' },
             { title: '手机号', dataIndex: 'phone', width: 140 },
-            { title: '门店编码', dataIndex: 'storeCode', width: 110, render: (v: string | null) => v || '—' },
+            {
+              // 显示全部门店（移动端按这个集合决定能提哪些店）；名字解析不到时退回编码
+              title: '门店', width: 220,
+              render: (_: unknown, r: EmployeeItem) => {
+                const codes = r.storeCodes.length > 0 ? r.storeCodes : r.storeCode ? [r.storeCode] : []
+                if (codes.length === 0) return '—'
+                const firstName = stores.find((x) => x.code === codes[0])?.name
+                return (
+                  <span>
+                    {firstName ?? codes[0]}
+                    {codes.length > 1 ? (
+                      <Tooltip title={codes.map(storeName).join('、')}>
+                        <span style={{ color: '#6B7280' }}> 等 {codes.length} 家</span>
+                      </Tooltip>
+                    ) : null}
+                  </span>
+                )
+              },
+            },
             {
               title: '身份绑定', width: 260,
               render: (_: unknown, r: EmployeeItem) => {
@@ -328,18 +445,25 @@ export default function EmployeesPage() {
               ),
             },
             {
-              title: '操作', width: 160,
-              render: (_: unknown, r: EmployeeItem) =>
-                r.approveStatus === 'pending' ? (
-                  <>
-                    <Button size="small" type="primary" onClick={() => void approve(r.id, 'approved')}>
-                      通过
-                    </Button>{' '}
-                    <Button size="small" danger onClick={() => void approve(r.id, 'rejected')}>
-                      驳回
-                    </Button>
-                  </>
-                ) : null,
+              title: '操作', width: 190,
+              render: (_: unknown, r: EmployeeItem) => (
+                <Space size={4}>
+                  {r.approveStatus === 'pending' ? (
+                    <>
+                      <Button size="small" type="primary" onClick={() => void approve(r.id, 'approved')}>
+                        通过
+                      </Button>
+                      <Button size="small" danger onClick={() => void approve(r.id, 'rejected')}>
+                        驳回
+                      </Button>
+                    </>
+                  ) : null}
+                  <Button size="small" onClick={() => setEditing(r)}>编辑</Button>
+                  {canDelete ? (
+                    <Button size="small" danger onClick={() => remove(r)}>删除</Button>
+                  ) : null}
+                </Space>
+              ),
             },
           ]}
         />
@@ -368,19 +492,51 @@ export default function EmployeesPage() {
         okText="确定"
         cancelText="取消"
       >
-        <Form form={form} layout="vertical">
+        <Form form={createForm} layout="vertical">
           <Form.Item name="name" label="姓名" rules={[{ required: true, max: 200 }]}>
             <Input />
           </Form.Item>
           <Form.Item name="phone" label="手机号" rules={[{ max: 50 }]}>
             <Input />
           </Form.Item>
-          {/* EmployeeBody 的字段是 storeCode（不是 storeId）——门店编码是 data.dim_branch 的自然键 */}
-          <Form.Item name="storeCode" label="门店编码（可选）" rules={[{ max: 64 }]}>
-            <Input />
+          {/* 门店编码是 data.dim_branch 的自然键；给了就同步落门店链（移动端读的是门店链） */}
+          <Form.Item name="storeCodes" label="门店（可选）">
+            <StorePicker stores={stores} />
           </Form.Item>
         </Form>
       </Modal>
+
+      {/* 编辑：`key` 随目标员工变 ⇒ 表单按新 initialValues 重新挂载，不用命令式 setFieldsValue */}
+      <Modal
+        title={editing ? `编辑 ${editing.name}` : '编辑员工'}
+        open={editing !== null}
+        onCancel={() => setEditing(null)}
+        onOk={() => void saveEdit()}
+        okText="保存"
+        cancelText="取消"
+      >
+        {editing ? (
+          <Form
+            key={editing.id}
+            form={editForm}
+            layout="vertical"
+            initialValues={{ name: editing.name, phone: editing.phone || undefined, storeCodes: initialCodes(editing) }}
+          >
+            <Form.Item name="name" label="姓名" rules={[{ required: true, whitespace: true, max: 200, message: '请输入姓名' }]}>
+              <Input />
+            </Form.Item>
+            <Form.Item name="phone" label="手机号" rules={[{ max: 50 }]}>
+              <Input />
+            </Form.Item>
+            {/* 至少一家：没有门店的已登记员工，在手机上哪家店都不能提单 */}
+            <Form.Item name="storeCodes" label="门店" rules={[{ required: true, type: 'array', min: 1, message: '至少选择一家门店' }]}>
+              <StorePicker stores={stores} />
+            </Form.Item>
+          </Form>
+        ) : null}
+      </Modal>
+
+      {contextHolder}
 
       <Drawer
         open={drawer !== null}

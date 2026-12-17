@@ -2,8 +2,9 @@
 //
 // 审批请求体是 `{ approveStatus }`；身份绑定列从 `/identity-links` 派生，写操作走同一组端点。
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom'
 
 vi.mock('@platform/sdk/web', () => ({ platformFetch: vi.fn() }))
 import { platformFetch } from '@platform/sdk/web'
@@ -34,6 +35,22 @@ function mockData(links: unknown[] = [LINK, WECOM]) {
     if (url.includes('/employees')) return json({ items: [EMP], total: 1, page: 1, size: 100 })
     return json({ error: 'NOT_FOUND' }, 404)
   })
+}
+
+/** 带路由上下文的渲染：删除按钮按 `session.scopes` 显隐（与工单页同一套 outlet 约定）。 */
+function Shell(props: { scopes: string[] }) {
+  return <Outlet context={{ session: { scopes: props.scopes } }} />
+}
+function renderPage(scopes: string[] = ['aftersales:manage']) {
+  return render(
+    <MemoryRouter>
+      <Routes>
+        <Route element={<Shell scopes={scopes} />}>
+          <Route index element={<EmployeesPage />} />
+        </Route>
+      </Routes>
+    </MemoryRouter>,
+  )
 }
 
 beforeEach(() => {
@@ -123,4 +140,71 @@ describe('人员页', () => {
     expect(screen.getByText('身份绑定数据暂不可用，人员档案仍可查看。')).toBeInTheDocument()
   })
 
+  // ── 2026-12-17（#3272）：后台编辑 / 删除 / 筛选 ──
+  it('2026-12-17 删除按钮按 aftersales:delete 显隐', async () => {
+    renderPage()
+    await waitFor(() => expect(screen.getByText('张三')).toBeInTheDocument())
+    expect(screen.queryByRole('button', { name: /^删\s*除$/ })).toBeNull()
+    cleanup()
+    renderPage(['aftersales:manage', 'aftersales:delete'])
+    await waitFor(() => expect(screen.getByText('张三')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: /^删\s*除$/ })).toBeInTheDocument()
+  })
+
+  it('★ 编辑：弹窗回填档案，保存打 PUT /employees/:id，体是 { name, phone, storeCodes }', async () => {
+    render(<EmployeesPage />)
+    await waitFor(() => expect(screen.getByText('张三')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /编\s*辑/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByDisplayValue('张三')).toBeInTheDocument()
+    expect(within(dialog).getByDisplayValue('13800000000')).toBeInTheDocument()
+    fireEvent.change(within(dialog).getByDisplayValue('张三'), { target: { value: '李四' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: /保\s*存/ }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    const put = calls.find((c) => c.method === 'PUT')!
+    expect(put.url).toBe('/api/modules/aftersales/employees/1')
+    expect(put.body).toEqual({ name: '李四', phone: '13800000000', storeCodes: ['S1'] })
+    // 先刷新再提示：保存后重新拉了一次列表
+    expect(calls.filter((c) => c.method === undefined && c.url.includes('/employees')).length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('★ 删除：二次确认写清后果，确认后打 DELETE /employees/:id 并刷新', async () => {
+    renderPage(['aftersales:manage', 'aftersales:delete'])
+    await waitFor(() => expect(screen.getByText('张三')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /^删\s*除$/ }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/重新登记/)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: /^删\s*除$/ }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true))
+    expect(calls.find((c) => c.method === 'DELETE')!.url).toBe('/api/modules/aftersales/employees/1')
+  })
+
+  it('关键词筛选：按姓名/手机/门店过滤；无匹配与空态文案不同', async () => {
+    render(<EmployeesPage />)
+    await waitFor(() => expect(screen.getByText('张三')).toBeInTheDocument())
+    const box = screen.getByPlaceholderText('搜索姓名 / 手机号 / 门店')
+    fireEvent.change(box, { target: { value: '1380000' } })          // 手机号片段
+    expect(screen.getByText('张三')).toBeInTheDocument()
+    fireEvent.change(box, { target: { value: 'S1' } })                // 门店编码
+    expect(screen.getByText('张三')).toBeInTheDocument()
+    fireEvent.change(box, { target: { value: '查无此人' } })
+    expect(screen.getByText('没有匹配「查无此人」的员工')).toBeInTheDocument()
+    expect(screen.queryByText('张三')).toBeNull()
+  })
+
+  it('门店列显示全部门店：多家时标「等 N 家」，并尽量显示门店名而不是裸编码', async () => {
+    m.mockImplementation(async (url: string) => {
+      if (url.includes('/identity-links')) return json({ items: [] })
+      if (url.includes('/employees')) {
+        return json({ items: [{ ...EMP, storeCode: 'S1', storeCodes: ['S1', 'S2'] }], total: 1, page: 1, size: 100 })
+      }
+      if (url.includes('/stores')) {
+        return json({ items: [{ code: 'S1', name: '城东店' }, { code: 'S2', name: '城西店' }], total: 2, page: 1, size: 100 })
+      }
+      return json({ error: 'NOT_FOUND' }, 404)
+    })
+    render(<EmployeesPage />)
+    await waitFor(() => expect(screen.getByText(/等 2 家/)).toBeInTheDocument())
+    expect(screen.getByText('城东店')).toBeInTheDocument()
+  })
 })
