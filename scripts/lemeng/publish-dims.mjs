@@ -201,6 +201,39 @@ export function buildFaceSql({ hasOverride }) {
          from wo_mapped m`
 }
 
+/** 哈希字段边界标记：把四个字段混进同一个 32 位哈希，避免简单拼接造成额外碰撞。 */
+const FACE_KEY_FIELD_SEP = 0x001f
+
+/**
+ * 把一个字段的字符混入 32 位 FNV-1a 风格哈希（纯数值运算，不分配字符串）。
+ * @param {number} h
+ * @param {unknown} value
+ * @returns {number}
+ */
+function hashFaceKeyField(h, value) {
+  const s = String(value)
+  for (let i = 0; i < s.length; i += 1) {
+    h = Math.imul(h ^ s.charCodeAt(i), 0x01000193)
+  }
+  return Math.imul(h ^ FACE_KEY_FIELD_SEP, 0x01000193)
+}
+
+/**
+ * 取价面主键 (org, order_no, item_code, line_key) 的 32 位哈希（`>>> 0` 无符号）。
+ * 只做**第一轮无分配预筛**：相同主键必得相同哈希；哈希碰撞由慢路径按原文精确复核，
+ * 因此碰撞只影响性能、不影响判重正确性。
+ * @param {{ source: string, org: string, order_no: string, item_code: string, line_key: string }} r
+ * @returns {number}
+ */
+function hashFaceKey(r) {
+  let h = 0x811c9dc5
+  h = hashFaceKeyField(h, r.org)
+  h = hashFaceKeyField(h, r.order_no)
+  h = hashFaceKeyField(h, r.item_code)
+  h = hashFaceKeyField(h, r.line_key)
+  return h >>> 0
+}
+
 /**
  * 找出 dim_settlement_order_line 主键 (org, order_no, item_code, line_key) 重复的行组，
  * 并按 source 组合归因（不吞重复：调用方 assertFaceKeysUnique 会拒绝写入）。
@@ -212,47 +245,118 @@ export function buildFaceSql({ hasOverride }) {
  *   · transfer             ⇒ MO 分支聚合失效（group by 键与 line_key 不一致）；
  *   · transfer+wholesale   ⇒ MO/WO 单号空间相撞或 union 列错位（契约破坏）。
  *
+ * ⚠️ 内存形状（#3273，2026-12-17 生产 exit 134 OOM）：取价面约 125 万行，正常情况全唯一。
+ *    旧实现对**每一行**建 Map entry `{count, sources:Set, label}` + `JSON.stringify(parts)` key，
+ *    在 2048MB 堆上限下与全量行集叠加直接 OOM。这里改成两段式：
+ *    ① 快路径：只建一个 4 字节/行的 `Uint32Array` 哈希，原地排序后看相邻是否相等——
+ *       全唯一时无任何字符串/Map/Set/对象分配（125 万行约 5MB），判完即返回 0 重复；
+ *    ② 慢路径：只有出现哈希相同（真重复**或**碰撞）才回扫候选行，按原文排序后扫相邻精确分组
+ *       （不建全量 Map，候选再多也只多一个引用数组），保留原有归因/示例语义。
+ *       碰撞会不会漏报重复？不会——相同主键必同哈希，落入候选集后精确复核；
+ *       会不会误报？不会——候选行按原文分组，只有 count≥2 的精确 key 才算重复。
+ *
  * @param {readonly { source: string, org: string, order_no: string, item_code: string, line_key: string }[]} rows
  * @returns {{ duplicateGroupCount: number, duplicateRowCount: number, groupsBySources: Record<string, number>, samples: Array<{ key: string, count: number, sources: string[] }> }}
  */
 export function findDuplicateFaceKeys(rows) {
-  /** @type {Map<string, { count: number, sources: Set<string>, label: string }>} */
-  const groups = new Map()
-  for (const r of rows) {
-    const parts = [String(r.org), String(r.order_no), String(r.item_code), String(r.line_key)]
-    const key = JSON.stringify(parts)
-    const g = groups.get(key)
-    if (g) {
-      g.count += 1
-      g.sources.add(String(r.source))
-    } else {
-      groups.set(key, {
-        count: 1,
-        sources: new Set([String(r.source)]),
-        label: `(${parts.join(', ')})`,
-      })
+  const n = rows.length
+  const hashes = new Uint32Array(n)
+  for (let i = 0; i < n; i += 1) {
+    hashes[i] = hashFaceKey(rows[i])
+  }
+  hashes.sort()
+  /** @type {Set<number> | null} */
+  let candidateHashes = null
+  for (let i = 1; i < n; i += 1) {
+    if (hashes[i] === hashes[i - 1]) {
+      if (candidateHashes === null) candidateHashes = new Set()
+      candidateHashes.add(/** @type {number} */ (hashes[i]))
     }
   }
+  if (candidateHashes === null) {
+    return { duplicateGroupCount: 0, duplicateRowCount: 0, groupsBySources: {}, samples: [] }
+  }
+
+  // 慢路径（真重复或哈希碰撞）：只留候选行的引用，按原文排序后扫相邻分组；
+  // 不按行建 Map/Set/对象，避免「数据烂到大量重复时硬闸自己 OOM、报不出归因」。
+  /** @type {Array<{ source: string, org: string, order_no: string, item_code: string, line_key: string }>} */
+  const candidates = []
+  for (let i = 0; i < n; i += 1) {
+    if (candidateHashes.has(hashFaceKey(rows[i]))) candidates.push(rows[i])
+  }
+  candidates.sort(compareFaceKeys)
   /** @type {Record<string, number>} */
   const groupsBySources = {}
   /** @type {Array<{ key: string, count: number, sources: string[] }>} */
   const samples = []
+  let duplicateGroupCount = 0
   let duplicateRowCount = 0
-  for (const g of groups.values()) {
-    if (g.count < 2) continue
-    const sources = [...g.sources].sort()
-    const combo = sources.join('+')
-    groupsBySources[combo] = (groupsBySources[combo] ?? 0) + 1
-    duplicateRowCount += g.count
-    samples.push({ key: g.label, count: g.count, sources })
+  for (let i = 0; i < candidates.length;) {
+    let j = i + 1
+    while (j < candidates.length && compareFaceKeys(candidates[i], candidates[j]) === 0) j += 1
+    const count = j - i
+    if (count >= 2) {
+      const r = candidates[i]
+      const parts = [String(r.org), String(r.order_no), String(r.item_code), String(r.line_key)]
+      /** @type {Set<string>} */
+      const sources = new Set()
+      for (let k = i; k < j; k += 1) sources.add(String(candidates[k].source))
+      const sortedSources = [...sources].sort()
+      const combo = sortedSources.join('+')
+      groupsBySources[combo] = (groupsBySources[combo] ?? 0) + 1
+      duplicateRowCount += count
+      duplicateGroupCount += 1
+      // samples 只保留排序后的前 10 组（count desc，同数按 label localeCompare），
+      // 避免大量重复组时把全部标签留在堆里。
+      const sample = { key: `(${parts.join(', ')})`, count, sources: sortedSources }
+      if (samples.length < 10) {
+        samples.push(sample)
+        samples.sort(compareSamples)
+      } else if (compareSamples(sample, samples[samples.length - 1]) < 0) {
+        samples[samples.length - 1] = sample
+        samples.sort(compareSamples)
+      }
+    }
+    i = j
   }
-  samples.sort((a, b) => b.count - a.count || a.key.localeCompare(b.key))
   return {
-    duplicateGroupCount: samples.length,
+    duplicateGroupCount,
     duplicateRowCount,
     groupsBySources,
     samples: samples.slice(0, 10),
   }
+}
+
+/**
+ * 面主键按原文字段逐项比较（仅用于慢路径排序/相邻判等；相等返回 0）。
+ * @param {{ org: string, order_no: string, item_code: string, line_key: string }} a
+ * @param {{ org: string, order_no: string, item_code: string, line_key: string }} b
+ * @returns {number}
+ */
+function compareFaceKeys(a, b) {
+  const aOrg = String(a.org)
+  const bOrg = String(b.org)
+  if (aOrg !== bOrg) return aOrg < bOrg ? -1 : 1
+  const aOrder = String(a.order_no)
+  const bOrder = String(b.order_no)
+  if (aOrder !== bOrder) return aOrder < bOrder ? -1 : 1
+  const aItem = String(a.item_code)
+  const bItem = String(b.item_code)
+  if (aItem !== bItem) return aItem < bItem ? -1 : 1
+  const aLine = String(a.line_key)
+  const bLine = String(b.line_key)
+  if (aLine !== bLine) return aLine < bLine ? -1 : 1
+  return 0
+}
+
+/**
+ * 错误示例排序：重复行数降序，同数按 label 升序（与原实现一致）。
+ * @param {{ key: string, count: number }} a
+ * @param {{ key: string, count: number }} b
+ * @returns {number}
+ */
+function compareSamples(a, b) {
+  return b.count - a.count || a.key.localeCompare(b.key)
 }
 
 /**
@@ -588,6 +692,9 @@ async function main() {
       throw err
     }
     console.log(`${SCRIPT_NAME}: dim_transfer_out —— ${toRows.rows.length} 行（仅审核单；price_minor=按单结算基本单位分价）`)
+    // 释放已完成阶段的行集（#3273）：约 100 万行对象若被本作用域持有到函数末尾，会与
+    // 后面取价面全量行叠加占堆。显式清空让 GC 尽早回收（wholesale 段同理）。
+    toRows = { rows: [] }
 
     // ── dim_wholesale_out（#499/R3 批发销售单）：外部批发客户的取价面 ────────────────
     // 行粒度直通（order_detail_num 同单内唯一，无需聚合）；仅 state_code=3；
@@ -690,6 +797,7 @@ async function main() {
       throw err
     }
     console.log(`${SCRIPT_NAME}: dim_wholesale_out —— ${woRows.rows.length} 行（仅审核单；price_minor=基本单位分价）`)
+    woRows = { rows: [] }
 
     // ── dim_settlement_order_line（#517 段②）：工单挂原单取价面 ────────────────────
     // 行粒度 = 原单行（MO=grade 行、WO=明细行）；只收已审且金额为正（口径同 012/013）。
@@ -708,20 +816,41 @@ async function main() {
     const ovFids = overrideRows.rows.map((/** @type {{ client_fid: string }} */ r) => String(r.client_fid))
     const ovCodes = overrideRows.rows.map((/** @type {{ store_code: string }} */ r) => String(r.store_code))
     // SQL 构造与 union 列对齐说明见 buildFaceSql（#3022 事故：按列位置对齐，错位会撞主键）。
-    const faceRows = await warehouse.query(
+    let faceRows = await warehouse.query(
       buildFaceSql({ hasOverride: ovFids.length > 0 }),
       ovFids.length > 0 ? [ovFids, ovCodes] : undefined,
     )
     /** @type {{ org: string, source: string, store_code: string | null, store_name: string | null, order_no: string, order_bizday: string, order_time: string | null, item_code: string, item_name: string | null, lot_no: string | null, item_unit: string | null, line_key: string, quantity: string | number | null, money: string | number | null, price_minor: string | number, client_fid: string | null }[]} */
-    const faceRowsAll = faceRows.rows
-    const unmappedFids = [...new Set(faceRowsAll
-      .filter((/** @type {any} */ r) => r.source === 'wholesale' && r.store_code === null && r.client_fid !== null)
-      .map((/** @type {any} */ r) => String(r.client_fid)))]
+    let faceRowsAll = faceRows.rows
+    // 单趟分类（#3273）：旧的 3 次 filter + map 会为 125 万行造多个中间数组；顺带统计 MO/WO
+    // 行数，后面写库后不必再各 filter 一遍。
+    /** @type {Set<string>} */
+    const unmappedFidSet = new Set()
+    let unmappedRowCount = 0
+    /** @type {typeof faceRowsAll} */
+    const faceInsertable = []
+    let faceMo = 0
+    let faceWo = 0
+    for (const r of faceRowsAll) {
+      if (r.store_code === null) {
+        if (r.source === 'wholesale') {
+          unmappedRowCount += 1
+          if (r.client_fid !== null) unmappedFidSet.add(String(r.client_fid))
+        }
+        continue
+      }
+      faceInsertable.push(r)
+      if (r.source === 'transfer') faceMo += 1
+      else if (r.source === 'wholesale') faceWo += 1
+    }
+    const unmappedFids = [...unmappedFidSet]
     if (unmappedFids.length > 0) {
-      const unmappedRowCount = faceRowsAll.filter((/** @type {any} */ r) => r.source === 'wholesale' && r.store_code === null).length
       console.error(`${SCRIPT_NAME}: 🔴 未映射批发客户 ${unmappedFids.length} 个（涉及 ${unmappedRowCount} 行不进取价面）：${unmappedFids.join(', ')} —— 处置：data.client_store_override 补一行（client_fid→store_code），或核客户档案名与门店维名是否漂移（spec §5；消费端 PRICE_NOT_FOUND 兜底，发布不阻断）`)
     }
-    const faceInsertable = faceRowsAll.filter((/** @type {any} */ r) => r.store_code !== null)
+    // 行对象已由 faceInsertable 持有；清掉原始结果数组（只少持一个 125 万元素引用数组），
+    // 避免与查重阶段叠加。
+    faceRows = { rows: [] }
+    faceRowsAll = []
     // 主键重复归因硬闸：在开启写事务前拦下（不吞重复、不静默去重），直接报 source 归因（#3255）。
     assertFaceKeysUnique(faceInsertable)
     await platform.query('begin')
@@ -758,8 +887,6 @@ async function main() {
       await platform.query('rollback')
       throw err
     }
-    const faceMo = faceInsertable.filter((/** @type {any} */ r) => r.source === 'transfer').length
-    const faceWo = faceInsertable.filter((/** @type {any} */ r) => r.source === 'wholesale').length
     console.log(`${SCRIPT_NAME}: dim_settlement_order_line —— ${faceInsertable.length} 行（MO ${faceMo} + WO ${faceWo}；未映射 ${unmappedFids.length} 客户不进面）`)
 
 

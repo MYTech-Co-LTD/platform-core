@@ -6,6 +6,7 @@
 //      `dim_settlement_order_line_pkey (org, order_no, item_code, line_key)`；
 //   ② 发布前必须显式检查主键重复并按 source 归因（wholesale=源侧 staging 重复、
 //      transfer=MO 聚合失效、transfer+wholesale=单号空间相撞/列错位），**不静默去重**。
+import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { assertFaceKeysUnique, buildFaceSql, findDuplicateFaceKeys } from './publish-dims.mjs'
 
@@ -240,4 +241,69 @@ describe('publish-dims 取价面主键重复归因硬闸（#3255）', () => {
     expect(dup.duplicateRowCount).toBe(24)
     expect(dup.samples).toHaveLength(10)
   })
+})
+
+describe('publish-dims 取价面查重内存回归（#3273，125 万行 OOM）', () => {
+  it('★ 32 位哈希碰撞不误报重复（慢路径按原文精确复核）', () => {
+    // line_key=992488 与 1572784 在当前 32 位哈希下同值（2008677727），但不是同一主键。
+    const collidingUnique = [moRow({ line_key: '992488' }), moRow({ line_key: '1572784' })]
+    expect(findDuplicateFaceKeys(collidingUnique)).toEqual({
+      duplicateGroupCount: 0,
+      duplicateRowCount: 0,
+      groupsBySources: {},
+      samples: [],
+    })
+    expect(() => assertFaceKeysUnique(collidingUnique)).not.toThrow()
+
+    // 同一碰撞集合里再放一条真重复：只报真重复那组，不把碰撞行算进来。
+    const withDup = [...collidingUnique, moRow({ line_key: '992488' })]
+    const dup = findDuplicateFaceKeys(withDup)
+    expect(dup.duplicateGroupCount).toBe(1)
+    expect(dup.duplicateRowCount).toBe(2)
+    expect(dup.groupsBySources).toEqual({ transfer: 1 })
+  })
+
+  it('★ 125 万唯一主键行在 1024MB 堆上限下不 OOM（旧实现全量 Map+Set 会 exit 134）', () => {
+    const moduleUrl = new URL('./publish-dims.mjs', import.meta.url).href
+    const childSource = `
+import { assertFaceKeysUnique } from ${JSON.stringify(moduleUrl)}
+const n = 1254067
+const org = 'shanhaiyiguo-org'
+const rows = new Array(n)
+for (let i = 0; i < n; i += 1) {
+  const isWo = i >= 1038731
+  const k = isWo ? i - 1038731 : i
+  rows[i] = {
+    org,
+    source: isWo ? 'wholesale' : 'transfer',
+    store_code: isWo ? String(1000 + (k % 137)) : String(2000 + (k % 91)),
+    store_name: '门店' + (k % 137),
+    order_no: (isWo ? 'WO3120992411' : 'MO3120992411') + String(k).padStart(8, '0'),
+    order_bizday: '2026-11-' + String(1 + (k % 28)).padStart(2, '0'),
+    order_time: '2026-11-15 10:00:00',
+    item_code: 'FT' + String(100000 + (k % 460000)).padStart(6, '0'),
+    item_name: '商品名称' + (k % 460000),
+    lot_no: 'L' + String(k % 100),
+    item_unit: '个',
+    line_key: isWo ? String(1 + (k % 5)) : '0',
+    quantity: String(1 + (k % 3)),
+    money: String((k % 500) + '.5'),
+    price_minor: String((k % 50000) + 50),
+    client_fid: isWo ? 'C' + String(k % 5000) : null,
+  }
+}
+assertFaceKeysUnique(rows)
+process.stdout.write('publish-dims-memory-ok rows=' + rows.length + '\\n')
+`
+    const res = spawnSync(
+      process.execPath,
+      ['--max-old-space-size=1024', '--input-type=module', '-e', childSource],
+      { encoding: 'utf8', timeout: 120_000 },
+    )
+    expect(res.error).toBeUndefined()
+    // 旧实现（每行 Map entry + Set + label）在 1024MB 上限下会以 exit 134 OOM 退出；
+    // 新实现（Uint32Array 哈希预筛 + 慢路径精确复核）只多占约 5MB。
+    expect(res.status, `${res.stderr}\n${res.stdout}`).toBe(0)
+    expect(res.stdout).toContain('publish-dims-memory-ok rows=1254067')
+  }, 120_000)
 })
