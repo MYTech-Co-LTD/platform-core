@@ -150,3 +150,28 @@ describe('平台超管只读标记（ADR §4.4）', () => {
     expect(switches[1]).not.toBeDisabled()
   })
 })
+
+describe('platform 模式成员页（ADR §6-2）', () => {
+  it('没有「新建成员」入口；更多菜单里没有「重置密码」', async () => {
+    const platformCtx: ConsoleOutletContext = {
+      ...ctx,
+      config: { ...ctx.config, identitySource: 'platform' },
+    }
+    render(
+      <AntdApp>
+        <MemoryRouter>
+          <Routes>
+            <Route path="/" element={<Outlet context={platformCtx} />}>
+              <Route index element={<UsersPage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>,
+    )
+    await screen.findByText('alice')
+    expect(screen.queryByRole('button', { name: '新建成员' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: /更\s*多/ })[0]!)
+    await screen.findByText('删除成员')
+    expect(screen.queryByText('重置密码')).not.toBeInTheDocument()
+  })
+})

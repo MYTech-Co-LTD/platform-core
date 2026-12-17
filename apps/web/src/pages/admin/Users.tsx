@@ -24,6 +24,8 @@ export default function AdminUsersPage() {
   // 数据范围那一节只在「数据模块启用 + 持 data:manage」时出现（跨模块 API 门卫仍是真闸）
   const dataScopesEnabled =
     config.modules.some((m) => m.id === 'data') && session.scopes.includes('data:manage')
+  // platform 身份源（ADR §6-2）：账号只来自通讯录同步 / 首次扫码 / 命令——没有建号与重置密码
+  const platformIdentity = config.identitySource === 'platform'
   const { message } = App.useApp()
   const [users, setUsers] = useState<AdminUser[]>([])
   const [loading, setLoading] = useState(false)
@@ -129,7 +131,9 @@ export default function AdminUsersPage() {
               trigger={['click']}
               menu={{
                 items: [
-                  { key: 'reset', label: '重置密码', disabled: u.isPlatformAdmin },
+                  ...(platformIdentity
+                    ? []
+                    : [{ key: 'reset', label: '重置密码', disabled: u.isPlatformAdmin }]),
                   { key: 'delete', label: '删除成员', danger: true, disabled: self || u.isPlatformAdmin },
                 ],
                 onClick: ({ key }) => {
@@ -193,7 +197,9 @@ export default function AdminUsersPage() {
             onChange={(e) => setSearch(e.target.value)}
             style={{ width: 220 }}
           />
-          <Button type="primary" onClick={() => setCreating(true)}>新建成员</Button>
+          {!platformIdentity && (
+            <Button type="primary" onClick={() => setCreating(true)}>新建成员</Button>
+          )}
         </Space>
       }
     >
@@ -208,6 +214,8 @@ export default function AdminUsersPage() {
         locale={{
           emptyText: search ? (
             <Typography.Text type="secondary">没有匹配「{search}」的成员</Typography.Text>
+          ) : platformIdentity ? (
+            <Typography.Text type="secondary">账号来自通讯录同步与首次扫码。</Typography.Text>
           ) : (
             <div style={{ padding: '32px 0' }}>
               <Typography.Paragraph type="secondary" style={{ marginBottom: 12 }}>

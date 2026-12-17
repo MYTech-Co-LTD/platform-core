@@ -339,3 +339,19 @@ async function waitForLocation(pathname: string, timeoutMs = 2000): Promise<void
     await new Promise((r) => setTimeout(r, 10))
   }
 }
+
+describe('LoginPage（platform 身份源提示，ADR §6-1）', () => {
+  it('平台模式：密码 Tab 显示「仅平台超管使用账号密码」提示；casdoor 模式不显示', async () => {
+    mockApi({
+      '/api/platform/branding': () => jsonResponse({ ...BRANDING_DUAL, identitySource: 'platform' }),
+    })
+    const { unmount } = render(<LoginPage />)
+    expect(await screen.findByText('仅平台超管使用账号密码，其他成员请用企业微信扫码')).toBeInTheDocument()
+    unmount()
+    cleanup()
+    mockApi({ '/api/platform/branding': () => jsonResponse(BRANDING_DUAL) })
+    render(<LoginPage />)
+    await screen.findByText('ACME 工单平台')
+    expect(screen.queryByText('仅平台超管使用账号密码，其他成员请用企业微信扫码')).not.toBeInTheDocument()
+  })
+})
