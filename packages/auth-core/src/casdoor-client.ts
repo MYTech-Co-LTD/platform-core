@@ -384,6 +384,13 @@ export class CasdoorClient {
       .filter((u) => u.name !== '')
   }
 
+  /** get-users 原始记录（迁移/导入工具用：带 wecom 等投影外字段）。 */
+  async listRawUsers(): Promise<Array<Record<string, unknown>>> {
+    const j = await this.#adminJson(`get-users?owner=${encodeURIComponent(this.#o.org)}`)
+    if (j.status !== 'ok') throw new Error(`casdoor get-users: ${j.msg || 'error'}`)
+    return Array.isArray(j.data) ? (j.data as Array<Record<string, unknown>>) : []
+  }
+
   /** 取单用户**原始记录**（get-user 全量）。update-* 是整记录替换——改一个字段必须先取全量带回，防其余字段被洗。 */
   async #getRawUser(name: string): Promise<Record<string, unknown> | null> {
     const j = await this.#adminJson(`get-user?id=${encodeURIComponent(`${this.#o.org}/${name}`)}`)
