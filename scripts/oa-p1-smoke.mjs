@@ -30,8 +30,6 @@ import { createRequire } from 'node:module'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MockCasdoor } from '../packages/auth-core/src/test-util/mock-casdoor.ts'
-import { safePermissionName } from '../packages/auth-core/src/casdoor-client.ts'
 import { runMigrations } from '../apps/server/src/migrate.ts'
 
 // ---- 路径（一律按本文件位置，与 cwd 无关） ----
@@ -46,9 +44,6 @@ const ORG = process.env.OA_SMOKE_ORG?.trim() || 'oa-smoke'
 const ORG_SLUG = ORG
 const TENANT_NAME = 'OA P1 验收租户'
 const SESSION_SECRET = 'oa-p1-smoke-secret-oa-p1-smoke!!' // ≥32（config.ts 强校验）
-const CASDOOR_CLIENT_ID = 'oa-smoke-client'
-const CASDOOR_ADMIN_USER = 'admin'
-const CASDOOR_ADMIN_PWD = 'pw'
 const USER_PASSWORD = 'pw'
 const ENGINE_PAT = 'engine-pat-oa-smoke' // 平台 → 引擎；落在宿主子进程 env，引用名见 PAT_SECRET_REF
 const PAT_SECRET_REF = 'OA_ENGINE_PAT_OA_SMOKE' // platform.oa_engine.pat_secret_ref（只存键名）
@@ -71,7 +66,7 @@ const REAL_ENGINE = ARGV.has('--real-engine')
 /** `--mint-service-pat`：只做迁移+建租户+铸 PAT 并打印 token，供「先铸 PAT → 再起引擎」的顺序使用。 */
 const MINT_ONLY = ARGV.has('--mint-service-pat')
 
-/** 用户（owner 全部归 ORG；admin 由 MockCasdoor 内置）。 */
+/** 用户（全部为 ORG 租户下的普通账号；会话由脚本按平台库授权签出）。 */
 const U = {
   mgr: 'u-mgr', // forms:manage + forms:publish + approval:manage + approval:publish
   ai: 'u-ai', // 只有 approval:manage（无 publish）——「AI/无 publish scope 调 publish」对照
@@ -234,6 +229,11 @@ class CookieJar {
       if (value === '' || /max-age\s*=\s*0\b/i.test(raw)) this.#cookies.delete(name)
       else this.#cookies.set(name, value)
     }
+  }
+
+  /** @param {string} name @param {string} value */
+  set(name, value) {
+    this.#cookies.set(name, value)
   }
 
   header() {
@@ -821,58 +821,25 @@ async function runOnceCli(args, env, label) {
 // ---- 组织 / 权限 / 登录 ----
 
 /**
- * @param {MockCasdoor} mock
- * @returns {Promise<string>}
- */
-async function mockAdminCookie(mock) {
-  const res = await httpRequest({
-    port: mock.port,
-    path: '/api/login',
-    method: 'POST',
-    body: JSON.stringify({ username: CASDOOR_ADMIN_USER, password: CASDOOR_ADMIN_PWD }),
-  })
-  const hit = /casdoor_session_id=([^;]+)/.exec(String(res.headers['set-cookie'] ?? ''))
-  if (res.status !== 200 || hit === null) throw new SmokeFailure(`MockCasdoor admin 登录失败：${describe(res)}`)
-  return `casdoor_session_id=${hit[1]}`
-}
-
-/**
- * @param {MockCasdoor} mock
- * @param {string} cookie
- * @param {string} permCode
- * @param {string[]} users
- */
-async function grantPermission(mock, cookie, permCode, users) {
-  const res = await httpRequest({
-    port: mock.port,
-    method: 'POST',
-    cookie,
-    path: `/api/update-permission?id=${encodeURIComponent(`${ORG}/${safePermissionName(permCode)}`)}`,
-    body: JSON.stringify({ users }),
-  })
-  const body = json(res)
-  check(
-    res.status === 200 && body?.status === 'ok',
-    `MockCasdoor 把 ${permCode} 授予 [${users.join(',')}]`,
-    describe(res),
-  )
-}
-
-/**
- * @param {number} port
+ * 普通账号会话（platform 模式非超管不能密码登录）：按平台库授权算 scopes，用脚本自持的
+ * SESSION_SECRET 签一枚与登录同形的会话 cookie。
+ * @param {any} pool
+ * @param {string} org
  * @param {CookieJar} jar
  * @param {string} username
  */
-async function login(port, jar, username) {
-  const res = await httpRequest({
-    port,
-    method: 'POST',
-    path: '/api/platform/auth/login',
-    body: JSON.stringify({ username, password: USER_PASSWORD }),
-  })
-  jar.apply(res)
-  check(res.status === 200, `登录 ${username} 200`, describe(res))
-  return res
+async function login(pool, org, jar, username) {
+  const { PgIdentityStore } = await import('../apps/server/src/identity/pg-identity-store.ts')
+  const { scopesFor, signSession } = await import('../packages/auth-core/src/public.ts')
+  const store = new PgIdentityStore(pool, org)
+  const account = await store.getUser(username)
+  if (account === null) throw new SmokeFailure(`平台库无账号：${org}/${username}`)
+  const scopes = scopesFor(account, account.roles, await store.getGrants(), [])
+  const now = Math.floor(Date.now() / 1000)
+  const token = await signSession({
+    sub: username, org, name: username, scopes, authVia: 'wecom-qr', roles: account.roles,
+  }, SESSION_SECRET, now)
+  jar.set('platform_session', token)
 }
 
 /**
@@ -920,8 +887,6 @@ async function main() {
   // 与 notify-seed-builtin.mjs 同款（createRequire 拿到的就是 any，别在这里编造类型）。
   const pool = new Pool({ connectionString: databaseUrl })
 
-  /** @type {MockCasdoor | undefined} */
-  let mock
   /** @type {import('node:child_process').ChildProcess | undefined} */
   let serverChild
   /** @type {FakeEngine | undefined} */
@@ -971,6 +936,26 @@ async function main() {
       await pool.query(`delete from platform.${table} where tenant_id=$1`, [tenantId])
     }
 
+    // ── 1.5 platform 源夹具：账号（普通，无密码）+ 显式启用模块 ──
+    step('1.5 platform 身份库夹具（账号 / 模块显式启用）')
+    for (const name of [...new Set(Object.values(U))]) {
+      await pool.query(
+        `insert into platform.account(tenant_id, name, display_name, is_platform_admin, password_hash, created_via)
+         values ($1, $2, $3, false, null, 'cli')
+         on conflict (tenant_id, name) do update set
+           display_name = excluded.display_name, is_platform_admin = false,
+           password_hash = null, is_forbidden = false, updated_at = now()`,
+        [tenantId, name, name],
+      )
+    }
+    for (const mid of ['forms', 'notify']) {
+      await pool.query(
+        `insert into platform.tenant_module(tenant_id, module_id, enabled) values ($1, $2, true)
+         on conflict (tenant_id, module_id) do update set enabled = true`,
+        [tenantId, mid],
+      )
+    }
+
     // ── 1. 组织事实（dept 10 + 负责人 u-lead）；u-nodept 刻意不进任何部门 ──
     step('1. 组织事实：部门 10 / 成员 u1 / 负责人 u-lead')
     await pool.query(
@@ -997,25 +982,8 @@ async function main() {
     )
     note(`org rows: members=${orgCheck.rows[0].members} leaders=${orgCheck.rows[0].leaders}`)
 
-    // ── 2. MockCasdoor + 假引擎 + 宿主端口 ──
-    step('2. 起 MockCasdoor / 假引擎 / 宿主')
-    mock = new MockCasdoor({
-      users: Object.values(U).map((name) => ({
-        name, password: USER_PASSWORD, owner: ORG, displayName: name,
-      })),
-      subscriptions: ['acme', 'beta', ORG].flatMap((owner) => [
-        {
-          owner, name: `sub_mod-forms_${owner}`, user: 'tenantsub', plan: 'mod-forms',
-          startTime: '2026-01-01T00:00:00Z', endTime: '2099-01-01T00:00:00Z', state: 'Active',
-        },
-        {
-          owner, name: `sub_mod-notify_${owner}`, user: 'tenantsub', plan: 'mod-notify',
-          startTime: '2026-01-01T00:00:00Z', endTime: '2099-01-01T00:00:00Z', state: 'Active',
-        },
-      ]),
-    })
-    await mock.start()
-    // 先起 mock 再要端口：mock 的 :0 随机端口要先占住（smoke-load issue #112 同款顺序约束）
+    // ── 2. 假引擎 + 宿主端口（platform 身份源） ──
+    step('2. 起假引擎 / 宿主（platform 身份源）')
     /** @type {number} */
     let hostPort
     /** @type {number} */
@@ -1032,9 +1000,9 @@ async function main() {
       ;[hostPort, enginePort, workerPort] = await freePorts(3)
     }
     check(
-      new Set([hostPort, enginePort, workerPort, mock.port].filter((x) => x !== undefined)).size
-        === [hostPort, enginePort, workerPort, mock.port].filter((x) => x !== undefined).length,
-      `端口互不相同（mock=${mock.port} host=${hostPort} engine=${enginePort} worker=${workerPort}）`,
+      new Set([hostPort, enginePort, workerPort].filter((x) => x !== undefined)).size
+        === [hostPort, enginePort, workerPort].filter((x) => x !== undefined).length,
+      `端口互不相同（host=${hostPort} engine=${enginePort} worker=${workerPort}）`,
     )
 
     if (REAL_ENGINE) {
@@ -1066,11 +1034,13 @@ async function main() {
     serverChild = startServer(
       {
         DATABASE_URL: databaseUrl,
-        CASDOOR_URL: mock.origin,
-        CASDOOR_CLIENT_ID,
+        PLATFORM_IDENTITY_SOURCE: 'platform',
+        // platform 模式不读 CASDOOR_*；config.ts 现阶段仍校验这些键存在（占位不会被调用，清理 PR 删）
+        CASDOOR_URL: 'http://127.0.0.1:9',
+        CASDOOR_CLIENT_ID: 'unused',
         CASDOOR_CLIENT_SECRET: '',
-        CASDOOR_ADMIN_USER,
-        CASDOOR_ADMIN_PWD,
+        CASDOOR_ADMIN_USER: 'unused',
+        CASDOOR_ADMIN_PWD: 'unused',
         CASDOOR_APPLICATION: 'app-built-in',
         PLATFORM_SESSION_SECRET: SESSION_SECRET,
         PUBLIC_ORIGIN: `http://127.0.0.1:${hostPort}`,
@@ -1094,9 +1064,8 @@ async function main() {
       [ORG, engineBase, PAT_SECRET_REF, REAL_ENGINE ? 'case-engine-real' : 'fake-engine-0.1.0'],
     )
 
-    // ── 3. 授权（装载器已在启动期把码供给到 ORG；这里只把码授给人） ──
-    step('3. 权限授予（租户管理员路径：MockCasdoor /api/update-permission）')
-    const adminCookie = await mockAdminCookie(mock)
+    // ── 3. 授权（platform 库 account_grant 行；manifest 声明的码） ──
+    step('3. 权限授予（platform.account_grant）')
     /** @type {Array<[string, string[]]>} */
     const grants = [
       ['forms:manage', [U.mgr]],
@@ -1110,7 +1079,16 @@ async function main() {
       ['notify:emit', [U.svc]],
       ['notify:inbox', [U.u1, U.lead, U.hr]],
     ]
-    for (const [code, users] of grants) await grantPermission(mock, adminCookie, code, users)
+    for (const [code, users] of grants) {
+      for (const user of users) {
+        await pool.query(
+          `insert into platform.account_grant(tenant_id, code, account_name, granted_by)
+           values ($1, $2, $3, 'oa-p1-smoke')
+           on conflict (tenant_id, code, account_name) do nothing`,
+          [tenantId, code, user],
+        )
+      }
+    }
 
     // ── 4. 登录 + 服务账号 PAT ──
     step('4. 登录 + 引擎服务账号 PAT（forms:case:callback / notify:emit）')
@@ -1118,7 +1096,7 @@ async function main() {
     const jars = {}
     for (const [key, name] of Object.entries(U)) {
       const jar = new CookieJar()
-      await login(hostPort, jar, name)
+      await login(pool, ORG, jar, name)
       jars[key] = jar
     }
     const sess = await api(hostPort, jars.svc, 'GET', '/api/platform/auth/session')
@@ -1359,11 +1337,7 @@ async function main() {
       ['scripts/notify-worker.mjs', '--once'],
       {
         DATABASE_URL: databaseUrl,
-        CASDOOR_URL: mock.origin,
-        CASDOOR_CLIENT_ID,
-        CASDOOR_CLIENT_SECRET: '',
-        CASDOOR_ADMIN_USER,
-        CASDOOR_ADMIN_PWD,
+        PLATFORM_IDENTITY_SOURCE: 'platform',
         WORKER_HEALTH_PORT: String(workerPort),
       },
       'notify-worker',
@@ -1686,7 +1660,6 @@ async function main() {
   } finally {
     await stopServer(serverChild, 'oa')
     await engine?.stop()
-    await mock?.stop()
     await pool.end().catch(() => {})
   }
 }
