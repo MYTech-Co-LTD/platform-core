@@ -42,9 +42,9 @@ function fakeStore(opts: {
     getGrants: async () => grants,
     createRole: async (input: { name: string; displayName?: string }) => {
       calls.push(`createRole:${input.name}`)
-      if (!roles.some((r) => r.name === input.name)) {
-        roles = [...roles, { name: input.name, displayName: input.displayName ?? input.name, users: [] }]
-      }
+      // 真 PgIdentityStore 行为：已存在角色抛 ROLE_EXISTS（测试替身收严到真机形状）
+      if (roles.some((r) => r.name === input.name)) throw new Error('ROLE_EXISTS')
+      roles = [...roles, { name: input.name, displayName: input.displayName ?? input.name, users: [] }]
     },
     listUsers: async () => (opts.users ?? []).map((u) => ({
       name: u.name, displayName: u.name, roles: [], isForbidden: u.isForbidden === true,
@@ -79,6 +79,7 @@ describe('syncInboxRole（IdentityStore）', () => {
     const second = await syncInboxRole(store, 'acme', 'platform')
     expect(second).toEqual({ org: 'acme', members: 2, changed: false })
     expect(calls.some((c) => c.startsWith('setRoleMembers:'))).toBe(false)
+    expect(calls.some((c) => c.startsWith('createRole:'))).toBe(false) // 已存在角色不再 createRole
   })
 
   it('casdoor 源：权限码记录不存在 ⇒ 报错（保持原有防静默空壳）', async () => {

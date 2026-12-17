@@ -56,11 +56,15 @@ export async function syncInboxRole(store, org, identitySource) {
   if (identitySource === 'casdoor' && !grants.some((g) => g.code === PERMISSION_CODE)) {
     throw new Error(`权限码 ${PERMISSION_CODE} 不存在（模块未装载？）`)
   }
-  await store.createRole({ name: ROLE_NAME, displayName: '收件箱读者（全员）' })
-  const desired = desiredRoleMembers(await store.listUsers(), org)
-  /** @type {Array<{ name: string, users?: string[] }>} */
+  /** @type {Array<{ name: string, displayName?: string, users?: string[] }>} */
   const roles = await store.listRoles()
-  const current = roles.find((r) => r.name === ROLE_NAME)?.users ?? []
+  const existing = roles.find((r) => r.name === ROLE_NAME)
+  // 平台存储的 createRole 对已存在角色抛 ROLE_EXISTS（Casdoor 是幂等的）⇒ 只有不存在才建
+  if (existing === undefined) {
+    await store.createRole({ name: ROLE_NAME, displayName: '收件箱读者（全员）' })
+  }
+  const desired = desiredRoleMembers(await store.listUsers(), org)
+  const current = existing?.users ?? []
   const changed = !sameMembers(current, desired)
   if (changed) await store.setRoleMembers(ROLE_NAME, desired)
   await store.grantToRole(PERMISSION_CODE, ROLE_NAME)
