@@ -11,6 +11,17 @@
 
 ## [Unreleased]
 
+## [0.456.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.455.3...v0.456.0) - 2026-12-17
+- 【新增】auth: platform-admin 命令面（身份自持 P4b） ([#3304](https://github.com/MYTech-Co-LTD/platform-core/pull/3304), [a51e7bd](https://github.com/MYTech-Co-LTD/platform-core/commit/a51e7bd10885b804d2968ac5f25894d961f770d8))
+- 【新增】auth: identity-import 导入与 --verify 比对工具（身份自持 P4a） ([#3302](https://github.com/MYTech-Co-LTD/platform-core/pull/3302), [96cdefa](https://github.com/MYTech-Co-LTD/platform-core/commit/96cdefa5141476f826a9ddea036143f58644982d))
+- 【新增】auth: oa-p1-smoke 端点验收改用平台身份库（身份自持 P3c-3） ([#3298](https://github.com/MYTech-Co-LTD/platform-core/pull/3298), [a87e6e4](https://github.com/MYTech-Co-LTD/platform-core/commit/a87e6e4c23bda9c85a8e615ffae6ad1e90e246c6))
+- 【新增】auth: smoke-load 装载冒烟改用平台身份库（身份自持 P3c-2） ([#3294](https://github.com/MYTech-Co-LTD/platform-core/pull/3294), [0c4cd3d](https://github.com/MYTech-Co-LTD/platform-core/commit/0c4cd3d09230d20e85d55580f1b106e87df1d154))
+- 【新增】auth: 本地开发栈改用平台身份库（身份自持 P3c-1） ([#3290](https://github.com/MYTech-Co-LTD/platform-core/pull/3290), [f852ed8](https://github.com/MYTech-Co-LTD/platform-core/commit/f852ed866b3b361a6f199dc0f7846bbc9186c800))
+- 【新增】auth: §5.2 脚本与作业改接 IdentityStore（身份自持 P3b） ([#3288](https://github.com/MYTech-Co-LTD/platform-core/pull/3288), [f07f046](https://github.com/MYTech-Co-LTD/platform-core/commit/f07f046d1d60da45e70d2ce2a22dbff44f886882))
+- 【新增】auth: 平台源订阅语义与管理面变化只在 platform 模式生效（身份自持 P3a） ([#3286](https://github.com/MYTech-Co-LTD/platform-core/pull/3286), [f01816c](https://github.com/MYTech-Co-LTD/platform-core/commit/f01816c1fca0c312020af8d10ad6224195fa7673))
+- 【新增】auth: 管理路由与其余端口改接 IdentityStore（身份自持 P2c） ([#3284](https://github.com/MYTech-Co-LTD/platform-core/pull/3284), [40d2f02](https://github.com/MYTech-Co-LTD/platform-core/commit/40d2f024e97526bd2c0c7151ad41fe09c1fca43e))
+
+
 ## [0.455.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.455.2...v0.455.3) - 2026-12-17
 - 【修复】data: 日更源逐日缺口巡检——单日缺分区/0 行也判红（DAY_GAP） ([#3300](https://github.com/MYTech-Co-LTD/platform-core/pull/3300), [50d163c](https://github.com/MYTech-Co-LTD/platform-core/commit/50d163c4991afa148c7e9419dbd64cabef438477))
 
