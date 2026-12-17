@@ -234,6 +234,21 @@
       }
     },
     {
+      "id": "n1",
+      "type": "transform",
+      "position": {
+        "x": 300,
+        "y": 0
+      },
+      "data": {
+        "label": "page 1 projection",
+        "componentId": "code.sql",
+        "properties": {
+          "sql": "SELECT\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_order_fid') AS VARCHAR) AS out_order_fid,\n  CAST(json_extract_string(CAST(o AS JSON), '$.order_type') AS VARCHAR) AS order_type,\n  CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.business_date') AS VARCHAR) AS business_date,\n  CAST(json_extract_string(CAST(o AS JSON), '$.create_time') AS VARCHAR) AS create_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.audit_time') AS VARCHAR) AS audit_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_num') AS BIGINT) AS branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_code') AS VARCHAR) AS branch_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_name') AS VARCHAR) AS branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_num') AS BIGINT) AS out_branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_name') AS VARCHAR) AS out_branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money,\n  json_extract(CAST(o AS JSON), '$.items') AS items\nFROM input o"
+        }
+      }
+    },
+    {
       "id": "p2",
       "type": "source",
       "position": {
@@ -306,6 +321,21 @@
           "paginationType": "none",
           "retryAttempts": 3,
           "retryBackoffMs": 2000
+        }
+      }
+    },
+    {
+      "id": "n2",
+      "type": "transform",
+      "position": {
+        "x": 300,
+        "y": 120
+      },
+      "data": {
+        "label": "page 2 projection",
+        "componentId": "code.sql",
+        "properties": {
+          "sql": "SELECT\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_order_fid') AS VARCHAR) AS out_order_fid,\n  CAST(json_extract_string(CAST(o AS JSON), '$.order_type') AS VARCHAR) AS order_type,\n  CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.business_date') AS VARCHAR) AS business_date,\n  CAST(json_extract_string(CAST(o AS JSON), '$.create_time') AS VARCHAR) AS create_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.audit_time') AS VARCHAR) AS audit_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_num') AS BIGINT) AS branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_code') AS VARCHAR) AS branch_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_name') AS VARCHAR) AS branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_num') AS BIGINT) AS out_branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_name') AS VARCHAR) AS out_branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money,\n  json_extract(CAST(o AS JSON), '$.items') AS items\nFROM input o"
         }
       }
     },
@@ -386,6 +416,21 @@
       }
     },
     {
+      "id": "n3",
+      "type": "transform",
+      "position": {
+        "x": 300,
+        "y": 240
+      },
+      "data": {
+        "label": "page 3 projection",
+        "componentId": "code.sql",
+        "properties": {
+          "sql": "SELECT\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_order_fid') AS VARCHAR) AS out_order_fid,\n  CAST(json_extract_string(CAST(o AS JSON), '$.order_type') AS VARCHAR) AS order_type,\n  CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.business_date') AS VARCHAR) AS business_date,\n  CAST(json_extract_string(CAST(o AS JSON), '$.create_time') AS VARCHAR) AS create_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.audit_time') AS VARCHAR) AS audit_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_num') AS BIGINT) AS branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_code') AS VARCHAR) AS branch_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_name') AS VARCHAR) AS branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_num') AS BIGINT) AS out_branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_name') AS VARCHAR) AS out_branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money,\n  json_extract(CAST(o AS JSON), '$.items') AS items\nFROM input o"
+        }
+      }
+    },
+    {
       "id": "p4",
       "type": "source",
       "position": {
@@ -458,6 +503,21 @@
           "paginationType": "none",
           "retryAttempts": 3,
           "retryBackoffMs": 2000
+        }
+      }
+    },
+    {
+      "id": "n4",
+      "type": "transform",
+      "position": {
+        "x": 300,
+        "y": 360
+      },
+      "data": {
+        "label": "page 4 projection",
+        "componentId": "code.sql",
+        "properties": {
+          "sql": "SELECT\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_order_fid') AS VARCHAR) AS out_order_fid,\n  CAST(json_extract_string(CAST(o AS JSON), '$.order_type') AS VARCHAR) AS order_type,\n  CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.business_date') AS VARCHAR) AS business_date,\n  CAST(json_extract_string(CAST(o AS JSON), '$.create_time') AS VARCHAR) AS create_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.audit_time') AS VARCHAR) AS audit_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_num') AS BIGINT) AS branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_code') AS VARCHAR) AS branch_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_name') AS VARCHAR) AS branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_num') AS BIGINT) AS out_branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_name') AS VARCHAR) AS out_branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money,\n  json_extract(CAST(o AS JSON), '$.items') AS items\nFROM input o"
         }
       }
     },
@@ -538,6 +598,21 @@
       }
     },
     {
+      "id": "n5",
+      "type": "transform",
+      "position": {
+        "x": 300,
+        "y": 480
+      },
+      "data": {
+        "label": "page 5 projection",
+        "componentId": "code.sql",
+        "properties": {
+          "sql": "SELECT\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_order_fid') AS VARCHAR) AS out_order_fid,\n  CAST(json_extract_string(CAST(o AS JSON), '$.order_type') AS VARCHAR) AS order_type,\n  CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.business_date') AS VARCHAR) AS business_date,\n  CAST(json_extract_string(CAST(o AS JSON), '$.create_time') AS VARCHAR) AS create_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.audit_time') AS VARCHAR) AS audit_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_num') AS BIGINT) AS branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_code') AS VARCHAR) AS branch_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_name') AS VARCHAR) AS branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_num') AS BIGINT) AS out_branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_name') AS VARCHAR) AS out_branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money,\n  json_extract(CAST(o AS JSON), '$.items') AS items\nFROM input o"
+        }
+      }
+    },
+    {
       "id": "p6",
       "type": "source",
       "position": {
@@ -610,6 +685,21 @@
           "paginationType": "none",
           "retryAttempts": 3,
           "retryBackoffMs": 2000
+        }
+      }
+    },
+    {
+      "id": "n6",
+      "type": "transform",
+      "position": {
+        "x": 300,
+        "y": 600
+      },
+      "data": {
+        "label": "page 6 projection",
+        "componentId": "code.sql",
+        "properties": {
+          "sql": "SELECT\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_order_fid') AS VARCHAR) AS out_order_fid,\n  CAST(json_extract_string(CAST(o AS JSON), '$.order_type') AS VARCHAR) AS order_type,\n  CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.business_date') AS VARCHAR) AS business_date,\n  CAST(json_extract_string(CAST(o AS JSON), '$.create_time') AS VARCHAR) AS create_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.audit_time') AS VARCHAR) AS audit_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_num') AS BIGINT) AS branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_code') AS VARCHAR) AS branch_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_name') AS VARCHAR) AS branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_num') AS BIGINT) AS out_branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_name') AS VARCHAR) AS out_branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money,\n  json_extract(CAST(o AS JSON), '$.items') AS items\nFROM input o"
         }
       }
     },
@@ -690,6 +780,21 @@
       }
     },
     {
+      "id": "n7",
+      "type": "transform",
+      "position": {
+        "x": 300,
+        "y": 720
+      },
+      "data": {
+        "label": "page 7 projection",
+        "componentId": "code.sql",
+        "properties": {
+          "sql": "SELECT\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_order_fid') AS VARCHAR) AS out_order_fid,\n  CAST(json_extract_string(CAST(o AS JSON), '$.order_type') AS VARCHAR) AS order_type,\n  CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.business_date') AS VARCHAR) AS business_date,\n  CAST(json_extract_string(CAST(o AS JSON), '$.create_time') AS VARCHAR) AS create_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.audit_time') AS VARCHAR) AS audit_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_num') AS BIGINT) AS branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_code') AS VARCHAR) AS branch_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_name') AS VARCHAR) AS branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_num') AS BIGINT) AS out_branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_name') AS VARCHAR) AS out_branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money,\n  json_extract(CAST(o AS JSON), '$.items') AS items\nFROM input o"
+        }
+      }
+    },
+    {
       "id": "p8",
       "type": "source",
       "position": {
@@ -766,6 +871,21 @@
       }
     },
     {
+      "id": "n8",
+      "type": "transform",
+      "position": {
+        "x": 300,
+        "y": 840
+      },
+      "data": {
+        "label": "page 8 projection",
+        "componentId": "code.sql",
+        "properties": {
+          "sql": "SELECT\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_order_fid') AS VARCHAR) AS out_order_fid,\n  CAST(json_extract_string(CAST(o AS JSON), '$.order_type') AS VARCHAR) AS order_type,\n  CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.business_date') AS VARCHAR) AS business_date,\n  CAST(json_extract_string(CAST(o AS JSON), '$.create_time') AS VARCHAR) AS create_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.audit_time') AS VARCHAR) AS audit_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_num') AS BIGINT) AS branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_code') AS VARCHAR) AS branch_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_name') AS VARCHAR) AS branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_num') AS BIGINT) AS out_branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_name') AS VARCHAR) AS out_branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money,\n  json_extract(CAST(o AS JSON), '$.items') AS items\nFROM input o"
+        }
+      }
+    },
+    {
       "id": "p9",
       "type": "source",
       "position": {
@@ -838,6 +958,21 @@
           "paginationType": "none",
           "retryAttempts": 3,
           "retryBackoffMs": 2000
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "type": "transform",
+      "position": {
+        "x": 300,
+        "y": 960
+      },
+      "data": {
+        "label": "page 9 projection",
+        "componentId": "code.sql",
+        "properties": {
+          "sql": "SELECT\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_order_fid') AS VARCHAR) AS out_order_fid,\n  CAST(json_extract_string(CAST(o AS JSON), '$.order_type') AS VARCHAR) AS order_type,\n  CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.business_date') AS VARCHAR) AS business_date,\n  CAST(json_extract_string(CAST(o AS JSON), '$.create_time') AS VARCHAR) AS create_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.audit_time') AS VARCHAR) AS audit_time,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_num') AS BIGINT) AS branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_code') AS VARCHAR) AS branch_code,\n  CAST(json_extract_string(CAST(o AS JSON), '$.branch_name') AS VARCHAR) AS branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_num') AS BIGINT) AS out_branch_num,\n  CAST(json_extract_string(CAST(o AS JSON), '$.out_branch_name') AS VARCHAR) AS out_branch_name,\n  CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money,\n  json_extract(CAST(o AS JSON), '$.items') AS items\nFROM input o"
         }
       }
     },
@@ -1026,8 +1161,18 @@
       }
     },
     {
-      "id": "e-p1-m",
+      "id": "e-p1-n1",
       "source": "p1",
+      "target": "n1",
+      "sourceHandle": "main",
+      "targetHandle": "main",
+      "data": {
+        "connectionType": "main"
+      }
+    },
+    {
+      "id": "e-n1-m",
+      "source": "n1",
       "target": "merge",
       "sourceHandle": "main",
       "targetHandle": "main_1",
@@ -1036,8 +1181,18 @@
       }
     },
     {
-      "id": "e-p2-m",
+      "id": "e-p2-n2",
       "source": "p2",
+      "target": "n2",
+      "sourceHandle": "main",
+      "targetHandle": "main",
+      "data": {
+        "connectionType": "main"
+      }
+    },
+    {
+      "id": "e-n2-m",
+      "source": "n2",
       "target": "merge",
       "sourceHandle": "main",
       "targetHandle": "main_2",
@@ -1046,8 +1201,18 @@
       }
     },
     {
-      "id": "e-p3-m",
+      "id": "e-p3-n3",
       "source": "p3",
+      "target": "n3",
+      "sourceHandle": "main",
+      "targetHandle": "main",
+      "data": {
+        "connectionType": "main"
+      }
+    },
+    {
+      "id": "e-n3-m",
+      "source": "n3",
       "target": "merge",
       "sourceHandle": "main",
       "targetHandle": "main_3",
@@ -1056,8 +1221,18 @@
       }
     },
     {
-      "id": "e-p4-m",
+      "id": "e-p4-n4",
       "source": "p4",
+      "target": "n4",
+      "sourceHandle": "main",
+      "targetHandle": "main",
+      "data": {
+        "connectionType": "main"
+      }
+    },
+    {
+      "id": "e-n4-m",
+      "source": "n4",
       "target": "merge",
       "sourceHandle": "main",
       "targetHandle": "main_4",
@@ -1066,8 +1241,18 @@
       }
     },
     {
-      "id": "e-p5-m",
+      "id": "e-p5-n5",
       "source": "p5",
+      "target": "n5",
+      "sourceHandle": "main",
+      "targetHandle": "main",
+      "data": {
+        "connectionType": "main"
+      }
+    },
+    {
+      "id": "e-n5-m",
+      "source": "n5",
       "target": "merge",
       "sourceHandle": "main",
       "targetHandle": "main_5",
@@ -1076,8 +1261,18 @@
       }
     },
     {
-      "id": "e-p6-m",
+      "id": "e-p6-n6",
       "source": "p6",
+      "target": "n6",
+      "sourceHandle": "main",
+      "targetHandle": "main",
+      "data": {
+        "connectionType": "main"
+      }
+    },
+    {
+      "id": "e-n6-m",
+      "source": "n6",
       "target": "merge",
       "sourceHandle": "main",
       "targetHandle": "main_6",
@@ -1086,8 +1281,18 @@
       }
     },
     {
-      "id": "e-p7-m",
+      "id": "e-p7-n7",
       "source": "p7",
+      "target": "n7",
+      "sourceHandle": "main",
+      "targetHandle": "main",
+      "data": {
+        "connectionType": "main"
+      }
+    },
+    {
+      "id": "e-n7-m",
+      "source": "n7",
       "target": "merge",
       "sourceHandle": "main",
       "targetHandle": "main_7",
@@ -1096,8 +1301,18 @@
       }
     },
     {
-      "id": "e-p8-m",
+      "id": "e-p8-n8",
       "source": "p8",
+      "target": "n8",
+      "sourceHandle": "main",
+      "targetHandle": "main",
+      "data": {
+        "connectionType": "main"
+      }
+    },
+    {
+      "id": "e-n8-m",
+      "source": "n8",
       "target": "merge",
       "sourceHandle": "main",
       "targetHandle": "main_8",
@@ -1106,8 +1321,18 @@
       }
     },
     {
-      "id": "e-p9-m",
+      "id": "e-p9-n9",
       "source": "p9",
+      "target": "n9",
+      "sourceHandle": "main",
+      "targetHandle": "main",
+      "data": {
+        "connectionType": "main"
+      }
+    },
+    {
+      "id": "e-n9-m",
+      "source": "n9",
       "target": "merge",
       "sourceHandle": "main",
       "targetHandle": "main_9",

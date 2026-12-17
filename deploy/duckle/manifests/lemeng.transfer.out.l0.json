@@ -74,7 +74,8 @@
       "pageParam": "page_number",
       "pageSizeParam": "page_size",
       "pageSize": 100,
-      "truncationGuard": true
+      "truncationGuard": true,
+      "perPageProjection": true
     }
   },
   "transform": {
