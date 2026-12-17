@@ -181,7 +181,10 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
     // 未设 / 非法值一律 casdoor。旧表语义是「无行 = 启用」，漏配时默认走它是 fail-open。
     const rawSubscriptionSource = process.env.PLATFORM_SUBSCRIPTION_SOURCE
     const subscriptionSource = resolveSubscriptionSource(rawSubscriptionSource)
-    if (rawSubscriptionSource === undefined) {
+    if (config.identitySource === 'platform') {
+      // ADR §4.6：一个开关管两件事——platform 身份源下订阅语义固定为平台库显式启用
+      console.info('[modules] 身份源=platform：订阅语义=平台库显式启用（忽略 PLATFORM_SUBSCRIPTION_SOURCE）')
+    } else if (rawSubscriptionSource === undefined) {
       console.info('[modules] PLATFORM_SUBSCRIPTION_SOURCE 未设置，默认 casdoor（fail-closed）')
     } else if (rawSubscriptionSource === 'platform') {
       console.warn('[modules] PLATFORM_SUBSCRIPTION_SOURCE=platform：旧表是回滚档，不是生产口径')
@@ -200,6 +203,7 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
       pool,
       casdoorFor: casdoorFactory,
       identityFor: identityStoreFor,
+      identitySource: config.identitySource,
       subscriptionSource,
       subscriptionCacheTtlMs: Number(process.env.PLATFORM_SUBSCRIPTION_CACHE_TTL_MS) || 60_000,
       scheduler,
@@ -349,6 +353,7 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
     pool,
     modules: () => toModuleInfos(runtime),
     enabledFor: runtime.enabledFor,
+    identitySource: config.identitySource,
   }))
   // ⑦.5 个人 Key（PAT）管理面（issue #894）：个人档免 scope、管理档 tenant:admin；
   // 与 platformRoutes 同前缀不同路径（/keys*），注册序不影响。
@@ -414,6 +419,7 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
   app.route('/api/platform/admin', adminRoutes({
     casdoor: casdoorFactory,
     identity: identityStoreFor,
+    identitySource: config.identitySource,
     sessionSecret: config.sessionSecret,
     pool,
     permissions: () => tenantGrantable(adminPermissionUniverse),
