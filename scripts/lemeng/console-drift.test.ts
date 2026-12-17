@@ -89,19 +89,32 @@ describe('#3236 内容漂移：文件名齐、内容不同也必须判 ERR', () 
     ws: Record<'3120' | '64188', string>
     putRepo: (name: string, body: string) => void
     putWs: (book: '3120' | '64188', name: string, body: string) => void
+    putWsFile: (book: '3120' | '64188', rel: string, body: string) => void
   }
   function mk(): Fix {
     const { mkdtempSync, mkdirSync, writeFileSync } = require('node:fs') as typeof import('node:fs')
     const tmpdir = require('node:os').tmpdir() as string
     const { join } = require('node:path') as typeof import('node:path')
-    const repo = mkdtempSync(join(tmpdir, 'cd-repo-'))
+    // 仓结构：<consoleRoot>/pipelines/*.json + <consoleRoot>/{alerts,owners}.lemeng.json（#3267 起也比这两份）
+    const consoleRoot = mkdtempSync(join(tmpdir, 'cd-console-'))
+    const repo = join(consoleRoot, 'pipelines')
+    mkdirSync(repo)
+    const ALERTS = '{"rules":[{"match":"*","channel":"webhook"}]}'
+    const OWNERS = '{"owners":[]}'
+    writeFileSync(join(consoleRoot, 'alerts.lemeng.json'), ALERTS)
+    writeFileSync(join(consoleRoot, 'owners.lemeng.json'), OWNERS)
     const ws = { 3120: mkdtempSync(join(tmpdir, 'cd-ws3120-')), 64188: mkdtempSync(join(tmpdir, 'cd-ws64188-')) }
-    for (const d of Object.values(ws)) mkdirSync(join(d, 'pipelines'))
+    for (const d of Object.values(ws)) {
+      mkdirSync(join(d, 'pipelines'))
+      writeFileSync(join(d, 'alerts.json'), ALERTS)
+      writeFileSync(join(d, 'owners.json'), OWNERS)
+    }
     return {
       repo,
       ws,
       putRepo: (name, body) => writeFileSync(join(repo, name), body),
       putWs: (book, name, body) => writeFileSync(join(ws[book], 'pipelines', name), body),
+      putWsFile: (book, rel, body) => writeFileSync(join(ws[book], rel), body),
     }
   }
   const declare = (f: Fix) => {
@@ -158,5 +171,32 @@ describe('#3236 内容漂移：文件名齐、内容不同也必须判 ERR', () 
     expect(verdicts[0].ok).toBe(false)
     expect(verdicts[0].detail).toContain('卷内缺 1/')
     expect(verdicts[0].detail).toContain('；内容漂移 1 件（shared.json）')
+  })
+
+  it('★ #3267 配置漂移：卷内 alerts.json 与仓内不同 ⇒ ERR，另一个卷不受牵连', () => {
+    const f = mk()
+    declare(f)
+    f.putWs('3120', 'shared.json', '{"v":1}')
+    f.putWs('3120', 'x.3120.json', '{"a":1}')
+    f.putWsFile('3120', 'alerts.json', '{"rules":[{"channel":{"channel":"webhook"}}]}')
+    const { verdicts } = collect({ repoDir: f.repo, workspaces: f.ws })
+    expect(verdicts[0].verdict).toBe('ERR')
+    expect(verdicts[0].detail).toContain('配置漂移 1 件（alerts.json）')
+    expect(verdicts[0].detail).toContain('#3267')
+    expect(verdicts[1].ok).toBe(true)
+    expect(verdicts[1].verdict).toBeUndefined()
+  })
+
+  it('★ #3267 配置漂移：owners.json 缺件也算；与管线内容漂移并存时一条 ERR 同时报两样', () => {
+    const f = mk()
+    declare(f)
+    f.putWs('3120', 'shared.json', '{"v":0}') // 管线内容漂移
+    f.putWs('3120', 'x.3120.json', '{"a":1}')
+    require('node:fs').rmSync(require('node:path').join(f.ws['3120'], 'owners.json'))
+    const { verdicts } = collect({ repoDir: f.repo, workspaces: f.ws })
+    expect(verdicts[0].verdict).toBe('ERR')
+    expect(verdicts[0].detail).toContain('内容漂移 1 件（shared.json）')
+    expect(verdicts[0].detail).toContain('配置漂移 1 件（owners.json(卷内缺)）')
+    expect(verdicts[1].ok).toBe(true)
   })
 })

@@ -11,10 +11,12 @@
 // （错账套排班=静默采错数据），**看不到这条缝** ⇒ 补本条。
 //
 // 判据（A/B/C 任一条违规 = exit 1；D 是记账，每次运行都打印）：
-//   A 文件完整性（逐条规则）：`match` 非空串；`on` 缺省或为已知事件子集；**`channel` 必须在**。
+//   A 文件完整性（逐条规则）：`match` 非空串；`on` 缺省或为已知事件子集；**`channel` 必须是
+//     字符串枚举（webhook）**且 webhook 的 `url` 非空、`headers` 是字符串值对象。
 //     ⚠️ `channel` 是 serde flatten **必填** ⇒ 缺一条 = `load()` Err = **整个文件作废**
-//     （所有告警一起死，连 lastStatus 都不写），**不是**「少一条规则」。所以它必须在这里被拦，
-//     不能等线上报「怎么全不响了」。
+//     （所有告警一起死，连 lastStatus 都不写），**不是**「少一条规则」。**形状错也一样整个作废**：
+//     2026-11-26 `lemeng.lake.compact` 把 `channel` 写成嵌套对象 ⇒ 3120 原生告警哑 20 天（#3267）；
+//     旧门禁只查非空、不看类型。所以必须在这里按引擎 serde 形状拦，不能等线上报「怎么全不响了」。
 //   B 覆盖：每本 `schedules/<账套>.json` 里 `enabled: true` 的条目，其 `pipeline_id` 必须被
 //     **同源**（id 首段 == `alerts.<源>.json` 的 `<源>`）且 **`on` 含 `failure`** 的规则 glob 命中。
 //     无命中 = 该管线失败时**不产生任何事件行/通知**（即 #562 那个静默）。
@@ -45,6 +47,8 @@ if (typeof ROOT !== 'string' || ROOT.length === 0) {
 const EVENTS = ['failure', 'recovery', 'success', 'stale', 'refreshed']
 /** `on` 缺省值（源码：缺省 = failure + recovery；success 必须显式订阅）。 */
 const DEFAULT_ON = ['failure', 'recovery']
+/** 引擎通道枚举（alerts.rs `Channel`，serde tag=channel）：必须是**字符串变体标识**，webhook 同级还带 url/headers。 */
+const CHANNELS = ['webhook']
 
 /**
  * 豁免：**必须写理由**，且每次运行打印。空数组 = 今天没有需要豁免的条目。
@@ -107,6 +111,23 @@ for (const f of readdirSync(ROOT).filter((n) => /^alerts\..+\.json$/.test(n)).so
     }
     if (r.channel === undefined || r.channel === null || r.channel === '') {
       violations.push(`${at} 缺 channel——serde flatten 必填 ⇒ 整个文件作废（所有告警一起死），不是少一条`)
+    } else if (typeof r.channel !== 'string') {
+      violations.push(
+        `${at} channel 必须是字符串枚举（合法值：${CHANNELS.join('/')}），实际是 ${Array.isArray(r.channel) ? 'array' : typeof r.channel}——` +
+          '嵌套对象等非字符串形状会让 serde 解析整个文件失败（所有告警一起死；#3267）',
+      )
+    } else if (!CHANNELS.includes(r.channel)) {
+      violations.push(`${at} channel=${JSON.stringify(r.channel)} 不在引擎通道枚举（${CHANNELS.join('/')}）——未知变体让整个文件解析失败`)
+    } else if (r.channel === 'webhook') {
+      if (typeof r.url !== 'string' || r.url.trim().length === 0) {
+        violations.push(`${at} webhook 缺 url 或不是非空字符串——引擎拒发（fail-closed）`)
+      }
+      const headers = r.headers
+      if (headers === undefined || headers === null || typeof headers !== 'object' || Array.isArray(headers)) {
+        violations.push(`${at} webhook headers 必须是对象（缺/类型错会让规则解析失败）`)
+      } else if (Object.values(headers).some((v) => typeof v !== 'string')) {
+        violations.push(`${at} webhook headers 的值必须都是字符串`)
+      }
     }
   })
   alertSources.set(source, { file: f, rules })

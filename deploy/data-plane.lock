@@ -1,4 +1,4 @@
-sha256-of-rest e47385ecac0e12c35338fbb5a6eaa86414691797367e441746ea5d32f02902bc
+sha256-of-rest ff068b13afd119aab18d7471c209c0697fa7f208c3bf3689f19a99d1e0832db7
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -437,9 +437,9 @@ ea0ca47f48b593022185f3f55c44681dbb917b2cf56ae7f92f02bb5c99ad5956 dbt/tests/lemen
 a3fc0976e30b18c2e4d4358128e02e02388668007eeff5fa0f4dc6db48be47c0 deploy/dbt/Dockerfile ${REPO}/deploy/dbt/Dockerfile 0644
 8679ed09c1ac5c65194c59fb2044e9edb2b7e5266ce08af4e08bd90bd4c70f6d deploy/duckle/Dockerfile ${REPO}/deploy/duckle/Dockerfile 0644
 54959d3e9338f613b5bfe76779cf5fdf719ac5b3b6248005527ebbd93827c0c2 deploy/duckle/console/DELIVERY.md ${REPO}/deploy/duckle/console/DELIVERY.md 0644
-2adf775d9b61d077b960edbcbae6a982741bbd543dbcbbc8a0840742decdd2c3 deploy/duckle/console/README.md ${REPO}/deploy/duckle/console/README.md 0644
+16d9f90a815a639517591fc4d8a46737ad87efa0d2f4c721f9d5babc63c1a5ac deploy/duckle/console/README.md ${REPO}/deploy/duckle/console/README.md 0644
 e3446c35618363d0381598e9e1382c3efcee9dad5d9bad29928c34ea96e09183 deploy/duckle/console/alerts.forms.json ${REPO}/deploy/duckle/console/alerts.forms.json 0644
-ce3a4c4be7edf7ae93822a56959c9d3bb634e075f033870bcc801923fe9b6e8b deploy/duckle/console/alerts.lemeng.json ${REPO}/deploy/duckle/console/alerts.lemeng.json 0644
+1d00d46ef5b45de1b8be2a3cb7c0f6319e62bc63fbc771113651c5f468e7c5d2 deploy/duckle/console/alerts.lemeng.json ${REPO}/deploy/duckle/console/alerts.lemeng.json 0644
 1c47a4c25adca62b1222284c373e7850be9c53b89f82e854e2852a188939d9fa deploy/duckle/console/ensure-lake-month-index.sh ${REPO}/deploy/duckle/console/ensure-lake-month-index.sh 0644
 37db302e3af6750dbeb9e5e5b8bc98f466e7f7b297528e27a405658e72f74620 deploy/duckle/console/ensure-lemeng-daily-sealed.sh ${REPO}/deploy/duckle/console/ensure-lemeng-daily-sealed.sh 0644
 4fdb1c0ce1e71b4c4870b8ed770ace23118913404d698a282ceff87708283b74 deploy/duckle/console/ensure-metric-profiles.sh ${REPO}/deploy/duckle/console/ensure-metric-profiles.sh 0644
