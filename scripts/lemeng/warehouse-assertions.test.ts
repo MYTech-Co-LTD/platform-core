@@ -136,13 +136,13 @@ describe('#2628 数据面断言面（容器化）', () => {
     expect(src).toContain('fct_hq_outbound:3')
   })
 
-  it('⑦ 取价面容差**时段感知**：13 点前 −3、之后 −2（固定 −2 会让每晚结构性红）', async () => {
+  it('⑦ 取价面 T-1：上海 09:30 前容差 −2（首轮发布前结构下限）、之后 −1（发布失败当天红，不等 13 点）', async () => {
     vi.resetModules()
     const mod = await import('./warehouse-assertions.mjs')
     const pool = fakePool(() => [{ n: 1, maxday: '2026-01-01', cutoff: '2026-01-10' }])
     await mod.checkSettlementFace(pool as never)
-    expect(pool.calls[0]).toMatch(/< 13/)
-    expect(pool.calls[0]).toContain('then 3 else 2')
+    expect(pool.calls[0]).toContain("time '09:30:00'")
+    expect(pool.calls[0]).toContain('then 2 else 1')
   })
 
   it('⑯ 封版水位容差：02:00 前按 −2、之后 −1（day 管线 CST 00:0x 封前一天）', async () => {

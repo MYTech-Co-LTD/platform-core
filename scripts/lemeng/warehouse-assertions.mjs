@@ -338,8 +338,10 @@ async function checkDims(injected) {
 }
 
 /**
- * ⑦ 工单取价面：**时段感知容差**（#534）——13 点前 −3、之后 −2。
- * 固定 −2 会让探活每晚 00:00–发布完成结构性红（首夜实测 ~200 条误报）。
+ * ⑦ 工单取价面：**时段感知容差**——上海 09:30 前 −2、之后 −1（#3291 起取价面做到 T-1）。
+ * 起点 00:00–08:55 结构下限是 T-2（首采 08:24/08:34/08:38 → 首轮发布 08:43 约 10 分钟完成）；
+ * 09:30 之后仍不是 T-1 ⇒ 红（发布失败/首采失败 09:30 就暴露，不再等到 13 点后）。
+ * 旧口径（#534）13 点前 −3 / 之后 −2 是 11:43 单轮发布时代的判据。
  */
 /** @param {Queryable} [injected] */
 async function checkSettlementFace(injected) {
@@ -350,8 +352,8 @@ async function checkSettlementFace(injected) {
       `select count(*)::int as n,
               coalesce(max(order_bizday)::text,'') as maxday,
               ((now() at time zone 'Asia/Shanghai')::date
-                - (case when extract(hour from (now() at time zone 'Asia/Shanghai'))::int < 13
-                        then 3 else 2 end))::text as cutoff
+                - (case when (now() at time zone 'Asia/Shanghai')::time < time '09:30:00'
+                        then 2 else 1 end))::text as cutoff
          from data.dim_settlement_order_line`,
     )
     const { n, maxday, cutoff } = r.rows[0]

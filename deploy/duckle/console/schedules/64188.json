@@ -594,7 +594,7 @@
     "enabled": true,
     "kind": {
       "type": "cron",
-      "expr": "34 9-23 * * *"
+      "expr": "34 8-23 * * *"
     },
     "timezone": "Asia/Shanghai",
     "misfire": "all",

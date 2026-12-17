@@ -529,11 +529,12 @@ describe('registry · Wave 8 ③ 平台/运维类（#2450）', () => {
 
   it('★ 维表发布 publish-dims：cron/重试与现役一致，timeout 放宽到 30 分钟', () => {
     // openship `custom:hjf8m1PBcP7fZpWt`：`43 3 * * *`（CST 11:43）、attempts=2。
+    // #3291 起增 UTC 00:43（CST 08:43）首轮（在上游 08:24/08:34/08:38 首采之后）⇒ 取价面 T-1。
     // timeout 由 600s 放宽到 1800s：600s 是 openship 时代的值，而按月分块的真实耗时从未跑通过
     // （#2491 修好 to_char 前每次都崩/超时），1M 行的 dim_transfer_out 分块聚合需要更大余量。
     const pub = JOB_REGISTRY.find((d) => d.key === 'data.publish_dims')!
     expect(pub, 'data.publish_dims').toBeDefined()
-    expect(pub.cron).toBe('43 3 * * *')
+    expect(pub.cron).toBe('43 0,3 * * *')
     expect(pub.timezone).toBe('UTC')
     expect(pub.timeoutMs).toBe(1800000)
     expect(pub.maxAttempts).toBe(2)
