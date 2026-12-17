@@ -1,4 +1,4 @@
-sha256-of-rest ff068b13afd119aab18d7471c209c0697fa7f208c3bf3689f19a99d1e0832db7
+sha256-of-rest 69efec2c4637a31dabdbf9ec45cd5d7e087a16ea61311d82b1db5969cdcab2f0
 57c67f58b38c8450ddcedf477607e722b51998873b12f84c15ffadc7fe5e81d3 contracts/README.md ${REPO}/contracts/README.md 0644
 6eac9fe3ea0cb1de5d7296d03143a5390095aa46f71d26891dce180582769434 contracts/common/_schema.schema.json ${REPO}/contracts/common/_schema.schema.json 0644
 1730119518c3371f3c2ff3492f4c15cd731688047c6d40805ec4d2c65892f3ff contracts/common/_template.contract.json ${REPO}/contracts/common/_template.contract.json 0644
@@ -602,7 +602,7 @@ a477c6828f557fc13d0860edd1240d0b6446d19380270536881ac676cf046814 scripts/duckle/
 7f2b72fc8e4cbfa4e49bce875d91b254d306a2d9a9e6b0d70f46f26874952482 scripts/lemeng/backfill-daily-partitions.py ${REPO}/scripts/lemeng/backfill-daily-partitions.py 0644
 d8e6e356fc71438ed154e17808d5454890f633fbcaf39b60c31e3ebb943cfd6e scripts/lemeng/backfill-history.py ${REPO}/scripts/lemeng/backfill-history.py 0644
 bbcc8969b337591f9431a1a06f0d603deab72d59364ce21722bb3139e7a31100 scripts/lemeng/backfill-retail-order-line.sh /opt/lemeng-backfill.sh 0755
-474bc40f692a2f1b4cba7cf1c02005e9ed2894e3616cf0ebe54aff461694d019 scripts/lemeng/check-zero-row-days.py /opt/lemeng-check-zero-row-days.py 0755
+ffff60b979f487f5879ee5ad77a728b2ad138b2487be5a710cd35da37a8f8430 scripts/lemeng/check-zero-row-days.py /opt/lemeng-check-zero-row-days.py 0755
 08480101d431e8429860e10ed21200817c864dc407f9847e8f30c6f805a00d3e scripts/lemeng/compare-console-schedules.py ${REPO}/scripts/lemeng/compare-console-schedules.py 0644
 0ca6c7eed72d0dd69c5fb73cab28dccb36da2d1f6cfba26e5a48dbe450914fac scripts/lemeng/console-gc.sh /opt/lemeng-console-gc.sh 0755
 3b293112a21b3ebcb7e51ac591eb6517cd89e42be16d3e36fa0a9f6411cfddfb scripts/lemeng/data-lanes.json ${REPO}/scripts/lemeng/data-lanes.json 0644
