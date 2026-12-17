@@ -378,8 +378,10 @@ export function wecomRoutes(deps: WecomRoutesDeps) {
         // （mytech/ZhangDuo）在真 Casdoor 上验证过的 ensureUser。
         // **零授权**（2026-10-27）：建号 ≠ 授权。新号不挂任何权限码；模块可见性由管理员
         // 按角色 / 部门显式授予（否则打开自动建号 = 每个企微成员顺带拿到 tenant:admin）。
+        // 企微 ID 一并带上（ADR §4.5：自动建出的号账号名与企微 ID 都是 userid）——平台库据此
+        // 之后的企微 ID 查找；casdoor 源下适配器对 via=wecom-jit 仍走原来的 ensureUser，载荷不变。
         try {
-          await store.createUser({ name, via: 'wecom-jit' })
+          await store.createUser({ name, wecomUserId: name, via: 'wecom-jit' })
           // createUser 内部已处理 add 竞态（重读验证），这里重取只可能拿到刚建的号
           resolved = await resolveIdentityByWecom(store, name, deps.permissionUniverse ?? [])
           jitCreated = true
