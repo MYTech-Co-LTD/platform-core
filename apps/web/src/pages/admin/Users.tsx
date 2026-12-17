@@ -4,7 +4,7 @@
 // 写操作（建/禁启/重置密码/删）走 adminWrite 通道：现取 csrf + x-csrf-token。
 import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { App, Button, Card, Dropdown, Form, Input, Modal, Space, Switch, Table, Typography } from 'antd'
+import { App, Button, Card, Dropdown, Form, Input, Modal, Space, Switch, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
   ApiError,
@@ -65,7 +65,18 @@ export default function AdminUsersPage() {
   )
 
   const columns: ColumnsType<AdminUser> = [
-    { title: '用户名', dataIndex: 'name', key: 'name' },
+    {
+      title: '用户名',
+      dataIndex: 'name',
+      key: 'name',
+      render: (v: string, u: AdminUser) => (
+        <Space size={6}>
+          {v}
+          {/* 平台超管（ADR §4.4）：可见但只读；casdoor 源下后端恒回 false，界面不变 */}
+          {u.isPlatformAdmin && <Tag color="gold" style={{ marginInlineEnd: 0 }}>平台超管</Tag>}
+        </Space>
+      ),
+    },
     { title: '显示名', dataIndex: 'displayName', key: 'displayName' },
     {
       title: '状态',
@@ -91,6 +102,7 @@ export default function AdminUsersPage() {
         <Switch
           checked={!u.isForbidden}
           size="small"
+          disabled={u.isPlatformAdmin}
           onChange={async (on) => {
             try {
               await setAdminUserForbidden(u.name, !on)
@@ -117,8 +129,8 @@ export default function AdminUsersPage() {
               trigger={['click']}
               menu={{
                 items: [
-                  { key: 'reset', label: '重置密码' },
-                  { key: 'delete', label: '删除成员', danger: true, disabled: self },
+                  { key: 'reset', label: '重置密码', disabled: u.isPlatformAdmin },
+                  { key: 'delete', label: '删除成员', danger: true, disabled: self || u.isPlatformAdmin },
                 ],
                 onClick: ({ key }) => {
                   if (key === 'reset') {

@@ -6,26 +6,22 @@
 // 组织架构 Phase C）。为什么在宿主而不是 notify 模块里：它要读平台 org 表（B1 禁止模块
 // 跨 schema 读，哪怕走只读视图也要消费模块自己声明）+ 要 Casdoor 客户端（`isForbidden`
 // 只有 admin 会话拿得到）。与 `resolveScopeHolders` 同一个理由。
-import type { CasdoorListedUser } from '@platform/auth-core'
+import type { IdentityStore } from '@platform/auth-core'
 import type { ChannelAddressResolver, DeptExpansion, OrgNodeOption } from '@platform/sdk'
 import type { Pool } from 'pg'
 import { createScopeHolderResolver } from './scope-holders'
 
-/** 宿主侧解析器需要的 Casdoor 能力（只声明用到的，测试好造形状）。 */
-type CasdoorLike = {
-  listUsers(): Promise<CasdoorListedUser[]>
-  getPermissions(): Promise<Array<{ users?: string[]; roles?: string[]; resources?: string[] }>>
-  listRoles(): Promise<Array<{ name: string; users?: string[] }>>
-}
+/** 宿主侧解析器需要的身份存储能力（只声明用到的，测试好造形状）。 */
+type IdentityLike = Pick<IdentityStore, 'listUsers' | 'getGrants' | 'listRoles'>
 
 export function createChannelAddressResolver(deps: {
   pool: Pool
   /**
-   * 按 org 取 Casdoor 客户端（宿主传 `casdoorFactory`）。**缺省 ⇒ 禁用过滤与未解析计数不可用时
-   * 只能按 org 表全量发**——那条路会在结果里把它标出来（`complete: false` 没有，见下），
+   * 按 org 取身份存储（宿主传 `identityStoreFor`，身份自持 ADR §5.1）。**缺省 ⇒ 禁用过滤与未解析
+   * 计数不可用时只能按 org 表全量发**——那条路会在结果里把它标出来（`complete: false` 没有，见下），
    * 生产不存在这种形态（`config.ts` 已把 admin 凭据设为必填）。
    */
-  casdoorFor?: (org: string) => CasdoorLike
+  identityFor?: (org: string) => IdentityLike
   /** 用户表的进程内缓存（默认 60s，与 `createScopeHolderResolver` 同口径）。 */
   userCacheTtlMs?: number
 }): ChannelAddressResolver {
@@ -42,15 +38,15 @@ export function createChannelAddressResolver(deps: {
    *
    * 失败**抛错**（与 resolver 本身的口径一致）：让调用方看见「查不了」，而不是静默成空集。
    */
-  const scopeHolders = deps.casdoorFor === undefined
+  const scopeHolders = deps.identityFor === undefined
     ? undefined
-    : createScopeHolderResolver((org) => deps.casdoorFor!(org) as never)
+    : createScopeHolderResolver((org) => deps.identityFor!(org))
 
   const usersOf = async (org: string) => {
     const hit = userCache.get(org)
     if (hit && Date.now() - hit.at < ttl) return hit.byName
-    if (!deps.casdoorFor) return null
-    const listed = await deps.casdoorFor(org).listUsers()
+    if (!deps.identityFor) return null
+    const listed = await deps.identityFor(org).listUsers()
     // Casdoor 可能存 `org/alice`：按短名归一（与 scope-holders 同口径）
     const byName = new Map<string, { forbidden: boolean }>()
     for (const u of listed) {
@@ -106,7 +102,7 @@ export function createChannelAddressResolver(deps: {
     },
 
     /**
-     * 收件人档 → 持有者（Casdoor 直挂 ∪ 角色展开）。缺 `casdoorFor` ⇒ **不提供这个方法**
+     * 收件人档 → 持有者（直挂 ∪ 角色展开）。缺 `identityFor` ⇒ **不提供这个方法**
      * （调用方据此报 `scope_holders_unavailable`，而不是拿到一个假的空集）。
      *
      * ⚠️ 第二个参数是 **recipientKey**（如 `approvers`），不是权限码——真正的码在
@@ -170,7 +166,7 @@ export function createChannelAddressResolver(deps: {
       const members = [...new Set(rows.map((r) => r.user_name))]
       const users = await usersOf(org)
 
-      // 解析器缺省（无 Casdoor 客户端）⇒ 不做禁用过滤，也判不出未解析：如实回 0，
+      // 解析器缺省（无身份存储）⇒ 不做禁用过滤，也判不出未解析：如实回 0，
       // 由调用方决定要不要相信这两个数（生产不存在这条路径）。
       if (users === null) {
         return { names: members, depts, members: members.length, excluded: 0, unresolved: 0 }

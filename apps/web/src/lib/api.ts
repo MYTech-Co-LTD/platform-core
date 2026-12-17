@@ -136,6 +136,8 @@ export interface AdminUser {
   name: string
   displayName: string
   isForbidden: boolean
+  /** 平台超管标记（ADR §4.4）：可见但只读；casdoor 源下后端恒回 false */
+  isPlatformAdmin?: boolean
 }
 export interface AdminPermission {
   code: string

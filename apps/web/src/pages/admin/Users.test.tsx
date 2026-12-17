@@ -123,3 +123,30 @@ describe('配置权限动线（#1953 二期）', () => {
     expect(screen.queryByText('② 他能看哪些数据 · 数据范围')).toBeNull()
   })
 })
+
+describe('平台超管只读标记（ADR §4.4）', () => {
+  it('isPlatformAdmin=true 的行带「平台超管」标记，启用开关禁用', async () => {
+    const { listAdminUsers } = await import('../../lib/api')
+    vi.mocked(listAdminUsers).mockResolvedValueOnce({
+      users: [
+        { name: 'root', displayName: 'Root', isForbidden: false, isPlatformAdmin: true },
+        { name: 'alice', displayName: 'Alice', isForbidden: false, isPlatformAdmin: false },
+      ],
+    })
+    render(
+      <AntdApp>
+        <MemoryRouter>
+          <Routes>
+            <Route path="/" element={<Outlet context={ctx} />}>
+              <Route index element={<UsersPage />} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </AntdApp>,
+    )
+    expect(await screen.findByText('平台超管')).toBeInTheDocument()
+    const switches = screen.getAllByRole('switch')
+    expect(switches[0]).toBeDisabled()
+    expect(switches[1]).not.toBeDisabled()
+  })
+})

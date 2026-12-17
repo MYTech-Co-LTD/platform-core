@@ -107,15 +107,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     let resolveScopeHolderNames = null
     if (process.env.CASDOOR_URL && process.env.CASDOOR_ADMIN_USER && process.env.CASDOOR_ADMIN_PWD) {
       const { createScopeHolderResolver } = await import('../apps/server/src/scope-holders.ts')
-      const { CasdoorClient } = await import('../packages/auth-core/src/public.ts')
-      resolveScopeHolderNames = createScopeHolderResolver((org) => new CasdoorClient({
+      const { CasdoorClient, CasdoorIdentityStore } = await import('../packages/auth-core/src/public.ts')
+      // 端口改接 IdentityStore（身份自持 P2c）：脚本侧按 casdoor 源经适配器包一层（脚本整体改接在 P3）
+      resolveScopeHolderNames = createScopeHolderResolver((org) => new CasdoorIdentityStore(new CasdoorClient({
         origin: String(process.env.CASDOOR_URL),
         clientId: process.env.CASDOOR_CLIENT_ID ?? '',
         clientSecret: process.env.CASDOOR_CLIENT_SECRET ?? '',
         org,
         adminUser: String(process.env.CASDOOR_ADMIN_USER),
         adminPwd: String(process.env.CASDOOR_ADMIN_PWD),
-      }))
+      })))
     }
 
     const { rows: tenants } = await pool.query(

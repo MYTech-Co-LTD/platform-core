@@ -199,6 +199,7 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
     runtime = await loadModules(overrides.modulesDir ?? modulesDir, {
       pool,
       casdoorFor: casdoorFactory,
+      identityFor: identityStoreFor,
       subscriptionSource,
       subscriptionCacheTtlMs: Number(process.env.PLATFORM_SUBSCRIPTION_CACHE_TTL_MS) || 60_000,
       scheduler,
@@ -412,6 +413,7 @@ export async function buildApp(overrides: BuildAppOverrides = {}): Promise<{
   // 租户管理员看不到、授不了。过滤与显式拒绝的单一实现在 admin-permissions.ts。
   app.route('/api/platform/admin', adminRoutes({
     casdoor: casdoorFactory,
+    identity: identityStoreFor,
     sessionSecret: config.sessionSecret,
     pool,
     permissions: () => tenantGrantable(adminPermissionUniverse),

@@ -8,7 +8,14 @@ import { Hono } from 'hono'
 import { createMiddleware } from 'hono/factory'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
-import { csrfToken, signSession, type CasdoorClient } from '@platform/auth-core'
+import {
+  csrfToken,
+  signSession,
+  type CasdoorClient,
+  type IdentityGrant,
+  type IdentityRole,
+  type IdentityStore,
+} from '@platform/auth-core'
 import type { Identity } from '@platform/sdk'
 import type { TenantRow } from '../tenant'
 import type { SessionPayload } from '@platform/auth-core'
@@ -45,6 +52,10 @@ function fakeCasdoor(
       async listUsers() {
         calls.listUsersOrgs.push(org)
         return users
+      },
+      async getUser(name: string) {
+        const u = users.find((x) => x.name === name)
+        return u ? { name: u.name, displayName: u.displayName, roles: [], isAdmin: false, isForbidden: u.isForbidden } : null
       },
       async createManagedUser(input: { name: string; displayName?: string; password: string }) {
         calls.created.push({ org, input })
@@ -125,8 +136,11 @@ const withCsrf = { 'x-csrf-token': CSRF, 'Content-Type': 'application/json' }
 
 function deps(overrides: Partial<AdminRoutesDeps> = {}): AdminRoutesDeps & { audits: unknown[] } {
   const { pool, audits } = fakePool()
+  const casdoor = overrides.casdoor ?? fakeCasdoor()
   return {
-    casdoor: fakeCasdoor(),
+    casdoor,
+    // 身份读/写走 IdentityStore（身份自持 P2c）：casdoor 源下由适配器包住同一只 fake，与生产装配同构
+    identity: identityOf(casdoor),
     sessionSecret: SESSION_SECRET,
     pool,
     permissions: () => [
@@ -158,7 +172,9 @@ describe('admin 路由：门禁与结构锁', () => {
     ], calls) })
     const app = mount(d, { scopes: ['tenant:admin'] })
     const res = await app.request('/api/platform/admin/users')
-    expect(await res.json()).toEqual({ users: [{ name: 'alice', displayName: 'Alice', isForbidden: false }] })
+    expect(await res.json()).toEqual({
+      users: [{ name: 'alice', displayName: 'Alice', isForbidden: false, isPlatformAdmin: false }],
+    })
     expect(calls.listUsersOrgs).toEqual(['myorg'])
   })
 })
@@ -280,6 +296,9 @@ describe('admin 路由：角色与授权', () => {
   it('POST /permissions/:code/users：未知码 404、锚用户/非法名 400、成功写 audit admin.grant', async () => {
     const casdoor = (org: string) =>
       ({
+        async getUser() {
+          return null
+        },
         async grantPermissionToUser(code: string, user: string) {
           expect(org).toBe('myorg')
           return { code, user }
@@ -298,7 +317,10 @@ describe('admin 路由：角色与授权', () => {
 
   it('DELETE /permissions/:code/users/:user 成功写 audit admin.revoke', async () => {
     const casdoor = (org: string) =>
-      ({ async revokePermissionFromUser() { expect(org).toBe('myorg') } }) as unknown as CasdoorClient
+      ({
+        async getUser() { return null },
+        async revokePermissionFromUser() { expect(org).toBe('myorg') },
+      }) as unknown as CasdoorClient
     const d = deps({ casdoor })
     const app = mount(d, { scopes: ['tenant:admin'] })
     const res = await app.request('/api/platform/admin/permissions/demo:view/users/alice', { method: 'DELETE', headers: withCsrf })
@@ -788,10 +810,11 @@ const ADMIN_SECRET = 'test-admin-secret-0123456789abcdef' // ≥32 字符，测�
 function makeAdminApp(pool: Pool) {
   return new Hono<TenantEnv & SessionEnv>()
     .use('*', resolveTenantMiddleware({ pool, mode: 'multi', platformOrg: '' }))
-    // 身份自持 P2b：会话中间件只认 IdentityStore 工厂（测试经适配器包一层）；管理路由的改接在 P2c，仍传 Casdoor 工厂
+    // 身份自持 P2b/P2c：会话中间件与管理路由的身份面都只认 IdentityStore 工厂（测试经适配器包一层）；
+    // Casdoor 只留给建号/改密/组织树/探针/订阅
     .use('*', sessionMiddleware({ identity: identityOf(neverCasdoor), sessionSecret: ADMIN_SECRET }))
     .route('/api/platform/admin', adminRoutes({
-      casdoor: neverCasdoor, sessionSecret: ADMIN_SECRET, pool,
+      casdoor: neverCasdoor, identity: identityOf(neverCasdoor), sessionSecret: ADMIN_SECRET, pool,
       permissions: () => [], modules: () => [],
     }))
 }
@@ -955,6 +978,9 @@ describe('admin 路由：角色管理', () => {
         calls.listRolesOrgs.push('myorg')
         return roles
       },
+      async listUsers() {
+        return []
+      },
       async getPermissions() {
         return [{ name: 'demo-view', resources: ['demo:view'], users: [], roles: ['myorg/店长'] }]
       },
@@ -1105,5 +1131,149 @@ describe.skipIf(!dbUrl)('admin 路由：集成健康（真 PG 读面）', () => 
       ['t-ih-off', 'DISABLED'],
     ])
     expect(body.summary.stale).toBeGreaterThanOrEqual(1)
+  })
+})
+
+// ---- 平台超管只读保护（ADR §4.4；身份自持 P2c）----
+// 直连 IdentityStore 替身（不经 Casdoor 适配器）：适配器的 isPlatformAdmin 恒 false，
+// 只有平台源形状才有标记，所以要直接喂 store。
+describe('admin 路由：平台超管只读保护（ADR §4.4）', () => {
+  const noCasdoor: CasdoorFactory = () => {
+    throw new Error('超管用例不应触达 Casdoor')
+  }
+
+  function storeWith(opts: {
+    users?: Array<{ name: string; isPlatformAdmin?: boolean }>
+    grants?: IdentityGrant[]
+    roles?: IdentityRole[]
+  } = {}) {
+    const accounts = (opts.users ?? []).map((u) => ({
+      name: u.name,
+      displayName: u.name,
+      roles: [] as string[],
+      isForbidden: false,
+      isPlatformAdmin: u.isPlatformAdmin === true,
+      wecomUserId: null,
+    }))
+    const calls = {
+      forbidden: [] as Array<{ name: string; forbidden: boolean }>,
+      deleted: [] as string[],
+      granted: [] as Array<{ code: string; user: string }>,
+      revoked: [] as Array<{ code: string; user: string }>,
+      members: [] as Array<{ name: string; users: string[] }>,
+    }
+    const store: IdentityStore = {
+      getUser: async (name) => accounts.find((a) => a.name === name) ?? null,
+      findAccountByWecom: async () => null,
+      listUsers: async () => accounts,
+      listRoles: async () => opts.roles ?? [],
+      getGrants: async () => opts.grants ?? [],
+      verifyPassword: async () => null,
+      createUser: async () => {},
+      setUserForbidden: async (name, forbidden) => { calls.forbidden.push({ name, forbidden }) },
+      deleteUser: async (name) => { calls.deleted.push(name) },
+      createRole: async () => {},
+      deleteRole: async () => {},
+      setRoleMembers: async (name, users) => { calls.members.push({ name, users: [...users] }) },
+      grantToUser: async (code, user) => { calls.granted.push({ code, user }) },
+      revokeFromUser: async (code, user) => { calls.revoked.push({ code, user }) },
+      grantToRole: async () => {},
+      revokeFromRole: async () => {},
+    }
+    return { store, calls }
+  }
+
+  it('GET /users 带平台超管标记（isPlatformAdmin 原样透出）', async () => {
+    const { store } = storeWith({ users: [{ name: 'alice' }, { name: 'root', isPlatformAdmin: true }] })
+    const app = mount(deps({ casdoor: noCasdoor, identity: () => store }), { scopes: ['tenant:admin'] })
+    const res = await app.request('/api/platform/admin/users')
+    expect(await res.json()).toEqual({
+      users: [
+        { name: 'alice', displayName: 'alice', isForbidden: false, isPlatformAdmin: false },
+        { name: 'root', displayName: 'root', isForbidden: false, isPlatformAdmin: true },
+      ],
+    })
+  })
+
+  it('★ 对平台超管的五种按账号名写操作一律 400 FORBIDDEN_TARGET，且不落到存储', async () => {
+    const { store, calls } = storeWith({ users: [{ name: 'root', isPlatformAdmin: true }] })
+    const app = mount(deps({ casdoor: noCasdoor, identity: () => store }), { scopes: ['tenant:admin'] })
+
+    const patch = await app.request('/api/platform/admin/users/root', {
+      method: 'PATCH', headers: withCsrf, body: JSON.stringify({ isForbidden: true }),
+    })
+    expect(patch.status).toBe(400)
+    expect(await patch.json()).toEqual({ error: 'FORBIDDEN_TARGET' })
+
+    const del = await app.request('/api/platform/admin/users/root', { method: 'DELETE', headers: withCsrf })
+    expect(del.status).toBe(400)
+    expect(await del.json()).toEqual({ error: 'FORBIDDEN_TARGET' })
+
+    const grant = await app.request('/api/platform/admin/permissions/demo:view/users', {
+      method: 'POST', headers: withCsrf, body: JSON.stringify({ user: 'root' }),
+    })
+    expect(grant.status).toBe(400)
+    expect(await grant.json()).toEqual({ error: 'FORBIDDEN_TARGET' })
+
+    const revoke = await app.request('/api/platform/admin/permissions/demo:view/users/root', {
+      method: 'DELETE', headers: withCsrf,
+    })
+    expect(revoke.status).toBe(400)
+    expect(await revoke.json()).toEqual({ error: 'FORBIDDEN_TARGET' })
+
+    const members = await app.request('/api/platform/admin/roles/%E5%BA%97%E9%95%BF/members', {
+      method: 'PUT', headers: withCsrf, body: JSON.stringify({ users: ['u1', 'root'] }),
+    })
+    expect(members.status).toBe(400)
+    expect(await members.json()).toEqual({ error: 'FORBIDDEN_TARGET' })
+
+    expect(calls).toEqual({ forbidden: [], deleted: [], granted: [], revoked: [], members: [] })
+  })
+
+  it('普通账号的写操作照常落到存储（保护只拦带标记的）', async () => {
+    const { store, calls } = storeWith({
+      users: [{ name: 'alice' }, { name: 'root', isPlatformAdmin: true }],
+    })
+    const app = mount(deps({ casdoor: noCasdoor, identity: () => store }), { scopes: ['tenant:admin'] })
+
+    expect((await app.request('/api/platform/admin/users/alice', {
+      method: 'PATCH', headers: withCsrf, body: JSON.stringify({ isForbidden: true }),
+    })).status).toBe(200)
+    expect((await app.request('/api/platform/admin/users/alice', { method: 'DELETE', headers: withCsrf })).status).toBe(200)
+    expect((await app.request('/api/platform/admin/permissions/demo:view/users', {
+      method: 'POST', headers: withCsrf, body: JSON.stringify({ user: 'alice' }),
+    })).status).toBe(200)
+    expect((await app.request('/api/platform/admin/permissions/demo:view/users/alice', {
+      method: 'DELETE', headers: withCsrf,
+    })).status).toBe(200)
+    expect((await app.request('/api/platform/admin/roles/%E5%BA%97%E9%95%BF/members', {
+      method: 'PUT', headers: withCsrf, body: JSON.stringify({ users: ['u1'] }),
+    })).status).toBe(200)
+
+    expect(calls.forbidden).toEqual([{ name: 'alice', forbidden: true }])
+    expect(calls.deleted).toEqual(['alice'])
+    expect(calls.granted).toEqual([{ code: 'demo:view', user: 'alice' }])
+    expect(calls.revoked).toEqual([{ code: 'demo:view', user: 'alice' }])
+    expect(calls.members).toEqual([{ name: '店长', users: ['u1'] }])
+  })
+
+  it('平台源形状的 grants/roles：GET /permissions 只列直挂用户、GET /roles 按 grants.roles 反查 codes', async () => {
+    const { store } = storeWith({
+      users: [{ name: 'alice' }],
+      grants: [{ code: 'demo:view', users: ['alice'], roles: ['店长'] }],
+      roles: [{ name: '店长', displayName: '店长', users: ['u1'] }],
+    })
+    const app = mount(deps({ casdoor: noCasdoor, identity: () => store }), { scopes: ['tenant:admin'] })
+    const perms = await (await app.request('/api/platform/admin/permissions')).json()
+    expect(perms).toEqual({
+      permissions: [
+        { code: 'tenant:admin', name: '租户管理员', users: [] },
+        { code: 'demo:view', name: '演示查看', users: ['alice'] },
+      ],
+    })
+    const roles = await (await app.request('/api/platform/admin/roles')).json()
+    expect(roles).toEqual({
+      roles: [{ name: '店长', displayName: '店长', members: 1, users: ['u1'], codes: ['demo:view'] }],
+    })
   })
 })

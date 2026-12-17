@@ -11,21 +11,19 @@
 //  ① 全部按 **org（Casdoor org 名）** 解析租户；未知 org ⇒ 空结果，**不抛错**；
 //  ② 子树展开只认 `status=1` 的部门（软删部门的人不算在内）；
 //  ③ `listDeptLeaders` / `listDeptAdmins` **不展开子树**；
-//  ④ 没有 Casdoor 客户端时 `listRoleMembers` 返回空数组（「查不了」，不是「没人」）。
+//  ④ 没有身份存储时 `listRoleMembers` 返回空数组（「查不了」，不是「没人」）。
+import type { IdentityStore } from '@platform/auth-core'
 import type { Pool } from 'pg'
 import type { OrganizationPort } from '@platform/sdk'
-
-/** 宿主侧需要的 Casdoor 能力（只声明用到的，测试好造形状；与 channel-address 同款）。 */
-type CasdoorLike = { listRoles(): Promise<Array<{ name: string; users?: string[] }>> }
 
 export function createOrganizationPort(deps: {
   pool: Pool
   /**
-   * 按 org 取 Casdoor 客户端（宿主传 `casdoorFactory`）。
+   * 按 org 取身份存储（宿主传 `identityStoreFor`，身份自持 ADR §5.1）。
    * **缺省 ⇒ `listRoleMembers` 恒空**：生产不存在这种形态（`config.ts` 已把 admin 凭据设为必填），
    * 缺省只为 loader 测试与注入式用法留口子。
    */
-  casdoorFor?: (org: string) => CasdoorLike
+  identityFor?: (org: string) => Pick<IdentityStore, 'listRoles'>
 }): OrganizationPort {
   const tenantOf = async (org: string): Promise<number | null> => {
     const { rows } = await deps.pool.query<{ id: number }>(
@@ -76,10 +74,10 @@ export function createOrganizationPort(deps: {
       return rows.map((r) => r.user_name)
     },
     async listRoleMembers(org, role) {
-      if (!deps.casdoorFor) return []
-      const roles = await deps.casdoorFor(org).listRoles()
+      if (!deps.identityFor) return []
+      const roles = await deps.identityFor(org).listRoles()
       const hit = roles.find((r) => r.name === role)
-      // Casdoor 的 users 是全形 `org/name`；短名归一与 channel-address / scope-holders 同口径
+      // 成员名可能存全形 `org/name`；短名归一与 channel-address / scope-holders 同口径
       return (hit?.users ?? []).map((u) => (u.startsWith(`${org}/`) ? u.slice(org.length + 1) : u))
     },
     async primaryDeptOf(org, userName) {

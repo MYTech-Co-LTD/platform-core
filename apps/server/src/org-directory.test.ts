@@ -115,14 +115,14 @@ d('org-directory（OrganizationPort）', () => {
     expect(await port.listDeptAdmins(ORG, [CHILD])).toEqual([])
   })
 
-  it('listRoleMembers 剥 org 前缀；无 Casdoor 客户端 ⇒ 空数组（查不了 ≠ 没人）', async () => {
-    const casdoorFor = () => ({
+  it('listRoleMembers 剥 org 前缀；无身份存储 ⇒ 空数组（查不了 ≠ 没人）', async () => {
+    const identityFor = () => ({
       listRoles: async () => [
-        { name: 'mgr', users: [`${ORG}/u-lead`, 'u2'] },
-        { name: 'other', users: ['x'] },
+        { name: 'mgr', displayName: 'mgr', users: [`${ORG}/u-lead`, 'u2'] },
+        { name: 'other', displayName: 'other', users: ['x'] },
       ],
     })
-    const port = createOrganizationPort({ pool, casdoorFor })
+    const port = createOrganizationPort({ pool, identityFor })
     expect(await port.listRoleMembers(ORG, 'mgr')).toEqual(['u-lead', 'u2'])
     expect(await port.listRoleMembers(ORG, 'missing')).toEqual([])
 

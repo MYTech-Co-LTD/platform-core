@@ -98,7 +98,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let deptMembers
   if (process.env.CASDOOR_URL && process.env.CASDOOR_ADMIN_USER && process.env.CASDOOR_ADMIN_PWD) {
     const { createScopeHolderResolver } = await import('../apps/server/src/scope-holders.ts')
-    const { CasdoorClient } = await import('../packages/auth-core/src/public.ts')
+    const { CasdoorClient, CasdoorIdentityStore } = await import('../packages/auth-core/src/public.ts')
     /** @param {string} org */
     const casdoorFor = (org) => new CasdoorClient({
       origin: String(process.env.CASDOOR_URL),
@@ -108,11 +108,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       adminUser: String(process.env.CASDOOR_ADMIN_USER),
       adminPwd: String(process.env.CASDOOR_ADMIN_PWD),
     })
-    resolveScopeHolderNames = createScopeHolderResolver(casdoorFor)
-    // 部门展开（组织架构 Phase C）：平台 org 表（只读视图）+ Casdoor isForbidden 过滤。
-    // 同一份 casdoorFor 工厂，语义与宿主装载期一致（缺凭据 ⇒ 不注入 ⇒ 部门规则显式阻塞）。
+    // 端口改接 IdentityStore（身份自持 P2c）：脚本侧按 casdoor 源经适配器包一层（脚本整体改接在 P3）
+    /** @param {string} org */
+    const identityFor = (org) => new CasdoorIdentityStore(casdoorFor(org))
+    resolveScopeHolderNames = createScopeHolderResolver(identityFor)
+    // 部门展开（组织架构 Phase C）：平台 org 表（只读视图）+ 身份存储 isForbidden 过滤。
+    // 同一份 identityFor 工厂，语义与宿主装载期一致（缺凭据 ⇒ 不注入 ⇒ 部门规则显式阻塞）。
     const { createChannelAddressResolver } = await import('../apps/server/src/channel-address.ts')
-    deptMembers = createChannelAddressResolver({ pool, casdoorFor }).resolveDeptMembers
+    deptMembers = createChannelAddressResolver({ pool, identityFor }).resolveDeptMembers
   } else {
     console.warn('notify-worker: 缺 CASDOOR_* 凭据 ⇒ scope_holders / 部门收件人不解析（仅 manual literal 规则可用）')
   }
