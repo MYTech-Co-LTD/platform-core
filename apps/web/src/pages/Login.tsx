@@ -100,7 +100,7 @@ export default function LoginPage() {
     label: METHOD_LABELS[m],
     children:
       m === 'password' ? (
-        <PasswordForm onFail={setErrorCode} />
+        <PasswordForm onFail={setErrorCode} adminOnly={branding.identitySource === 'platform'} />
       ) : (
         <WecomQrTab onError={setErrorCode} />
       ),
@@ -178,7 +178,7 @@ export default function LoginPage() {
 }
 
 /** 账密 Tab：提交 → login()；成功跳 next||/console，失败 Alert 错误文案并留在本页 */
-function PasswordForm({ onFail }: { onFail: (code: string) => void }) {
+function PasswordForm({ onFail, adminOnly }: { onFail: (code: string) => void; adminOnly?: boolean }) {
   const [submitting, setSubmitting] = useState(false)
 
   const onFinish = async (values: { username: string; password: string }) => {
@@ -195,6 +195,14 @@ function PasswordForm({ onFail }: { onFail: (code: string) => void }) {
 
   return (
     <Form layout="vertical" onFinish={onFinish}>
+      {adminOnly ? (
+        <Alert
+          type="info"
+          showIcon
+          message="仅平台超管使用账号密码，其他成员请用企业微信扫码"
+          style={{ marginBottom: 16 }}
+        />
+      ) : null}
       <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}>
         <Input autoComplete="username" placeholder="用户名" prefix={<UserOutlined />} size="large" />
       </Form.Item>

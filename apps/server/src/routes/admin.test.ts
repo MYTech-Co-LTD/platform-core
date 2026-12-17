@@ -24,6 +24,7 @@ import { seedDemo } from '../seed'
 import { resolveTenantMiddleware, type TenantEnv } from '../tenant'
 import { sessionMiddleware, type CasdoorFactory, type SessionEnv } from '../session-middleware'
 import { identityOf } from '../identity/test-util'
+import { IdentityStoreError } from '../identity/identity-errors'
 import { adminRoutes, ANCHOR_USER, type AdminRoutesDeps } from './admin'
 
 const dbUrl = process.env.DATABASE_URL
@@ -1274,6 +1275,92 @@ describe('admin 路由：平台超管只读保护（ADR §4.4）', () => {
     const roles = await (await app.request('/api/platform/admin/roles')).json()
     expect(roles).toEqual({
       roles: [{ name: '店长', displayName: '店长', members: 1, users: ['u1'], codes: ['demo:view'] }],
+    })
+  })
+})
+
+// ---- platform 模式的管理面变化（ADR §6-2/§6-5/§6-7；身份自持 P3a）----
+describe('admin 路由：platform 模式管理面（ADR §6-2/5/7）', () => {
+  const noCasdoor: CasdoorFactory = () => {
+    throw new Error('platform 模式管理面不应触达 Casdoor')
+  }
+
+  function platformStore(opts: {
+    users?: Array<{ name: string }>
+    roles?: IdentityRole[]
+    onDeleteRole?: (name: string) => Promise<void>
+  } = {}) {
+    const accounts = (opts.users ?? []).map((u) => ({
+      name: u.name, displayName: u.name, roles: [] as string[], isForbidden: false,
+      isPlatformAdmin: false, wecomUserId: null,
+    }))
+    const store: IdentityStore = {
+      getUser: async (name) => accounts.find((a) => a.name === name) ?? null,
+      findAccountByWecom: async () => null,
+      listUsers: async () => accounts,
+      listRoles: async () => opts.roles ?? [],
+      getGrants: async () => [],
+      verifyPassword: async () => null,
+      createUser: async () => {},
+      setUserForbidden: async () => {},
+      deleteUser: async () => {},
+      createRole: async () => {},
+      deleteRole: opts.onDeleteRole ?? (async () => {}),
+      setRoleMembers: async () => {},
+      grantToUser: async () => {},
+      revokeFromUser: async () => {},
+      grantToRole: async () => {},
+      revokeFromRole: async () => {},
+    }
+    return store
+  }
+
+  it('POST /users 与 PATCH /users/:name/password 在 platform 模式 404 NOT_AVAILABLE（不触达 Casdoor）', async () => {
+    const store = platformStore()
+    const app = mount(deps({ casdoor: noCasdoor, identity: () => store, identitySource: 'platform' }), { scopes: ['tenant:admin'] })
+    const create = await app.request('/api/platform/admin/users', {
+      method: 'POST', headers: withCsrf, body: JSON.stringify({ username: 'carol', password: 'InitPass123' }),
+    })
+    expect(create.status).toBe(404)
+    expect(await create.json()).toEqual({ error: 'NOT_AVAILABLE' })
+    const reset = await app.request('/api/platform/admin/users/alice/password', {
+      method: 'PATCH', headers: withCsrf, body: JSON.stringify({ password: 'NewPass456' }),
+    })
+    expect(reset.status).toBe(404)
+    expect(await reset.json()).toEqual({ error: 'NOT_AVAILABLE' })
+  })
+
+  it('DELETE /roles/:name：存储抛 ROLE_NOT_EMPTY ⇒ 400 {error:"ROLE_NOT_EMPTY"}（ADR §6-5 删角色更严格）', async () => {
+    const store = platformStore({
+      roles: [{ name: '店长', displayName: '店长', users: ['u1'] }],
+      onDeleteRole: async (name) => {
+        throw new IdentityStoreError('ROLE_NOT_EMPTY', `角色还有成员或授权：${name}`)
+      },
+    })
+    const app = mount(deps({ casdoor: noCasdoor, identity: () => store, identitySource: 'platform' }), { scopes: ['tenant:admin'] })
+    const res = await app.request('/api/platform/admin/roles/%E5%BA%97%E9%95%BF', { method: 'DELETE', headers: withCsrf })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'ROLE_NOT_EMPTY' })
+  })
+
+  it('GET /subscriptions：platform 模式读 platform.tenant_module enabled=true 行，不读 Casdoor（ADR §6-7）', async () => {
+    const rows: unknown[] = [{ module_id: 'demo' }, { module_id: 'off' }]
+    const pool = {
+      query: async (sql: string) => {
+        expect(sql).toContain('platform.tenant_module')
+        return { rows }
+      },
+    } as unknown as Pool
+    const app = mount(deps({
+      pool, casdoor: noCasdoor, identity: () => platformStore(), identitySource: 'platform',
+    }), { scopes: ['tenant:admin'] })
+    const res = await app.request('/api/platform/admin/subscriptions')
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      subscriptions: [
+        { moduleId: 'demo', moduleName: '演示模块', state: 'Active', startTime: null, endTime: null },
+        { moduleId: 'off', moduleName: null, state: 'Active', startTime: null, endTime: null },
+      ],
     })
   })
 })

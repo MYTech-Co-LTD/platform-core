@@ -51,6 +51,7 @@ import { composeGoalReferencePort } from './goal-refs'
 import { createOrganizationPort } from './org-directory'
 import { resolveTenantStorage } from './tenant-storage'
 import type { TenantRow } from './tenant'
+import type { IdentitySource } from './identity/identity-source'
 
 /** 装载完成的模块：manifest（协议）+ router（createRouter 产物） */
 export interface LoadedModule {
@@ -163,6 +164,11 @@ export interface LoadModulesDeps {
    * 可选只服务 loader 测试与注入式用法：宿主 `app.ts` 无条件传工厂，生产不存在缺省路径。
    */
   identityFor?: (org: string) => IdentityStore
+  /**
+   * 身份源（身份自持 ADR §4.6、§8.1）：platform 时订阅语义 = 平台库显式 enabled=true（没有行=未启用），
+   * 且不向 Casdoor 供给权限码/读订阅；casdoor（缺省）时原有行为不变。
+   */
+  identitySource?: IdentitySource
   /**
    * 渠道地址解析（测试注入用）。缺省 = `createChannelAddressResolver({ pool })`。
    * 生产不存在缺省以外的形态；注入口只服务单测。
@@ -431,6 +437,7 @@ export async function loadModules(
 ): Promise<ModulesRuntime> {
   // readdir 失败（如 modules/ 目录不存在）自然抛错——宿主启动 fail-fast
   const entries = await readdir(modulesDir, { withFileTypes: true })
+  const platformIdentity = deps.identitySource === 'platform'
 
   const loaded: ModuleEntry[] = []
   const seen = new Map<string, string>() // id → 首见模块目录（重复 id 报错带两个路径）
@@ -598,7 +605,7 @@ export async function loadModules(
     ...PLATFORM_BUILTIN_PERMISSIONS,
     ...loaded.flatMap((m) => m.manifest.permissions),
   ]
-  if (deps.casdoorFor) {
+  if (!platformIdentity && deps.casdoorFor) {
     // #579：供给失败（Casdoor admin 被锁/不可达）不再杀进程——降级运行 + 后台退避重试
     const r = await provisionModulePermissionsResilient(
       deps.pool, deps.casdoorFor, allPermissions,
@@ -607,7 +614,7 @@ export async function loadModules(
     if (r.provisionedAtStartup && r.orgs.length === 0 && allPermissions.length > 0) {
       console.warn('[modules] platform.tenant 无租户，权限码未供给任何 org（先跑租户 seed）')
     }
-  } else if (allPermissions.length > 0) {
+  } else if (!platformIdentity && allPermissions.length > 0) {
     // warn 说清后果，但**不替调用方断言 HTTP 状态**：这些租户的用户拿不到任何模块权限是
     // 确定的；至于它表现为 403 还是"根本登录不了"，取决于宿主有没有配 admin 凭据（登录
     // 本身就要管理端点）——装载器无从知道，写死 403 就是在许一个自己证明不了的承诺
@@ -629,7 +636,7 @@ export async function loadModules(
   //    提成局部函数是因为 mount 里的启用闸门要用同一份语义——写两遍必然漂移。
   const subCache = new SubscriptionCache({ ttlMs: deps.subscriptionCacheTtlMs ?? 60_000 })
   const enabledForImpl = async (tenantId: number): Promise<Set<string>> => {
-    if (deps.subscriptionSource === 'casdoor') {
+    if (!platformIdentity && deps.subscriptionSource === 'casdoor') {
       const casdoorFor = deps.casdoorFor
       if (!casdoorFor) throw new Error('subscriptionSource=casdoor 需要 casdoorFor（宿主必须注入）')
       const { rows } = await deps.pool.query<{ casdoor_org: string }>(
@@ -651,7 +658,10 @@ export async function loadModules(
     const explicit = new Map(rows.map((r) => [r.module_id, r.enabled]))
     const enabled = new Set<string>()
     for (const m of loaded) {
-      if (explicit.get(m.manifest.id) ?? true) enabled.add(m.manifest.id)
+      const on = explicit.get(m.manifest.id)
+      // platform 身份源（ADR §4.6）：显式 enabled=true 才算启用，无行即未启用；
+      // casdoor 模式的旧 platform 回滚档保留「无行=启用」（惰性）。
+      if (platformIdentity ? on === true : (on ?? true)) enabled.add(m.manifest.id)
     }
     return enabled
   }

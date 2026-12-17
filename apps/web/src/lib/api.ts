@@ -12,6 +12,8 @@ export interface Branding {
   background?: string
   loginMethods: string[]
   wecomCorpId?: string
+  /** platform 身份源时由服务端附带（ADR §6-1）；casdoor 模式不下发 */
+  identitySource?: 'platform'
 }
 
 /** branding 取失败时的兜底品牌（登录页永远可渲染） */
@@ -107,6 +109,8 @@ export interface PlatformConfig {
     name: string
     console: Array<{ path: string; title: string; icon?: string; scope: string }>
   }>
+  /** platform 身份源时由服务端附带（ADR §6-2）；casdoor 模式不下发 */
+  identitySource?: 'platform'
 }
 
 /** 会话自画像（Task 13）：Console 壳挂载即取；退出前也会现取一次刷新 csrf */

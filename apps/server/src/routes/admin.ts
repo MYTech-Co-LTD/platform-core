@@ -17,6 +17,8 @@ import type { PermissionSpec } from '../admin-permissions'
 import type { TenantEnv, TenantRow } from '../tenant'
 import type { CasdoorFactory, SessionEnv } from '../session-middleware'
 import type { IdentityStoreFactory } from '../identity/identity-store-factory'
+import type { IdentitySource } from '../identity/identity-source'
+import { IdentityStoreError } from '../identity/identity-errors'
 import { listIntegrationViews } from '../integration-health'
 import { parseRegistry, REGISTRY_PATH, runProbes } from '../integration-probe'
 import { readFile } from 'node:fs/promises'
@@ -49,6 +51,11 @@ export interface AdminRoutesDeps {
    * platform 源是平台库）。`casdoor` 只留给建号/改密/组织树/探针/订阅/回退快照。
    */
   identity: IdentityStoreFactory
+  /**
+   * 身份源（身份自持 ADR §4.6、§6）：platform 时启用管理面变化（去掉建号/改密、订阅读平台库、
+   * 删角色错误映射）；缺省 casdoor（行为不变）。
+   */
+  identitySource?: IdentitySource
   sessionSecret: string
   pool: Pool
   /** 权限码全集（平台内置 + 已装载模块）——授权页的可见宇宙 */
@@ -104,6 +111,8 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
   const isPlatformOnly = (code: string): boolean =>
     deps.platformOnlyPermissions?.().has(code) ?? false
 
+  const platformIdentity = deps.identitySource === 'platform'
+
   /**
    * 平台超管对租户管理员只读（ADR §4.4）：带标记的账号在列表里可见，按账号名写它一律
    * 400 FORBIDDEN_TARGET（与锚用户同款）。casdoor 源下适配器的 isPlatformAdmin 恒 false
@@ -136,6 +145,8 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
   })
 
   app.post('/users', async (c) => {
+    // ADR §6-2：platform 模式下账号只来自通讯录同步 / 首次扫码 / 命令，控制台不再建号
+    if (platformIdentity) return c.json({ error: 'NOT_AVAILABLE' }, 404)
     const body = await c.req.json<{ username?: unknown; displayName?: unknown; password?: unknown }>().catch(() => null)
     const username = typeof body?.username === 'string' ? body.username : ''
     const password = typeof body?.password === 'string' ? body.password : ''
@@ -164,6 +175,8 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
   })
 
   app.patch('/users/:name/password', async (c) => {
+    // ADR §6-2：platform 模式没有「重置密码」（超管密码只走命令）
+    if (platformIdentity) return c.json({ error: 'NOT_AVAILABLE' }, 404)
     const name = c.req.param('name')
     if (name === ANCHOR_USER) return c.json({ error: 'FORBIDDEN_TARGET' }, 400)
     const body = await c.req.json<{ password?: unknown }>().catch(() => null)
@@ -452,7 +465,25 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
   // ---- 我的订阅（只读）----
 
   app.get('/subscriptions', async (c) => {
-    const org = c.get('tenant').casdoor_org
+    const t = c.get('tenant')
+    if (platformIdentity) {
+      // ADR §4.6/§6-7：platform 模式订阅真身在平台库（显式启用行）；只读展示，发放走命令（PR4）
+      const modules = new Map(deps.modules().map((m) => [m.id, m.name]))
+      const { rows } = await deps.pool.query<{ module_id: string }>(
+        'select module_id from platform.tenant_module where tenant_id = $1 and enabled = true order by module_id',
+        [t.id],
+      )
+      return c.json({
+        subscriptions: rows.map((r) => ({
+          moduleId: r.module_id,
+          moduleName: modules.get(r.module_id) ?? null,
+          state: 'Active',
+          startTime: null,
+          endTime: null,
+        })),
+      })
+    }
+    const org = t.casdoor_org
     const subs = await deps.casdoor(org).listSubscriptions(org)
     const modules = new Map(deps.modules().map((m) => [m.id, m.name]))
     // plan 形如 `<org>/mod-<moduleId>`（或裸 `mod-<id>`）：取最后一段判 mod- 前缀；
@@ -701,6 +732,13 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     }
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.sources.update', { sources: parsed.data.sources })
     return c.json({ ok: true })
+  })
+
+  // 身份存储的可判别错误（ROLE_NOT_EMPTY / ACCOUNT_NOT_FOUND / INVALID_INPUT …）→ 400 {error: code}；
+  // casdoor 模式适配器抛的是 Casdoor 自己的错误（不是 IdentityStoreError），保持原 500 行为。
+  app.onError((err, c) => {
+    if (err instanceof IdentityStoreError) return c.json({ error: err.code }, 400)
+    return c.text('Internal Server Error', 500)
   })
 
   return app

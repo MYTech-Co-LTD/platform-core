@@ -24,6 +24,7 @@
 //
 // 真 PG（无 DATABASE_URL 整体跳过）。两个 app 共用同一个库与同一个 MockCasdoor。
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { readdir } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { Pool } from 'pg'
 import {
@@ -318,13 +319,24 @@ describePg('跨模式惰性守卫（真装配：buildApp + PG + MockCasdoor）',
   let alice: ReturnType<typeof aliceProbes>
 
   beforeAll(async () => {
-    // 订阅走旧表（seedDemo 给 acme 启用了 demo 模块）：本文件验的是身份源，订阅源与它正交
+    // 订阅语义现在跟随身份源（身份自持 P3a / ADR §4.6）：platform 模式只认显式 enabled=true 的行，
+    // casdoor 模式（PLATFORM_SUBSCRIPTION_SOURCE=platform 旧回滚档）无行=启用。为了让两种模式对
+    // 同一份数据的订阅结果一致，把已装载模块都写成 enabled=true 的行。
     process.env.PLATFORM_SUBSCRIPTION_SOURCE = 'platform'
     await mock.start()
     await runMigrations(pool, 'platform', fileURLToPath(new URL('../migrations', import.meta.url)))
     await seedDemo(pool)
     const { rows } = await pool.query<{ id: number }>('select id from platform.tenant where casdoor_org = $1', [ORG])
     tenantId = rows[0]!.id
+    const moduleIds = (await readdir(fileURLToPath(new URL('../../../../modules', import.meta.url)), { withFileTypes: true }))
+      .filter((e) => e.isDirectory()).map((e) => e.name)
+    for (const id of moduleIds) {
+      await pool.query(
+        `insert into platform.tenant_module(tenant_id, module_id, enabled) values ($1, $2, true)
+         on conflict (tenant_id, module_id) do update set enabled = true`,
+        [tenantId, id],
+      )
+    }
     await seedPlatform(pool, tenantId)
     fixtures = await makeFixtures(pool)
     alice = aliceProbes(fixtures)
@@ -334,6 +346,7 @@ describePg('跨模式惰性守卫（真装配：buildApp + PG + MockCasdoor）',
 
   afterAll(async () => {
     delete process.env.PLATFORM_SUBSCRIPTION_SOURCE
+    await pool.query("delete from platform.tenant_module where tenant_id = $1 and module_id <> 'demo'", [tenantId]).catch(() => {})
     await mock.stop()
     await pool.end().catch(() => {})
   })
