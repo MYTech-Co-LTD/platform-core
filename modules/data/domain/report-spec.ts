@@ -164,6 +164,11 @@ const TableMeasure = z.object({
   tone: ToneSchema.optional(),
   /** 整列浅灰（次要列，如配销比目标）。 */
   muted: z.boolean().optional(),
+  /**
+   * 期已结束就显示空值文案（P4-2）：老系统在已结束的期里，「当天 / 剩余日均」这类只对进行中的期有意义的列显示 `—`。
+   * 「已结束」= 期间全跨度的期末早于今天（纯日期）。
+   */
+  hideAfterPeriodEnd: z.boolean().optional(),
 }).strict()
 
 /** 交叉表（R3 组件①）：行维度（1–2）+ 列维度（1），单元格 = 指标合计。 */

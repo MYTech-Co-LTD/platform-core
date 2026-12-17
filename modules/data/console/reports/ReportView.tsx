@@ -527,13 +527,15 @@ function TokenText({ ctx, format }: { ctx: TextCtx; format: 'plain' | 'markdown'
 /** 单个面板的呈现：查询未回 ⇒ Spin；denied ⇒ 人话（不拖垮整页）；table ⇒ antd Table；图 ⇒ EChart。 */
 interface PanelCompare { label: string; result: OkResult }
 
-function PanelBody({ panel, result, compares = [], detailCtx, textCtx, presentation, paces }: {
+function PanelBody({ panel, result, compares = [], detailCtx, textCtx, presentation, paces, periodEnded }: {
   panel: Panel; result: PanelResult | undefined; compares?: PanelCompare[]
   detailCtx?: DetailCtx; textCtx?: TextCtx
   /** 报表级呈现选项（P4-1）：缺值文案、紧凑密度。 */
   presentation?: ReportPresentation
   /** 时间进度（P4-1）：指标 id → 值；由页面统一取，全页一次。 */
   paces?: Record<string, number | null>
+  /** 期间已结束（期末早于今天）。 */
+  periodEnded?: boolean
 }) {
   // text / kpi 的呈现不经过查询结果（text 是静态文本，kpi 由 KpiCard 自取合计）——
   // ReportView 的渲染分支里已把它们分流，这里只是类型收口。
@@ -682,6 +684,7 @@ function PanelBody({ panel, result, compares = [], detailCtx, textCtx, presentat
       if (measure === undefined) return { text: displayValue(c, raw) }
       return measureCellOf(raw, measure, {
         emptyText,
+        periodEnded,
         ...(measure.tone?.kind === 'pace' ? { pace: paces?.[measure.tone.paceMetricId] ?? null } : {}),
         ...(needsRow ? { row: rowValuesOf(row) } : {}),
       })
@@ -1652,6 +1655,7 @@ export default function ReportView({
             paces={paces}
             emptyText={spec.presentation?.emptyText}
             compact={spec.presentation?.density === 'compact'}
+            periodEnded={periodEnded}
           />
         </Card>
       ) : p.chart === 'kpi' ? (
@@ -1694,7 +1698,7 @@ export default function ReportView({
         >
           <PanelBody
             panel={p} result={results[i]} compares={compareResults[i]}
-            presentation={spec.presentation} paces={paces}
+            presentation={spec.presentation} paces={paces} periodEnded={periodEnded}
             {...(p.chart === 'text' ? {
               textCtx: {
                 reportId, panelIndex: i, period,
@@ -1719,6 +1723,8 @@ export default function ReportView({
 
   // ── 页头派生值（P4-1）：徽标 / 副标题的两处时间 / 页头「更多」里的挂监控对象 ──
   const headerOpts = chrome === 'standalone' ? spec.presentation?.header : undefined
+  // 「期已结束」只有一处判据（纯日期）：页头徽标与「当天 / 剩余日均」列的空值文案共用。
+  const periodEnded = periodBadgeOf(span, beijingToday()) === 'closed'
   const periodBadge = headerOpts?.badge === 'period' ? periodBadgeOf(span, beijingToday()) : null
   const matTimes = Object.values(kpiFreshness)
     .map((f) => f.materialized_at)

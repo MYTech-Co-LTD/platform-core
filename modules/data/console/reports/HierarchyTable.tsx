@@ -63,7 +63,7 @@ async function loadLevel(panel: HierarchyPanel, li: number, args: Record<string,
 const isBlank = (v: unknown): boolean => v === null || v === undefined || v === ''
 
 export function HierarchyTable({
-  panel, args, onSettled, paces, emptyText = '-', compact = false,
+  panel, args, onSettled, paces, emptyText = '-', compact = false, periodEnded = false,
 }: {
   panel: HierarchyPanel
   /** 与页面查询同源的 args（ReportView 用 panelArgsOf 装配好传入）。 */
@@ -76,6 +76,8 @@ export function HierarchyTable({
   emptyText?: string
   /** 紧凑密度（P4-1）：缩进 24px、内容区最高 448px（表头吸顶）。 */
   compact?: boolean
+  /** 期间已结束（期末早于今天）：声明了 `hideAfterPeriodEnd` 的列显示空值文案。 */
+  periodEnded?: boolean
 }) {
   const isMobile = useIsMobile()
   const [states, setStates] = useState<Record<number, PanelResult | undefined>>({})
@@ -185,6 +187,7 @@ export function HierarchyTable({
         const own = panel.levels[node.depth]!.measures[mi]!
         const cell = measureCellOf(raw, own, {
           emptyText,
+          periodEnded,
           ...(own.tone?.kind === 'pace' ? { pace: paces?.[own.tone.paceMetricId] ?? null } : {}),
           ...(own.tone?.kind === 'vs_target'
             ? { row: Object.fromEntries(panel.levels[node.depth]!.measures.map((m, xi) => {

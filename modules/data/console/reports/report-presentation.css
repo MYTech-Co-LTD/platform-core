@@ -142,3 +142,13 @@
     display: inline-block;
   }
 }
+
+/* 紧凑密度下表头给一层浅灰底（对齐 data-analysis；默认密度的表头仍无底色）。 */
+.data-report-compact .ant-table-thead > tr > th {
+  background: #F8FAFC;
+}
+
+/* 紧凑密度下表头给一层浅灰底（对齐 data-analysis；默认密度的表头仍无底色）。 */
+.data-report-compact .ant-table-thead > tr > th {
+  background: #F8FAFC;
+}

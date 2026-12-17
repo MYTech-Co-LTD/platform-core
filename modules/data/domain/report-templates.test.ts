@@ -209,6 +209,10 @@ describe('目标看板模板（P4-1 换装：对齐 data-analysis，设计 2026-
       expect(lv.sortBy).toBe(2)
       expect(lv.mobileMeasures).toEqual([2, 5, 6])
     }
+    // 期已结束 ⇒ 当天 / 剩余日这四列显示「—」（老系统如此），其余列不受影响
+    expect(labels.map((l, i) => [l, tree.levels[0]!.measures[i]!.hideAfterPeriodEnd === true]).filter(([, d]) => d).map(([l]) => l)).toEqual([
+      '当天销售金额', '最新一日配送金额', '剩余日均销售目标', '剩余日均配送目标',
+    ])
     // 着色：完成率按时间进度；剩余日均负数标红；配销比目标整列浅灰；配销比对比目标三色
     const m = tree.levels[0]!.measures
     expect(m[2]!.tone).toEqual({ kind: 'pace', paceMetricId: 'lemeng:goal:monthly_store_breakdown_total_pace' })

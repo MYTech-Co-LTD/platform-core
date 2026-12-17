@@ -32,6 +32,8 @@ export interface TemplateMeasure {
   decimals?: number
   /** 整列浅灰（P4-1，次要列）。 */
   muted?: boolean
+  /** 期已结束就显示空值文案（P4-2）。 */
+  hideAfterPeriodEnd?: boolean
   /** 按时间进度三色（P4-1）：给时间进度指标的**槽位键**，编译时换成指标 id（模板只引用、不写死 id）。 */
   paceKey?: string
   /** 其余着色规则（P4-1，静态声明，编译时原样带出）。 */
@@ -198,7 +200,7 @@ function goalTreeLevel(
   const values: Record<string, string> = {}
   const col = (
     key: string, label: string, format: ValueFormat, id: string,
-    more: Pick<TemplateMeasure, 'required' | 'decimals' | 'muted' | 'paceKey' | 'tone'> = {},
+    more: Pick<TemplateMeasure, 'required' | 'decimals' | 'muted' | 'paceKey' | 'tone' | 'hideAfterPeriodEnd'> = {},
   ): TemplateMeasure => {
     values[`${prefix}_${key}`] = id
     return { key: `${prefix}_${key}`, label, format, ...more }
@@ -210,12 +212,13 @@ function goalTreeLevel(
     col('delivery_target', '配送目标', 'currency_wan', target('delivery')),
     col('delivery_actual', '配送金额', 'currency_wan', actual('delivery_actual')),
     col('delivery_rate', '配送完成率', 'percent', actual('delivery_rate'), { decimals: 1, paceKey: 'pace' }),
-    col('daily_sale', '当天销售金额', 'currency_wan', actual('daily_sale_actual')),
+    col('daily_sale', '当天销售金额', 'currency_wan', actual('daily_sale_actual'), { hideAfterPeriodEnd: true }),
     // 配送当天还没有数（事实表 T-1 才到，设计 §1.3 / §4）：标签如实写「最新一日」，不把昨天的数标成今天；
     // 等当天采集上线（待人裁 ⑦）再改回老系统的「当天配送金额」。
-    col('daily_delivery', '最新一日配送金额', 'currency_wan', actual('daily_delivery_actual')),
-    col('remaining_daily_sale_target', '剩余日均销售目标', 'currency_wan', actual('remaining_daily_sale_target'), { tone: { kind: 'negative' } }),
-    col('remaining_daily_delivery_target', '剩余日均配送目标', 'currency_wan', actual('remaining_daily_delivery_target'), { tone: { kind: 'negative' } }),
+    col('daily_delivery', '最新一日配送金额', 'currency_wan', actual('daily_delivery_actual'), { hideAfterPeriodEnd: true }),
+    // 当天 / 剩余日均只对进行中的期有意义：期已结束显示「—」（老系统如此）。
+    col('remaining_daily_sale_target', '剩余日均销售目标', 'currency_wan', actual('remaining_daily_sale_target'), { tone: { kind: 'negative' }, hideAfterPeriodEnd: true }),
+    col('remaining_daily_delivery_target', '剩余日均配送目标', 'currency_wan', actual('remaining_daily_delivery_target'), { tone: { kind: 'negative' }, hideAfterPeriodEnd: true }),
     col('delivery_sale_ratio_target', '配销比目标', 'percent', actual('delivery_sale_ratio_target'), { decimals: 0, muted: true }),
     col('delivery_sale_ratio', '配销比', 'percent', actual('delivery_sale_ratio'), { decimals: 0, tone: { kind: 'vs_target', targetLabel: '配销比目标' } }),
   ]
@@ -543,6 +546,7 @@ export function compileTemplate(
     ...(m.target === undefined ? {} : { target: m.target }),
     ...(m.colorSemantics === undefined ? {} : { colorSemantics: m.colorSemantics }),
     ...(m.muted === undefined ? {} : { muted: m.muted }),
+    ...(m.hideAfterPeriodEnd === undefined ? {} : { hideAfterPeriodEnd: m.hideAfterPeriodEnd }),
     ...(m.paceKey === undefined ? {} : { tone: { kind: 'pace', paceMetricId: values[m.paceKey]! } }),
     ...(m.paceKey !== undefined || m.tone === undefined ? {} : { tone: m.tone }),
   })

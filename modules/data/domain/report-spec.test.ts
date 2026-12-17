@@ -656,7 +656,7 @@ describe('呈现字段（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.1
       { metricId: 'm:ratio_t', label: '配销比目标', format: 'percent', muted: true },
       { metricId: 'm:margin', label: '毛利率', format: 'percent', tone: { kind: 'below_floor', floor: 0.12 } },
       { metricId: 'm:margin2', label: '毛利率2', format: 'percent', tone: { kind: 'vs_floor', floor: 0.12 } },
-      { metricId: 'm:rem', label: '剩余日均', format: 'currency_wan', tone: { kind: 'negative' } },
+      { metricId: 'm:rem', label: '剩余日均', format: 'currency_wan', tone: { kind: 'negative' }, hideAfterPeriodEnd: true },
     ],
     ...extra,
   })

@@ -104,6 +104,7 @@ interface Panel {
     colorSemantics?: 'target'
     decimals?: number
     muted?: boolean
+    hideAfterPeriodEnd?: boolean
     tone?: { kind: 'pace'; paceMetricId: string } | { kind: 'vs_target'; targetLabel: string }
       | { kind: 'vs_floor'; floor: number } | { kind: 'below_floor'; floor: number } | { kind: 'negative' }
   }>
@@ -1376,6 +1377,22 @@ describe('表格呈现（P4-1，设计 2026-12-16-goal-dashboard-ui-parity §3.4
     await screen.findByText('水果')
     expect(bodyTexts()).toEqual(['水果 | ¥1', '耗材 | ¥2', '标品 | ¥3', '其他 | ¥9'])
     expect(queryBodies()[0]).toEqual({ metricId: 'm:cat', args: {}, dimensions: ['category'] })
+  })
+
+  it('★ 期已结束（period 全在过去的月份）：声明了 hideAfterPeriodEnd 的列显示空值文案', async () => {
+    const closed = {
+      chart: 'table' as const, title: '门店', dims: ['branch_num'], span: 24,
+      measures: [
+        { metricId: 'm:amt', label: '销售金额', format: 'currency_wan' as const },
+        { metricId: 'm:day', label: '当天销售金额', format: 'currency_wan' as const, hideAfterPeriodEnd: true },
+      ],
+    }
+    stub({ period: { mode: 'month', month: '2020-01' }, presentation: { emptyText: '—' }, panels: [closed] },
+      { 'm:amt': { columns: ['branch_num', 'value'], rows: [['1', 1_500_000]] }, 'm:day': { columns: ['branch_num', 'value'], rows: [['1', 17_900]] } }, new Set())
+    renderView()
+    await screen.findByText('¥150.0万')
+    const cells = [...document.querySelectorAll('.ant-table-tbody tr.ant-table-row td')].map((td) => td.textContent)
+    expect(cells).toEqual(['1', '¥150.0万', '—'])
   })
 
   it('不带新字段的宽表：表头原样、请求体不带 total、不查时间进度、没有表尾（旧报表逐字不变）', async () => {
