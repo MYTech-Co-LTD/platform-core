@@ -10,6 +10,9 @@
 //     `scripts/gen-schedules.mjs` 按 `schedule-durations.json` 的实测耗时分配（tick 后的窗口、
 //     长管线 dim.item 跨一个 tick）。本测试仍钉「时区 + 条目集 + 非小时档 expr」；小时档只钉
 //     小时范围，分钟一致性由 CI 的 `gen-schedules --check` 守。
+//   ⚠️ **2026-12-17 订正（#3291）**：取价面 T-1——`lemeng.wholesale.out.l0.3120` / `lemeng.transfer.out.l0.{3120,64188}`
+//     首轮小时从 9 点提前到 8 点档（`8-23`；08:00 CST = 00:00 UTC，已过 `${date-1d}` 翻日）；
+//     `data.publish_dims` 增 UTC 00:43（CST 08:43）轮 → 正常每天 ~08:55 后取价面为 T-1。
 //   ⚠️ **2026-10-20 订正（#931）**：非销售采集统一到 **14–24 点每 2 小时**（`M 14,16,18,20,22 * * *`），
 //     触发瞬间**有意改变**——原因是 `${date-1d}` 按 UTC 解析、00:0x CST 时 UTC 仍在前一天 ⇒ 实际采成 T-2。
 //     14:00 CST = 06:00 UTC，UTC 与 CST 同日 ⇒ 日期基准回到北京。销售族（tick/windows/close）与对账不在本次范围。
@@ -52,12 +55,12 @@ const EXPECTED: Record<string, Record<string, string>> = {
     'panel-lemeng.request.order.l0.3120': '54 9-23 * * *',
     'panel-lemeng.transfer.in.l0.3120': '44 9-23 * * *',
     'panel-lemeng.retail.windows.l1': '50 8 * * *',
-    'panel-lemeng.transfer.out.l0.3120': '38 9-23 * * *',
+    'panel-lemeng.transfer.out.l0.3120': '38 8-23 * * *',
     'panel-lemeng.inventory.snapshot.l0.3120': '27 9-23 * * *',
     // #1079 兜底轮：主轮（T-2）当天全空时补前一日（T-3），每日 00:35 CST 一轮
     'panel-lemeng.inventory.snapshot.catchup.3120': '35 0 * * *',
     'panel-lemeng.purchase.analysis.l0.3120': '58 9-23 * * *',
-    'panel-lemeng.wholesale.out.l0.3120': '24 9-23 * * *',
+    'panel-lemeng.wholesale.out.l0.3120': '24 8-23 * * *',
     'panel-lemeng.client.l0.3120': '56 9-23 * * *',
     'panel-lemeng.wholesale.return.l0.3120': '32 9-23 * * *',
     'panel-lemeng.member.summary.l0.3120': '52 9-23 * * *',
@@ -105,7 +108,7 @@ const EXPECTED: Record<string, Record<string, string>> = {
     'panel-lemeng.client.expense.l0.64188': '26 9-23 * * *',
     'panel-lemeng.member.summary.l0.64188': '46 9-23 * * *',
     'panel-lemeng.transfer.in.l0.64188': '38 9-23 * * *',
-    'panel-lemeng.transfer.out.l0.64188': '34 9-23 * * *',
+    'panel-lemeng.transfer.out.l0.64188': '34 8-23 * * *',
     // #1872：封版 manifest 对账，每 30 分钟（与 3120 错峰）
     'panel-lemeng.retail_order_line.daily_sealed.reconcile': '17,47 * * * *',
   },

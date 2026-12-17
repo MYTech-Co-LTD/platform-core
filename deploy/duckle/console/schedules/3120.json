@@ -300,7 +300,7 @@
     "enabled": true,
     "kind": {
       "type": "cron",
-      "expr": "38 9-23 * * *"
+      "expr": "38 8-23 * * *"
     },
     "timezone": "Asia/Shanghai",
     "misfire": "skip",
@@ -384,7 +384,7 @@
     "enabled": true,
     "kind": {
       "type": "cron",
-      "expr": "24 9-23 * * *"
+      "expr": "24 8-23 * * *"
     },
     "timezone": "Asia/Shanghai",
     "misfire": "skip",

@@ -327,7 +327,9 @@ export const JOB_REGISTRY: JobDef[] = [
   { key: 'data.archive_private_measures', scope: 'data', script: 'scripts/archive-private-measures.mjs', args: ['--org', 'shanhaiyiguo-org'], cron: '30 3 * * *', timezone: 'UTC', timeoutMs: 300000, maxAttempts: 1, expectedIntervalSecs: 86400, description: '私有测度归档（org=shanhaiyiguo-org、30 天；CST 11:30）' },
   // 原 openship 用 `docker exec` 进 server 容器跑；worker 同镜像同 env（DATABASE_URL + DATA_WAREHOUSE_URL 均在手），
   // 直接由平台 scheduler 在 worker 容器内执行——不再借道宿主 docker（#476 / Wave 8 ③）。
-  { key: 'data.publish_dims', scope: 'data', requiresEnv: ['DATABASE_URL','DATA_WAREHOUSE_URL'], script: 'scripts/lemeng/publish-dims.mjs', cron: '43 3 * * *', timezone: 'UTC', timeoutMs: 1800000, maxAttempts: 2, expectedIntervalSecs: 86400, description: '维表发布（staging 维表 → data.dim_* 租户视图；CST 11:43）' },
+  // #3291（取价面 T-1）：UTC 00:43（CST 08:43）首轮在调出/批发 08:24/08:34/08:38 首采之后发布，
+  // 正常 ~08:55 CST 起取价面即 T-1；UTC 03:43（CST 11:43）保留为补审单/重试轮。
+  { key: 'data.publish_dims', scope: 'data', requiresEnv: ['DATABASE_URL','DATA_WAREHOUSE_URL'], script: 'scripts/lemeng/publish-dims.mjs', cron: '43 0,3 * * *', timezone: 'UTC', timeoutMs: 1800000, maxAttempts: 2, expectedIntervalSecs: 86400, description: '维表发布（staging 维表 → data.dim_* 租户视图；CST 08:43 / 11:43）' },
   // 日更件「静默 0 行」巡检（#2590，原 openship job `custom:GvCTMst1X6gBRPNh`，CST 10:30）。
   // 判据本体是 python（借 pg_duckdb 的 duckdb.query 读湖），已数据面化：走 DSN、不再 docker exec。
   // 判红行投 OO `data_plane_probes`（桥→企微）——这正是「告警单出口」要求的形态。
