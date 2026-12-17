@@ -91,26 +91,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         }
       : null
   }
-  // 权限码持有者（Casdoor 直挂 ∪ 角色展开）：宿主侧能力，缺凭据时降级为「不解析」
-  // （→ 只能靠 manual literal 规则；**不静默假装没人持有**，有 warn）
+  // 权限码持有者（直挂 ∪ 角色展开）与部门展开：宿主侧能力，按身份源装配（platform 只读平台库；
+  // casdoor 缺凭据时降级为「不解析」——→ 只能靠 manual literal 规则；**不静默假装没人持有**，有 warn）
   let resolveScopeHolderNames
-  /** 部门 → 成员展开（缺 Casdoor 凭据时不注入 ⇒ 部门规则显式阻塞，不静默发 0 人） */
+  /** 部门 → 成员展开（身份存储不可用时不注入 ⇒ 部门规则显式阻塞，不静默发 0 人） */
   let deptMembers
-  if (process.env.CASDOOR_URL && process.env.CASDOOR_ADMIN_USER && process.env.CASDOOR_ADMIN_PWD) {
+  const { resolveScriptIdentitySource, scriptIdentityStoreFromEnv } = await import('./identity-store-from-env.mjs')
+  const identitySource = await resolveScriptIdentitySource()
+  const casdoorReady = !!(process.env.CASDOOR_URL && process.env.CASDOOR_ADMIN_USER && process.env.CASDOOR_ADMIN_PWD)
+  if (identitySource === 'platform' || casdoorReady) {
+    const { identityFor } = await scriptIdentityStoreFromEnv({ pool })
     const { createScopeHolderResolver } = await import('../apps/server/src/scope-holders.ts')
-    const { CasdoorClient, CasdoorIdentityStore } = await import('../packages/auth-core/src/public.ts')
-    /** @param {string} org */
-    const casdoorFor = (org) => new CasdoorClient({
-      origin: String(process.env.CASDOOR_URL),
-      clientId: process.env.CASDOOR_CLIENT_ID ?? '',
-      clientSecret: process.env.CASDOOR_CLIENT_SECRET ?? '',
-      org,
-      adminUser: String(process.env.CASDOOR_ADMIN_USER),
-      adminPwd: String(process.env.CASDOOR_ADMIN_PWD),
-    })
-    // 端口改接 IdentityStore（身份自持 P2c）：脚本侧按 casdoor 源经适配器包一层（脚本整体改接在 P3）
-    /** @param {string} org */
-    const identityFor = (org) => new CasdoorIdentityStore(casdoorFor(org))
     resolveScopeHolderNames = createScopeHolderResolver(identityFor)
     // 部门展开（组织架构 Phase C）：平台 org 表（只读视图）+ 身份存储 isForbidden 过滤。
     // 同一份 identityFor 工厂，语义与宿主装载期一致（缺凭据 ⇒ 不注入 ⇒ 部门规则显式阻塞）。
