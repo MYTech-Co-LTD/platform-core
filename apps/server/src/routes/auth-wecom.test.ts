@@ -21,6 +21,8 @@ import { seedDemo } from '../seed'
 import { resolveTenantMiddleware, type TenantEnv } from '../tenant'
 import { sessionMiddleware, type CasdoorFactory, type SessionEnv } from '../session-middleware'
 import { identityOf } from '../identity/test-util'
+import type { IdentityStoreFactory } from '../identity/identity-store-factory'
+import { PgIdentityStore } from '../identity/pg-identity-store'
 import { wecomRoutes } from './auth-wecom'
 import { authRoutes } from './auth'
 import { TENANT_FAIL_LIMIT, createLoginLimiter, type LoginLimiter } from '../rate-limit'
@@ -97,9 +99,11 @@ function makeApp(
   casdoor: CasdoorFactory = casdoorFor,
   limiter: LoginLimiter = createLoginLimiter(),
   wecomFetch: typeof globalThis.fetch = fakeWecomFetch,
+  identityOverride?: IdentityStoreFactory,
 ) {
-  // 身份自持 P2b：调用点只认 IdentityStore 工厂；测试仍按 Casdoor 形状播种，经适配器包一层
-  const identity = identityOf(casdoor)
+  // 身份自持 P2b：调用点只认 IdentityStore 工厂；测试仍按 Casdoor 形状播种，经适配器包一层。
+  // 最后一个参数给的是「平台源」用例：直接塞平台库存储，路由一行不改
+  const identity = identityOverride ?? identityOf(casdoor)
   return new Hono<TenantEnv & SessionEnv>()
     .use('*', resolveTenantMiddleware({ pool, mode: 'multi', platformOrg: '' }))
     .use('*', sessionMiddleware({ identity, sessionSecret: SECRET }))
@@ -1006,6 +1010,183 @@ describe.skipIf(!dbUrl)('企微登录路由（qr + 静默）', () => {
       expect(p?.name).toBe('wo_silent_new')
       expect(p?.scopes).toEqual([])
       expect(mock.userIn('acme', 'wo_silent_new')).toMatchObject({ name: 'wo_silent_new' })
+    } finally {
+      await setAutoSignup(false)
+    }
+  })
+})
+
+// ── 平台源（身份自持 P2b-守卫）：同一条回调在平台身份库上的行为 ─────────────────────────────
+// 上面全部用例走的是 casdoor 源（MockCasdoor 经适配器）。身份源拨到 platform 后本路由一行不改，
+// 换的只是工厂——这组用例把工厂换成真的 PgIdentityStore，验平台库那条路：
+//   · 存量账号（没有企微 ID，靠账号名回退）照常登录，scopes 来自平台库的授权行；
+//   · 自动建号建出来的账号带企微 ID（ADR §4.5：账号名、显示名与企微 ID 都是 userid），零授权；
+//   · 旗标关 ⇒ NO_ACCOUNT 且不建号；已禁用账号 ⇒ NO_ACCOUNT；存储故障 ⇒ CASDOOR_UNAVAILABLE。
+describe.skipIf(!dbUrl)('企微回调 × 平台身份库（身份源 = platform）', () => {
+  /** 本组账号与企微号的前缀：自己清自己埋的，不碰别的用例 */
+  const PG = 'pg_'
+  const ACCOUNTS = [`${PG}alice`, `${PG}forbidden`, `${PG}new`, `${PG}stranger`]
+  let pool: Pool
+  let acmeId: number
+
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: dbUrl })
+    await runMigrations(pool, 'platform', fileURLToPath(new URL('../migrations', import.meta.url)))
+    await seedDemo(pool)
+    const { rows } = await pool.query<{ id: number }>("select id from platform.tenant where slug = 'acme'")
+    acmeId = rows[0]!.id
+    // 上面那组的 afterAll 已经把共享的 MockCasdoor 停了；最后一条回归钉要走 casdoor 源，重新拉起来
+    await mock.start()
+  })
+
+  afterAll(async () => {
+    await mock.stop()
+    await pool
+      .query('delete from platform.account where tenant_id = $1 and name = any($2::text[])', [acmeId, ACCOUNTS])
+      .catch(() => {})
+    await pool.query('update platform.tenant set wecom_auto_signup = false where id = $1', [acmeId]).catch(() => {})
+    await pool.end()
+  })
+
+  /** 平台源的身份存储工厂：与 app.ts 在 platform 源下造的是同一种东西 */
+  const platformIdentity: IdentityStoreFactory = (org) => new PgIdentityStore(pool, org)
+
+  /** 平台库里造一个**存量形态**的账号：没有企微 ID，登录靠「账号名 = 企微 userid」回退 */
+  async function seedAccount(name: string, opts: { forbidden?: boolean; codes?: string[] } = {}): Promise<void> {
+    await pool.query(
+      `insert into platform.account(tenant_id, name, display_name, is_forbidden, created_via)
+       values ($1, $2, $2, $3, 'migration')
+       on conflict (tenant_id, name) do update set is_forbidden = excluded.is_forbidden, wecom_userid = null`,
+      [acmeId, name, opts.forbidden === true],
+    )
+    for (const code of opts.codes ?? []) {
+      await pool.query(
+        'insert into platform.account_grant(tenant_id, code, account_name, granted_by) values ($1, $2, $3, $3) on conflict do nothing',
+        [acmeId, code, name],
+      )
+    }
+  }
+
+  /** 扫码回调走一遭：企微 code 由假的企微 API 换成指定 userid */
+  async function qrCallback(
+    userid: string,
+    identity: IdentityStoreFactory = platformIdentity,
+  ): Promise<Response> {
+    const client = testClient(makeApp(pool, undefined, createLoginLimiter(), wecomFetchFor(userid), identity))
+    const qr = await client.api.platform.auth.wecom.qr.$get(undefined, { headers: { host: 'acme.test' } })
+    const state = stateToken(qr)
+    return client.api.platform.auth.wecom.callback.$get(
+      { query: { code: `code-${userid}`, state, via: 'qr-corp' } },
+      { headers: { host: 'acme.test', cookie: `wecom_state=${state}` } },
+    )
+  }
+
+  async function setAutoSignup(on: boolean): Promise<void> {
+    await pool.query('update platform.tenant set wecom_auto_signup = $1 where id = $2', [on, acmeId])
+  }
+
+  interface AccountRow {
+    name: string
+    display_name: string
+    wecom_userid: string | null
+    is_platform_admin: boolean
+    created_via: string
+  }
+  const accountRow = async (name: string): Promise<AccountRow | undefined> =>
+    (await pool.query<AccountRow>(
+      `select name, display_name, wecom_userid, is_platform_admin, created_via
+         from platform.account where tenant_id = $1 and name = $2`,
+      [acmeId, name],
+    )).rows[0]
+
+  /** 该账号最近一条 login.ok 的 audit detail */
+  const latestLoginOk = async (actor: string): Promise<Record<string, unknown> | undefined> =>
+    (await pool.query<{ detail: Record<string, unknown> }>(
+      "select detail from platform.audit where tenant_id = $1 and actor = $2 and action = 'login.ok' order by id desc limit 1",
+      [acmeId, actor],
+    )).rows[0]?.detail
+
+  it('存量账号（没有企微 ID，靠账号名回退）照常登录：302 /，scopes 来自平台库的授权行', async () => {
+    await seedAccount(`${PG}alice`, { codes: ['ticket:view'] })
+    const res = await qrCallback(`${PG}alice`)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/')
+    const p = await verifySession(sessionToken(res), SECRET)
+    expect(p).toMatchObject({ name: `${PG}alice`, org: 'acme', authVia: 'wecom-qr', scopes: ['ticket:view'] })
+    expect(p?.roles).toEqual([])
+    expect(await accountRow(`${PG}alice`)).toMatchObject({ wecom_userid: null, created_via: 'migration' })
+    // 是登录、不是建号：audit 里没有 jit 标记
+    expect(await latestLoginOk(`${PG}alice`)).toEqual({ via: 'wecom-qr' })
+  })
+
+  it('自动建号（旗标开 + 陌生企微号）：平台库里多出一个带企微 ID 的账号，零授权', async () => {
+    await setAutoSignup(true)
+    try {
+      const res = await qrCallback(`${PG}new`)
+      expect(res.status).toBe(302)
+      expect(res.headers.get('location')).toBe('/')
+      const p = await verifySession(sessionToken(res), SECRET)
+      expect(p).toMatchObject({ name: `${PG}new`, scopes: [] })
+      // ADR §4.5：账号名、显示名与企微 ID 都是 userid；不是超管；来源是自动建号
+      expect(await accountRow(`${PG}new`)).toEqual({
+        name: `${PG}new`,
+        display_name: `${PG}new`,
+        wecom_userid: `${PG}new`,
+        is_platform_admin: false,
+        created_via: 'wecom-jit',
+      })
+      // 零授权：没有任何一行授权指向它
+      const grants = await pool.query<{ n: number }>(
+        'select count(*)::int as n from platform.account_grant where tenant_id = $1 and account_name = $2',
+        [acmeId, `${PG}new`],
+      )
+      expect(grants.rows[0]!.n).toBe(0)
+      expect(await latestLoginOk(`${PG}new`)).toEqual({ via: 'wecom-qr', jit: true })
+    } finally {
+      await setAutoSignup(false)
+    }
+  })
+
+  it('旗标关：陌生企微号仍 NO_ACCOUNT，且平台库里没有多出账号', async () => {
+    const res = await qrCallback(`${PG}stranger`)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/login?error=NO_ACCOUNT')
+    expect(await accountRow(`${PG}stranger`)).toBeUndefined()
+  })
+
+  it('已禁用账号：302 /login?error=NO_ACCOUNT，不发会话', async () => {
+    await seedAccount(`${PG}forbidden`, { forbidden: true, codes: ['ticket:view'] })
+    const res = await qrCallback(`${PG}forbidden`)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/login?error=NO_ACCOUNT')
+    expect(res.headers.getSetCookie().join('\n')).not.toContain('platform_session=')
+  })
+
+  it('存储故障（身份存储一查就抛）：302 /login?error=CASDOOR_UNAVAILABLE，不发会话', async () => {
+    // 平台库里没有这个 org ⇒ 存储第一次被用到就抛 UNKNOWN_ORG
+    const lostOrg: IdentityStoreFactory = () => new PgIdentityStore(pool, 'no-such-org-for-guard')
+    const res = await qrCallback(`${PG}alice`, lostOrg)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/login?error=CASDOOR_UNAVAILABLE')
+    expect(res.headers.getSetCookie().join('\n')).not.toContain('platform_session=')
+  })
+
+  it('回归钉：casdoor 源下同一个建号动作发给 Casdoor 的载荷不变（不带 wecom / registerSource）', async () => {
+    await setAutoSignup(true)
+    try {
+      // 身份存储换成 casdoor 源（MockCasdoor 经适配器）。与上面「自动建号」那条是同一段路由代码，
+      // 路由现在会带上企微 ID——这里钉住它没有被写进 Casdoor
+      const res = await qrCallback(`${PG}casdoor_jit`, identityOf(casdoorFor))
+      expect(res.status).toBe(302)
+      expect(res.headers.get('location')).toBe('/')
+      const created = mock.userIn('acme', `${PG}casdoor_jit`)
+      expect(created).toMatchObject({
+        owner: 'acme', name: `${PG}casdoor_jit`, displayName: `${PG}casdoor_jit`,
+        type: 'normal-user', signupApplication: 'app-built-in',
+      })
+      // 通讯录同步那条路径才有的两个字段，JIT 建号的载荷里没有
+      expect(created).not.toHaveProperty('wecom')
+      expect(created).not.toHaveProperty('registerSource')
     } finally {
       await setAutoSignup(false)
     }

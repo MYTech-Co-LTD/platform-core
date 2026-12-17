@@ -203,6 +203,17 @@ describe('CasdoorIdentityStore：写（委托关系）', () => {
     expect(client.ensureUser).not.toHaveBeenCalled()
   })
 
+  it('createUser 带企微 ID 但 via = wecom-jit → 仍是 ensureUser：企微 ID 是给平台源用的，不进 Casdoor', async () => {
+    // ADR §4.5：自动建出的号「账号名与企微 ID 都是 userid」——那是平台库的语义。
+    // Casdoor 这边的 JIT 建号载荷必须与带企微 ID 之前逐字节相同，否则未切换时的行为就变了。
+    const client = stubClient()
+    await new CasdoorIdentityStore(client)
+      .createUser({ name: 'wo_new', wecomUserId: 'wo_new', via: 'wecom-jit' })
+    expect(client.ensureUser).toHaveBeenCalledTimes(1)
+    expect(client.ensureUser).toHaveBeenCalledWith('wo_new')
+    expect(client.ensureWecomUser).not.toHaveBeenCalled()
+  })
+
   it('十个写方法逐个落到对应的客户端方法，参数原样透传', async () => {
     const client = stubClient()
     const store = new CasdoorIdentityStore(client)

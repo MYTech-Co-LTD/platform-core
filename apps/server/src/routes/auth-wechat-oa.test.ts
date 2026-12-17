@@ -42,6 +42,8 @@ import { seedDemo } from '../seed'
 import { resolveTenantMiddleware, type TenantEnv } from '../tenant'
 import { sessionMiddleware, type CasdoorFactory, type SessionEnv } from '../session-middleware'
 import { identityOf } from '../identity/test-util'
+import type { IdentityStoreFactory } from '../identity/identity-store-factory'
+import { PgIdentityStore } from '../identity/pg-identity-store'
 import { wechatOaRoutes, OA_ANON_ACTOR, safeNextPath } from './auth-wechat-oa'
 import {
   findActiveLink as findActiveLinkStore,
@@ -92,6 +94,8 @@ interface MakeAppOpts {
   guestScopes?: (tenantId: number) => Promise<string[]>
   /** 路由两态分流的 Casdoor 工厂（⑦ 正式态/降级用例注入假 Casdoor）；缺省恒抛绊线（见 neverCasdoor） */
   routeCasdoor?: CasdoorFactory
+  /** 路由两态分流的身份存储工厂（平台源用例直接塞 PgIdentityStore）；给了就不看 routeCasdoor */
+  routeIdentity?: IdentityStoreFactory
   /** 路由的 active 绑定查询（缺省绑真 store，identity-links 同源）；⑦ DB 故障用例注入恒抛桩 */
   findActiveLink?: (org: string, externalId: string) => Promise<{ casdoorName: string } | null>
   /** 路由的绑定集合查询（缺省绑真 store） */
@@ -117,7 +121,7 @@ function makeApp(pool: Pool, opts: MakeAppOpts = {}) {
         publicOrigin: PUBLIC_ORIGIN,
         enabledGuestScopes: opts.enabledGuestScopes ?? (async () => GUEST_SCOPES),
         wechatFetch: opts.wechatFetch,
-        identity: identityOf(opts.routeCasdoor ?? neverCasdoor),
+        identity: opts.routeIdentity ?? identityOf(opts.routeCasdoor ?? neverCasdoor),
         findActiveLink:
           opts.findActiveLink ?? ((org, externalId) => findActiveLinkStore(pool, org, externalId)),
         listActiveExternalIds:
@@ -860,5 +864,163 @@ describe('safeNextPath：只放行同源相对路径（开放重定向防护）'
   })
   it('控制字符 ⇒ 回落 "/"（Location 头不能带 CR/LF）', () => {
     expect(safeNextPath('/a\r\nSet-Cookie: x=1')).toBe('/')
+  })
+})
+
+// ── 平台源（身份自持 P2b-守卫）：公众号正式态在平台身份库上的行为 ───────────────────────────
+// 上面 ⑦ 那组走的是 casdoor 源（对象桩经适配器）。身份源拨到 platform 后本路由一行不改，
+// 换的只是工厂——这组把工厂换成真的 PgIdentityStore，验平台库那条路的四个分支：
+//   正式态（scopes 来自平台库的授权行）/ 悬空降级 / 已禁用 / 存储故障降级。
+describe.skipIf(!dbUrl)('公众号正式态 × 平台身份库（身份源 = platform）', () => {
+  /** 本组专用的 openid / 账号名 / 角色名：afterAll 自己清，不碰别的用例 */
+  const PG = 'pg_'
+  const OPENIDS = [`o_${PG}linked`, `o_${PG}dangling`, `o_${PG}forbidden`, `o_${PG}down`]
+  const ACCOUNTS = [`${PG}acct`, `${PG}forbidden_acct`]
+  const ROLE = `${PG}role`
+  let pool: Pool
+  let acmeId: number
+
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: dbUrl })
+    await runMigrations(pool, 'platform', fileURLToPath(new URL('../migrations', import.meta.url)))
+    await seedDemo(pool)
+    // 公众号配置存在即启用（与上面那组同款；seedDemo 不带这两列）
+    await pool.query(
+      "update platform.tenant set wechat_oa_app_id = 'wx_oa_demo', wechat_oa_secret = 'oa-secret' where slug = 'acme'",
+    )
+    const { rows } = await pool.query<{ id: number }>("select id from platform.tenant where slug = 'acme'")
+    acmeId = rows[0]!.id
+  })
+
+  afterAll(async () => {
+    await pool.query('delete from platform.identity_link where org = $1 and external_id = any($2::text[])', ['acme', OPENIDS]).catch(() => {})
+    await pool.query('delete from platform.account where tenant_id = $1 and name = any($2::text[])', [acmeId, ACCOUNTS]).catch(() => {})
+    // 角色还有授权时删不掉（迁移 026 的 restrict）：先清授权再删角色
+    await pool.query('delete from platform.role_grant where tenant_id = $1 and role_name = $2', [acmeId, ROLE]).catch(() => {})
+    await pool.query('delete from platform.role where tenant_id = $1 and name = $2', [acmeId, ROLE]).catch(() => {})
+    await pool.end()
+  })
+
+  /** 平台源的身份存储工厂：与 app.ts 在 platform 源下造的是同一种东西 */
+  const platformIdentity: IdentityStoreFactory = (org) => new PgIdentityStore(pool, org)
+
+  /** 平台库里造账号；给 roles 就连角色带角色授权一起造（角色授 tenant:admin），给 codes 就直挂 */
+  async function seedAccount(
+    name: string,
+    opts: { forbidden?: boolean; roles?: string[]; codes?: string[] } = {},
+  ): Promise<void> {
+    await pool.query(
+      `insert into platform.account(tenant_id, name, display_name, is_forbidden, created_via)
+       values ($1, $2, $2, $3, 'migration')
+       on conflict (tenant_id, name) do update set is_forbidden = excluded.is_forbidden`,
+      [acmeId, name, opts.forbidden === true],
+    )
+    for (const role of opts.roles ?? []) {
+      await pool.query(
+        `insert into platform.role(tenant_id, name, display_name) values ($1, $2, $2)
+         on conflict (tenant_id, name) do update set display_name = excluded.display_name`,
+        [acmeId, role],
+      )
+      await pool.query(
+        'insert into platform.account_role(tenant_id, role_name, account_name) values ($1, $2, $3) on conflict do nothing',
+        [acmeId, role, name],
+      )
+      await pool.query(
+        `insert into platform.role_grant(tenant_id, code, role_name, granted_by) values ($1, 'tenant:admin', $2, 'pg_guard')
+         on conflict do nothing`,
+        [acmeId, role],
+      )
+    }
+    for (const code of opts.codes ?? []) {
+      await pool.query(
+        'insert into platform.account_grant(tenant_id, code, account_name, granted_by) values ($1, $2, $3, $3) on conflict do nothing',
+        [acmeId, code, name],
+      )
+    }
+  }
+
+  const seedLink = (externalId: string, casdoorName: string) =>
+    upsertLink(pool, {
+      org: 'acme', provider: 'wechat-oa', externalId, casdoorName,
+      phone: null, boundVia: 'manual', status: 'active', sourceApprovalId: null,
+    })
+
+  /** 在 acme 租户上走 /silent 拿一枚有效 state（微信 UA） */
+  async function silentState(client: AppClient): Promise<string> {
+    const res = await client.api.platform.auth['wechat-oa'].silent.$get(undefined, {
+      headers: { host: 'acme.test', 'user-agent': WECHAT_UA },
+    })
+    expect(res.status).toBe(302)
+    return stateToken(res)
+  }
+
+  /** 正式态回调走一遭：假微信把 code 换成指定 openid */
+  async function formalCallback(openid: string, identity: IdentityStoreFactory = platformIdentity): Promise<Response> {
+    const client = testClient(makeApp(pool, { wechatFetch: wechatJson({ errcode: 0, openid }), routeIdentity: identity }))
+    const state = await silentState(client)
+    return client.api.platform.auth['wechat-oa'].callback.$get(
+      { query: { code: 'good-code', state } },
+      { headers: { host: 'acme.test', cookie: `wechat_oa_state=${state}` } },
+    )
+  }
+
+  /** 该 openid 最近一条 login 审计的 action 与 detail */
+  const latestLoginAudit = async (openid: string): Promise<{ action: string; detail: Record<string, unknown> } | undefined> =>
+    (await pool.query<{ action: string; detail: Record<string, unknown> }>(
+      'select action, detail from platform.audit where tenant_id = $1 and actor = $2 and action like $3 order by id desc limit 1',
+      [acmeId, openid, 'login.%'],
+    )).rows[0]
+
+  it('正式态：active 绑定 + 平台库有账号 ⇒ token 带 acct/ext，scopes = 平台库的直挂 ∪ 角色', async () => {
+    await seedLink(`o_${PG}linked`, `${PG}acct`)
+    await seedAccount(`${PG}acct`, { roles: [ROLE], codes: ['ticket:edit'] })
+    const res = await formalCallback(`o_${PG}linked`)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/')
+    const p = await verifySession(sessionToken(res), SECRET)
+    // sub 仍 = openid；name/acct 升为平台库账号
+    expect(p).toMatchObject({
+      sub: `o_${PG}linked`, name: `${PG}acct`, acct: `${PG}acct`, org: 'acme', authVia: 'wechat-oa',
+      scopes: ['tenant:admin', 'ticket:edit'], roles: [ROLE],
+    })
+    expect(p?.ext).toContain(`o_${PG}linked`)
+    expect(await latestLoginAudit(`o_${PG}linked`)).toEqual({ action: 'login.ok', detail: { via: 'wechat-oa', acct: `${PG}acct` } })
+  })
+
+  it('悬空：active 绑定指向的账号在平台库里不存在 ⇒ 降级成中间态会话，audit 标 dangling', async () => {
+    await seedLink(`o_${PG}dangling`, `${PG}gone_acct`) // 故意不建这个账号
+    const res = await formalCallback(`o_${PG}dangling`)
+    expect(res.status).toBe(302)
+    const p = await verifySession(sessionToken(res), SECRET)
+    expect(p).toMatchObject({ sub: `o_${PG}dangling`, name: `o_${PG}dangling`, authVia: 'wechat-oa', scopes: GUEST_SCOPES })
+    expect(p?.acct).toBeUndefined()
+    expect(await latestLoginAudit(`o_${PG}dangling`)).toEqual({
+      action: 'login.ok', detail: { via: 'wechat-oa', degraded: 'dangling', acct: `${PG}gone_acct` },
+    })
+  })
+
+  it('已禁用的账号 ⇒ 302 /login?error=NO_ACCOUNT，不降级成访客、不发会话', async () => {
+    await seedLink(`o_${PG}forbidden`, `${PG}forbidden_acct`)
+    await seedAccount(`${PG}forbidden_acct`, { forbidden: true, codes: ['ticket:edit'] })
+    const res = await formalCallback(`o_${PG}forbidden`)
+    expect(res.status).toBe(302)
+    expect(res.headers.get('location')).toBe('/login?error=NO_ACCOUNT')
+    expect(res.headers.getSetCookie().join('\n')).not.toContain('platform_session=')
+    expect(await latestLoginAudit(`o_${PG}forbidden`)).toEqual({
+      action: 'login.fail', detail: { via: 'wechat-oa', reason: 'forbidden', acct: `${PG}forbidden_acct` },
+    })
+  })
+
+  it('存储故障（身份存储一查就抛）⇒ 登录不阻塞：降级成中间态会话，audit 标 casdoor-down', async () => {
+    await seedLink(`o_${PG}down`, `${PG}acct`)
+    // 平台库里没有这个 org ⇒ 存储第一次被用到就抛 UNKNOWN_ORG
+    const lostOrg: IdentityStoreFactory = () => new PgIdentityStore(pool, 'no-such-org-for-guard')
+    const res = await formalCallback(`o_${PG}down`, lostOrg)
+    expect(res.status).toBe(302)
+    const p = await verifySession(sessionToken(res), SECRET)
+    expect(p).toMatchObject({ sub: `o_${PG}down`, name: `o_${PG}down`, authVia: 'wechat-oa', scopes: GUEST_SCOPES })
+    expect(await latestLoginAudit(`o_${PG}down`)).toEqual({
+      action: 'login.ok', detail: { via: 'wechat-oa', degraded: 'casdoor-down', acct: `${PG}acct` },
+    })
   })
 })
