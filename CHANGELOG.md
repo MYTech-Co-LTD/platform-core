@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.456.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.456.0...v0.456.1) - 2026-12-17
+- 【修复】auth: notify-inbox-role-sync 平台源下角色已存在不再重复 createRole ([#3306](https://github.com/MYTech-Co-LTD/platform-core/pull/3306), [a245e8e](https://github.com/MYTech-Co-LTD/platform-core/commit/a245e8e4a0741d0a9fbb0169168b8dc31ec91f62))
+
+
 ## [0.456.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.455.3...v0.456.0) - 2026-12-17
 - 【新增】auth: platform-admin 命令面（身份自持 P4b） ([#3304](https://github.com/MYTech-Co-LTD/platform-core/pull/3304), [a51e7bd](https://github.com/MYTech-Co-LTD/platform-core/commit/a51e7bd10885b804d2968ac5f25894d961f770d8))
 - 【新增】auth: identity-import 导入与 --verify 比对工具（身份自持 P4a） ([#3302](https://github.com/MYTech-Co-LTD/platform-core/pull/3302), [96cdefa](https://github.com/MYTech-Co-LTD/platform-core/commit/96cdefa5141476f826a9ddea036143f58644982d))
