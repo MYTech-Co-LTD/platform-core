@@ -31,12 +31,9 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createServer, request as nodeHttpRequest } from 'node:http'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MockCasdoor } from '../packages/auth-core/src/test-util/mock-casdoor.ts'
-// 权限的 name 不等于码（真 Casdoor 禁冒号 ⇒ 建码时净化过，见 safePermissionName / issue #25）——
-// 按名字引用权限的地方必须用同一个函数，否则会 404 "permission not found"
-import { safePermissionName } from '../packages/auth-core/src/casdoor-client.ts'
 // 限速阈值走真源码常量：写死 5 就是第二个事实源，改了 rate-limit.ts 这里不会跟着动。
 import { USER_FAIL_LIMIT } from '../apps/server/src/rate-limit.ts'
 
@@ -56,10 +53,6 @@ const webDistDir = path.join(repoRoot, 'apps', 'web', 'dist')
  */
 const SMOKE_PORT_ENV = process.env.SMOKE_PORT
 const SESSION_SECRET = 'smoke-secret-smoke-secret-smoke!!' // ≥32 字符（config.ts 强校验）
-const CASDOOR_CLIENT_ID = 'smoke-client'
-/** MockCasdoor 内置 admin（构造器保证存在，除非种子给了同名用户）——getUser/getPermissions 要它 */
-const CASDOOR_ADMIN_USER = 'admin'
-const CASDOOR_ADMIN_PWD = 'pw'
 const READY_TIMEOUT_MS = 30_000
 const TENANT_HOST = 'acme.test'
 const BETA_HOST = 'beta.test' // 第二个租户：其余租户恒 403 的观测面（issue #3 第二节成因③）
@@ -81,13 +74,9 @@ const BETA_PRODUCT_NAME = 'Beta 平台'
 const DECOY_PLATFORM_ORG = 'NOT-ACME-ORG'
 
 const USER_PASSWORD = 'pw'
-const ADMIN1 = 'admin1' // 有 demo:view + demo:note
+const ADMIN1 = 'admin1' // 平台超管（acme）：密码登录，全集含 demo:view + demo:note
 const VIEWER1 = 'viewer1' // 无任何 demo 权限——403 路径的唯一端到端证据
-/**
- * beta 租户自己的管理员。**必须有第二个用户**：Casdoor 的用户按 owner 归属，
- * `get-user?id=beta/admin1` 对 acme 的 admin1 回 ok+null（真机实测 shanhai/admin ⇒ ok+null，
- * 评审 S3）⇒ 拿 admin1 登 beta 会 502。旧开冒烟能过只是因为 mock 忽略 org 段。
- */
+/** beta 租户的普通账号（无授权；无密码，会话由 mintSessionCookie 签出） */
 const BETA_ADMIN1 = 'beta-admin1'
 
 // ---- 类型别名（.mjs 的类型书写面就是 JSDoc；根 tsconfig 的 checkJs 按 strict 查本文件） ----
@@ -133,8 +122,8 @@ const BETA_ADMIN1 = 'beta-admin1'
 
 /**
  * 断言失败：立即打印标签 + 上下文，然后**抛错**而非 process.exit(1)。
- * 为什么要抛：main() 的 finally 负责收尸（杀子进程组 + 停 mock）。在 check 里直接
- * process.exit 会绕过 finally，失败一次就在本机留下一个占着端口的宿主进程和一枚 mock
+ * 为什么要抛：main() 的 finally 负责收尸（杀子进程组）。在 check 里直接
+ * process.exit 会绕过 finally，失败一次就在本机留下一个占着端口的宿主进程
  * ——而「冒烟失败」恰恰是最常被反复跑的场景。抛错仍满足「立即打印 body + 最终 exit 1」：
  * 打印是同步发生的，退出码由顶层 catch 统一给。
  */
@@ -238,6 +227,11 @@ class CookieJar {
       if (value === '' || /max-age\s*=\s*0\b/i.test(raw)) this.#cookies.delete(name)
       else this.#cookies.set(name, value)
     }
+  }
+
+  /** @param {string} name @param {string} value */
+  set(name, value) {
+    this.#cookies.set(name, value)
   }
 
   header() {
@@ -398,48 +392,83 @@ async function login(b, jar, username, label) {
 }
 
 /**
- * MockCasdoor 的 admin 会话 cookie（管理端点门禁；凭据走 JSON body）。
- * @param {MockCasdoor} mock @returns {Promise<string>}
+ * 写平台库夹具（platform 身份源）：迁移 + seedDemo + 账号（acme/admin1 平台超管带密码；
+ * acme/viewer1 与 beta/beta-admin1 普通账号无密码）+ 显式启用 demo 模块行。
+ * @param {string} databaseUrl
  */
-async function mockAdminCookie(mock) {
-  const res = await httpRequest({
-    port: mock.port,
-    path: '/api/login',
-    method: 'POST',
-    body: JSON.stringify({ username: CASDOOR_ADMIN_USER, password: CASDOOR_ADMIN_PWD }),
-  })
-  check(res.status === 200, 'MockCasdoor：admin 登录 200（授权前置）', describe(res))
-  const hit = /casdoor_session_id=([^;]+)/.exec(String(res.headers['set-cookie'] ?? ''))
-  // check() 抛错但不参与 TS 收窄（参数是复合表达式，asserts 也无能为力），故这里显式把关：
-  // 拿不到管理会话就没法授权，必须当场炸而不是拼出一个空 cookie 让后续断言以假象通过
-  if (!hit) throw new SmokeFailure('MockCasdoor：admin 登录响应未带 casdoor_session_id')
-  return `casdoor_session_id=${hit[1]}`
+async function seedPlatform(databaseUrl) {
+  const { Pool } = createRequire(new URL('../apps/server/package.json', import.meta.url))('pg')
+  const { runMigrations } = await import('../apps/server/src/migrate.ts')
+  const { seedDemo } = await import('../apps/server/src/seed.ts')
+  const { hashPassword } = await import('../packages/auth-core/src/public.ts')
+  const pool = new Pool({ connectionString: databaseUrl })
+  try {
+    await runMigrations(pool, 'platform', fileURLToPath(new URL('../apps/server/src/migrations', import.meta.url)))
+    await seedDemo(pool)
+    /** @param {string} org @returns {Promise<number>} */
+    const tenantId = async (org) => {
+      const { rows } = await pool.query('select id from platform.tenant where casdoor_org = $1', [org])
+      const id = rows[0]?.id
+      if (id === undefined) throw new SmokeFailure(`platform.tenant 无 ${org} 租户`)
+      return id
+    }
+    const acmeId = await tenantId('acme')
+    const betaId = await tenantId('beta')
+    const hash = await hashPassword(USER_PASSWORD)
+    await pool.query(
+      `insert into platform.account(tenant_id, name, display_name, is_platform_admin, password_hash, created_via)
+       values ($1, $2, 'Admin One', true, $3, 'cli')
+       on conflict (tenant_id, name) do update set
+         display_name = excluded.display_name, is_platform_admin = true,
+         password_hash = excluded.password_hash, is_forbidden = false, updated_at = now()`,
+      [acmeId, ADMIN1, hash],
+    )
+    for (const [tid, name, displayName] of [[acmeId, VIEWER1, 'Viewer One'], [betaId, BETA_ADMIN1, 'Beta Admin One']]) {
+      await pool.query(
+        `insert into platform.account(tenant_id, name, display_name, is_platform_admin, password_hash, created_via)
+         values ($1, $2, $3, false, null, 'cli')
+         on conflict (tenant_id, name) do update set
+           display_name = excluded.display_name, is_platform_admin = false,
+           password_hash = null, is_forbidden = false, updated_at = now()`,
+        [tid, name, displayName],
+      )
+    }
+    for (const tid of [acmeId, betaId]) {
+      await pool.query(
+        `insert into platform.tenant_module(tenant_id, module_id, enabled) values ($1, 'demo', true)
+         on conflict (tenant_id, module_id) do update set enabled = true`,
+        [tid],
+      )
+    }
+  } finally {
+    await pool.end()
+  }
 }
 
 /**
- * 以租户管理员身份把权限码授予用户。
- * 走真 HTTP 是刻意的：这是真实租户管理员的路径（POST /api/update-permission，POST 非 PUT）。
- * ⚠️ 权限的 **name 不等于 code**：真 Casdoor 的 name 禁 `"/?:#&%=+;"`，而码形如 `demo:view`
- * ⇒ `CasdoorClient` 建码时把 name **净化**成 `demo-view`（`safePermissionName`，issue #25）。
- * 所以这里引用权限必须走同一个函数；写成 `org/permCode` 会 404 "permission not found"
- * （2026-09-13 CI 实测踩到）。manifest 里的中文名落在 displayName。
- * @param {MockCasdoor} mock @param {string} cookie
- * @param {string} org @param {string} permCode @param {string[]} users
- * @returns {Promise<void>}
+ * 普通账号的会话（platform 模式非超管不能密码登录）：按平台库授权算 scopes 后用脚本自持的
+ * SESSION_SECRET 签一枚与登录同形的 cookie（sfa=now ⇒ 不触发刷新）。
+ * @param {string} databaseUrl @param {string} org @param {string} username
+ * @returns {Promise<string>} 完整 `platform_session=...` 键值对
  */
-async function grantPermission(mock, cookie, org, permCode, users) {
-  const res = await httpRequest({
-    port: mock.port,
-    method: 'POST',
-    cookie,
-    path: `/api/update-permission?id=${encodeURIComponent(`${org}/${safePermissionName(permCode)}`)}`,
-    body: JSON.stringify({ users }),
-  })
-  check(
-    res.status === 200 && json(res)?.status === 'ok',
-    `租户管理员把 ${org} 的 ${permCode} 授予 [${users.join(',')}]`,
-    describe(res),
-  )
+async function mintSessionCookie(databaseUrl, org, username) {
+  const { Pool } = createRequire(new URL('../apps/server/package.json', import.meta.url))('pg')
+  const { PgIdentityStore } = await import('../apps/server/src/identity/pg-identity-store.ts')
+  const { scopesFor, signSession } = await import('../packages/auth-core/src/public.ts')
+  const pool = new Pool({ connectionString: databaseUrl })
+  try {
+    const store = new PgIdentityStore(pool, org)
+    const account = await store.getUser(username)
+    if (account === null) throw new SmokeFailure(`平台库无账号：${org}/${username}`)
+    const scopes = scopesFor(account, account.roles, await store.getGrants(), [])
+    const now = Math.floor(Date.now() / 1000)
+    const token = await signSession({
+      sub: username, org, name: username, scopes, authVia: 'wecom-qr', roles: account.roles,
+    }, SESSION_SECRET, now)
+    return `platform_session=${token}`
+  } finally {
+    await pool.end()
+  }
 }
 
 /**
@@ -584,8 +613,8 @@ async function assertUserAppServing(b) {
 
 // ---- 形态 1：multi（Host → 租户） ----
 
-/** @param {ChildProcess} child @param {number} port @param {MockCasdoor} mock @returns {Promise<void>} */
-async function runMulti(child, port, mock) {
+/** @param {ChildProcess} child @param {number} port @param {string} databaseUrl @returns {Promise<void>} */
+async function runMulti(child, port, databaseUrl) {
   const b = base(port, TENANT_HOST)
   await waitReady(child, port, 'multi')
 
@@ -599,6 +628,13 @@ async function runMulti(child, port, mock) {
 
   const config = await b.get('/api/platform/config')
   check(config.status === 200 && json(config)?.tenant?.slug === 'acme', 'config 的 tenant.slug = acme', describe(config))
+  const cfgJson = json(config)
+  check(
+    cfgJson?.identitySource === 'platform'
+      && JSON.stringify((cfgJson?.modules ?? []).map((/** @type {{ id: string }} */ m) => m.id)) === '["demo"]',
+    'config：identitySource=platform；显式启用的只有 demo（platform 源「无行 = 未启用」）',
+    describe(config),
+  )
 
   const unknown = await httpRequest({ port, host: UNKNOWN_HOST, path: '/api/platform/branding' })
   check(
@@ -609,37 +645,6 @@ async function runMulti(child, port, mock) {
 
   await assertStaticServing(b)
   await assertUserAppServing(b)
-
-  step('multi：权限码供给落到每个租户各自的 org（issue #3 第一节回归锁）')
-  const mockCookie = await mockAdminCookie(mock)
-  const acmeCodes = mock.permissionsIn('acme').flatMap((p) => p.resources ?? [])
-  const betaCodes = mock.permissionsIn('beta').flatMap((p) => p.resources ?? [])
-  // 先断【机制】再断【后果】——机制那条先红时，failure 直接指向"哪几个 org 被建了码"，
-  // 比从"beta 缺码"反推快一步。
-  //
-  // 断言 org【集合】而不是调用【次数】：demo 恰好 2 条码、租户恰好 2 个 ⇒ 正常态 4 次、
-  // 单 org 缺陷态 2 次，`count >= 2` 在两者下都为真（即它抓不住自己声称要抓的缺陷）。
-  // 集合断言随租户/码数增长自然收紧，且直接表达"每个租户各自的 org 都被建了码"
-  const provisionedOrgs = [...new Set(mock.addPermissionCalls.map((c) => c.owner))].sort()
-  check(
-    provisionedOrgs.join(',') === 'acme,beta',
-    `装载器经 add-permission 建码覆盖两个租户 org（实际 [${provisionedOrgs.join(', ')}]）`,
-    { provisionedOrgs, addPermissionCalls: mock.addPermissionCalls },
-  )
-  check(
-    acmeCodes.includes('demo:view') && acmeCodes.includes('demo:note'),
-    'acme org 内已建出 demo:view + demo:note',
-    { acmeCodes, decoyPlatformOrg: DECOY_PLATFORM_ORG },
-  )
-  check(
-    betaCodes.includes('demo:view') && betaCodes.includes('demo:note'),
-    'beta org 内同样建出两条码 —— 修复前此处置空（写侧只落一个 org ⇒ 其余租户恒 403）',
-    { betaCodes },
-  )
-
-  // 授予用户是租户管理员的事，与装载器建码分开：只授 acme，beta 刻意不授（下面用它证 403 在拦）
-  await grantPermission(mock, mockCookie, 'acme', 'demo:view', [ADMIN1])
-  await grantPermission(mock, mockCookie, 'acme', 'demo:note', [ADMIN1])
 
   step('multi：登录 / 授权 / 登出 全链路')
   const adminJar = new CookieJar()
@@ -664,8 +669,10 @@ async function runMulti(child, port, mock) {
   check(pingHead.status === 200, 'admin1 HEAD /api/modules/demo/ping 200（与 GET 同权，issue #7）', describe(pingHead))
 
   // H4 反向：viewer1 无 demo:view → 403（权限平面「授权真的在拦」的唯一端到端证据）
+  // platform 模式普通账号不能密码登录（ADR §6-1）：用脚本自持密钥签它与登录同形的会话
   const viewerJar = new CookieJar()
-  await login(b, viewerJar, VIEWER1, 'viewer1')
+  const viewerCookie = await mintSessionCookie(databaseUrl, 'acme', VIEWER1)
+  viewerJar.set('platform_session', viewerCookie.slice('platform_session='.length))
   const pingDenied = await b.get('/api/modules/demo/ping', { cookie: viewerJar.header() })
   check(
     pingDenied.status === 403 && json(pingDenied)?.error === 'FORBIDDEN',
@@ -711,9 +718,8 @@ async function runMulti(child, port, mock) {
     describe(betaBranding),
   )
   const betaJar = new CookieJar()
-  // 用 beta **自己的**用户：Casdoor 用户按 owner 归属，acme 的 admin1 在 beta 下查无此人
-  // ⇒ 拿 admin1 登 beta 会被平台拒（替身拓扑下是 502；真机落点见下面那条负例的前提标注）
-  await login(betaBase, betaJar, BETA_ADMIN1, 'beta')
+  // beta 普通账号的会话（平台库按租户隔离；非超管无密码）
+  betaJar.set('platform_session', (await mintSessionCookie(databaseUrl, 'beta', BETA_ADMIN1)).slice('platform_session='.length))
   const betaSession = await betaBase.get('/api/platform/auth/session', { cookie: betaJar.header() })
   check(
     !((json(betaSession)?.scopes ?? []).includes('demo:view')),
@@ -726,23 +732,13 @@ async function runMulti(child, port, mock) {
     'beta 下 GET /api/modules/demo/ping 403 FORBIDDEN —— 码存在但未授权，403 是授权在拦',
     describe(betaPing),
   )
-  // 负例：**跨 org 的用户不该能在本租户拿到会话** —— 这条是 org 归属语义的机检面：
-  // 旧 mock 忽略 org 段，acme 的 admin1 能登进 beta 且拿到 200，本断言那时必红
-  //
-  // ⚠️ **前提依赖（评审 S3）：这条 502 押在 mock 的登录拓扑上，真机落点未验证。**
-  // mock 的 /api/login 只按 name+password 查（**忽略 application**），故本场景在替身里是
-  // "登录成功 ⇒ 再按 org=beta 查 get-user 无此人 ⇒ 502"。真机 /api/login 却是**按
-  // application 定位 org** 的，而平台全租户共用同一个 CASDOOR_APPLICATION
-  // （apps/server/src/app.ts）⇒ 真机更可能在**登录步**就回 200+status:error
-  // （⇒ 401 BAD_CREDENTIALS），根本走不到 get-user 那一步。
-  // 只读 GET 判不了真机的落点（要判定就得跨 org 发写探针——未获授权，不做）。
-  // ⇒ 本断言钉住的是**平台侧对"跨 org 用户"的处置**（绝不放行跨 org 会话），**不是**真机
-  //    登录步的确切响应码；换到真机拓扑时，这里的 502 可能要改判成 401，改前先按上述前提复核。
+  // 负例：跨 org 的用户不该能在本租户拿到会话 —— acme 的 admin1 在 beta 登录按坏凭据拒绝
+  // （平台库按租户隔离：beta 租户无 admin1 账号 ⇒ verifyPassword 返回 null ⇒ 401 BAD_CREDENTIALS）
   const crossBase = base(port, BETA_HOST)
   const crossRes = await crossBase.post('/api/platform/auth/login', { username: ADMIN1, password: USER_PASSWORD })
   check(
-    crossRes.status === 502 && json(crossRes)?.error === 'CASDOOR_UNAVAILABLE',
-    'acme 的 admin1 在 beta 下登录 502（密码验过但 beta org 里查无此人 = 上游不一致）',
+    crossRes.status === 401 && json(crossRes)?.error === 'BAD_CREDENTIALS',
+    'acme 的 admin1 在 beta 下登录 401 BAD_CREDENTIALS（平台库该租户无此账号）',
     describe(crossRes),
   )
 
@@ -816,16 +812,12 @@ async function runMulti(child, port, mock) {
 
 // ---- 形态 2：single（PLATFORM_ORG 唯一租户） ----
 
-/** @param {ChildProcess} child @param {number} port @param {MockCasdoor} mock @returns {Promise<void>} */
-async function runSingle(child, port, mock) {
+/** @param {ChildProcess} child @param {number} port @returns {Promise<void>} */
+async function runSingle(child, port) {
   const b = base(port, undefined) // 不带 Host：默认 127.0.0.1——single 模式 host 完全被忽略
   await waitReady(child, port, 'single')
 
-  // single 与 multi 共用同一枚 mock（进程内单例），但本函数自持授权，不依赖 multi 先跑过——
-  // 两个形态各自是一份可独立理解的验收
-  const singleCookie = await mockAdminCookie(mock)
-  await grantPermission(mock, singleCookie, 'acme', 'demo:view', [ADMIN1])
-  await grantPermission(mock, singleCookie, 'acme', 'demo:note', [ADMIN1])
+  // 两个形态各自是一份可独立理解的验收（夹具由 seedPlatform 一次种好）
 
   step('single：无 Host 头也按 PLATFORM_ORG 命中')
   const branding = await b.get('/api/platform/branding')
@@ -861,43 +853,20 @@ async function main() {
     process.exit(1)
   }
 
-  // MockCasdoor：multi 与 single 共用一枚（两次启动子进程，CASDOOR_URL 指向同一 mock）
-  const mock = new MockCasdoor({
-    // owner = 用户归属的 org（真机语义）：ACME 的两人归 acme，beta 那位归 beta。
-    // 不标 owner 会落进 MOCK_ORG ⇒ `get-user?id=acme/admin1` 不命中 ⇒ 登录 502
-    users: [
-      { name: ADMIN1, password: USER_PASSWORD, displayName: 'Admin One', owner: 'acme' },
-      { name: VIEWER1, password: USER_PASSWORD, displayName: 'Viewer One', owner: 'acme' },
-      { name: BETA_ADMIN1, password: USER_PASSWORD, displayName: 'Beta Admin One', owner: 'beta' },
-    ],
-    // 刻意【不预种任何权限码】：预种会让装载器的 upsert 查重必命中、add-permission 全程零调用，
-    // 于是「装载器真的建过码」这件事在门禁里不可见（issue #3 第二节成因②）。
-    // 用户授权改由 grantPermission() 以租户管理员身份走 HTTP 完成——装载器建码、管理员授权是两件事
-    // 订阅源默认 casdoor（2026-10-27）：acme / beta 各一条 Active 的 mod-demo。
-    // beta 也必须有——否则启用闸门先回 404，会把「授权缺失」误判成「模块不存在」。
-    subscriptions: ['acme', 'beta'].map((owner) => ({
-      owner,
-      name: `sub_mod-demo_${owner}`,
-      user: 'tenantsub',
-      plan: 'mod-demo',
-      startTime: '2026-01-01T00:00:00Z',
-      endTime: '2099-01-01T00:00:00Z',
-      state: 'Active',
-    })),
-  })
-
   /**
-   * 子进程公共 env：Casdoor 指向 mock；SEED_DEMO=1 种 acme/beta；secret/PUBLIC_ORIGIN 随本脚本
+   * 子进程公共 env：platform 身份源；SEED_DEMO=1 种 acme/beta；secret/PUBLIC_ORIGIN 随本脚本
    * @param {number} port @param {string} tenantMode @param {string} platformOrg
    * @returns {Record<string, string>}
    */
   const commonEnv = (port, tenantMode, platformOrg) => ({
     DATABASE_URL: databaseUrl,
-    CASDOOR_URL: mock.origin,
-    CASDOOR_CLIENT_ID,
+    PLATFORM_IDENTITY_SOURCE: 'platform',
+    // platform 模式不读 CASDOOR_*；config.ts 现阶段仍校验这些键存在（占位不会被调用，清理 PR 删）
+    CASDOOR_URL: 'http://127.0.0.1:9',
+    CASDOOR_CLIENT_ID: 'unused',
     CASDOOR_CLIENT_SECRET: '',
-    CASDOOR_ADMIN_USER,
-    CASDOOR_ADMIN_PWD,
+    CASDOOR_ADMIN_USER: 'unused',
+    CASDOOR_ADMIN_PWD: 'unused',
     CASDOOR_APPLICATION: 'app-built-in',
     PLATFORM_SESSION_SECRET: SESSION_SECRET,
     PUBLIC_ORIGIN: `http://127.0.0.1:${port}`,
@@ -910,12 +879,8 @@ async function main() {
   let multiChild
   let singleChild
 
-  // ⚠️ 顺序是硬要求：**先起 mock，再取两个宿主端口**（issue #112 实测的撞车）。
-  // 反过来的话：freePorts 拿到端口后会**立即释放**探测用的监听，而 mock 的
-  // `serve({port:0})` 是 OS 随机分配——它可能恰好拿到那个刚释放的端口
-  // ⇒ 宿主子进程 `EADDRINUSE` 而 mock 却好好的，报错点在离根因很远的地方。
-  // mock 先绑住，它的端口就进了「已用」集合，freePorts 不可能取到。
-  await mock.start()
+  // 夹具先于子进程写好（子进程迁移 + seedDemo 幂等）；端口仍用 freePorts 分配
+  await seedPlatform(databaseUrl)
   let [multiPort, singlePort] = SMOKE_PORT_ENV
     ? [Number(SMOKE_PORT_ENV), Number(SMOKE_PORT_ENV) + 1]
     : await freePorts(2)
@@ -923,36 +888,24 @@ async function main() {
     console.error(`smoke-load: SMOKE_PORT 不可用：${SMOKE_PORT_ENV}`)
     process.exit(1)
   }
-  // 显式撞车断言：把「三方端口互不相同」从隐含假设变成当场可诊断的检查。
-  // 真撞上时，子进程深处只会给一句 EADDRINUSE；这里直接把三个端口打出来。
-  if (multiPort === singlePort || multiPort === mock.port || singlePort === mock.port) {
-    console.error(
-      `smoke-load: 端口撞车（mock=:${mock.port} multi=:${multiPort} single=:${singlePort}）`
-      + ' —— 分配逻辑有缺陷，不该发生；见 issue #112',
-    )
-    process.exit(1)
-  }
-
-  console.log(`smoke-load: MockCasdoor 就绪 ${mock.origin}（:${mock.port}）`)
-  console.log(`smoke-load: DATABASE_URL 已注入；multi=:${multiPort} single=:${singlePort}`)
+  console.log(`smoke-load: platform 身份源 + 平台库夹具就绪；multi=:${multiPort} single=:${singlePort}`)
 
   try {
     // 形态 1：multi —— PLATFORM_ORG 刻意设为【诱饵】（不指向任何租户）：供给必须由
     // platform.tenant 驱动，这个值不该在任何一处起作用（issue #3 第二节回归锁）
     multiChild = startServer(commonEnv(multiPort, 'multi', DECOY_PLATFORM_ORG), 'multi')
-    await runMulti(multiChild, multiPort, mock)
+    await runMulti(multiChild, multiPort, databaseUrl)
     await stopServer(multiChild, 'multi')
     multiChild = undefined
 
     // 形态 2：single —— PLATFORM_ORG=acme，走「无 Host 头也按它命中租户」分支
     singleChild = startServer(commonEnv(singlePort, 'single', 'acme'), 'single')
-    await runSingle(singleChild, singlePort, mock)
+    await runSingle(singleChild, singlePort)
     await stopServer(singleChild, 'single')
     singleChild = undefined
   } finally {
     await stopServer(multiChild, 'multi')
     await stopServer(singleChild, 'single')
-    await mock.stop()
   }
 
   console.log('\nsmoke-load: OK（multi + single 双形态全通过）')
