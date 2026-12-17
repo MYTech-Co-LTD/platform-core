@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// dev-stack.mjs — 本地长驻开发栈：MockCasdoor + 宿主进程 + 本机 PG，一条命令起、Ctrl-C 收。
+// dev-stack.mjs — 本地长驻开发栈：宿主进程 + 本机 PG（platform 身份源），一条命令起、Ctrl-C 收。
 //
 // 用法：
 //   tsx scripts/dev-stack.mjs                          # → http://127.0.0.1:13100
@@ -20,7 +20,7 @@
 //     浏览器看一眼」这个使用场景。
 //   dev-stack  = 人用。长驻到 Ctrl-C，宿主日志透传，启动后打印可点的 URL，供
 //     docs/m0-smoke-checklist.md 的 A2（手工 curl 复现）与 C1（console 演示页浏览器验证）使用。
-//   两者共用 MockCasdoor 与同一套 env 契约，但生命周期相反——合并只会给门禁加一条永不退出
+//   两者各自起宿主子进程（smoke-load 走 platform 源 + 平台库夹具），但生命周期相反——合并只会给门禁加一条永不退出
 //   的分支（在 CI 上就是挂死到超时）。
 //
 // 为什么是「脚本自持 env」而不是「读 .env」（这是本脚本存在的理由，A2 原本做不到的正是这条）：
@@ -36,9 +36,9 @@
 //   内核随机端口是同一个理由）。这里取一个不参与任何默认值的端口，作为「人用栈」的固定入口。
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MockCasdoor } from '../packages/auth-core/src/test-util/mock-casdoor.ts'
 
 // ---- 路径解析（一律按本文件位置，与 cwd 无关） ----
 const scriptsDir = fileURLToPath(new URL('.', import.meta.url))
@@ -52,17 +52,12 @@ const DEFAULT_PORT = 13100
 const DEFAULT_DATABASE_URL = 'postgres://platform:platform@127.0.0.1:5432/platform'
 /** ≥32 字符（config.ts 强校验）；仅本地 mock 用，与任何真实环境的密钥无关 */
 const SESSION_SECRET = 'dev-stack-secret-dev-stack-secret!!'
-const CASDOOR_CLIENT_ID = 'dev-stack-client'
-/** MockCasdoor 内置 admin（构造器保证存在）；upsertPermission 的管理会话用它 */
-const CASDOOR_ADMIN_USER = 'admin'
-const CASDOOR_ADMIN_PWD = 'pw'
-const CASDOOR_APPLICATION = 'app-built-in'
 /** single 模式的唯一租户 org —— demo 种子（seed.ts）里的 acme 就是它 */
 const PLATFORM_ORG = 'acme'
 const USER_PASSWORD = 'pw'
-/** 有 demo:view + demo:note（C1 要看的便签列表只有 demo:note 才渲染） */
+/** 平台超管（platform 模式下唯一能密码登录的账号；持全集，C1 便签列表可渲染） */
 const ADMIN1 = 'admin1'
-/** 无任何 demo 权限——手工复现 403 路径的对照组（清单 A2 的配套对照要它） */
+/** 普通账号（无权限）：platform 模式不能密码登录，仅作为成员列表里的对照账号 */
 const VIEWER1 = 'viewer1'
 const READY_TIMEOUT_MS = 30_000
 
@@ -163,19 +158,64 @@ function banner(url) {
   console.log(
     [
       '',
-      'dev-stack: 栈已就绪（MockCasdoor + 宿主；Ctrl-C 收）',
-      `  登录页    ${url}/login           账号 ${ADMIN1} / ${USER_PASSWORD}`,
+      'dev-stack: 栈已就绪（platform 身份源 + 宿主；Ctrl-C 收）',
+      `  登录页    ${url}/login           账号 ${ADMIN1} / ${USER_PASSWORD}（平台超管，密码登录）`,
       `  控制台    ${url}/console`,
       `  演示页    ${url}/console/demo    ← C1：左侧菜单「演示」点进来的落点`,
       `  售后页    ${url}/console/aftersales  ← M3a：左侧菜单「售后管理」（五个页签）`,
       `  模块 API  ${url}/api/modules/demo/notes`,
-      `  对照组    ${VIEWER1} / ${USER_PASSWORD}（无 demo:view → 模块 API 403）`,
+      `  对照账号  ${VIEWER1}（普通账号，无权限；platform 模式下不能密码登录，仅出现在成员列表）`,
       '',
-      '  说明：Casdoor 侧是 MockCasdoor（真实 HTTP + 真实 CasdoorClient 代码路径）。',
-      '       对着真实 Casdoor 的登录见 docs/m0-smoke-checklist.md 的 B2。',
+      '  说明：身份源 = platform（账号/角色/授权/订阅读平台库；不再起 MockCasdoor）。',
+      '       对着真实环境的登录见 docs/m0-smoke-checklist.md。',
       '',
     ].join('\n'),
   )
+}
+
+/**
+ * 向平台库种本地开发夹具（宿主已跑完迁移 + seedDemo）：
+ *  - admin1：平台超管，密码 = USER_PASSWORD（platform 模式唯一可密码登录的形态）；
+ *  - viewer1：普通账号（无权限、无密码），成员页对照组；
+ *  - tenant_module 显式启用 demo/aftersales/notify（platform 源「无行=未启用」）。
+ * @param {string} databaseUrl
+ */
+async function seedPlatform(databaseUrl) {
+  const { Pool } = createRequire(new URL('../apps/server/package.json', import.meta.url))('pg')
+  const { hashPassword } = await import('../packages/auth-core/src/public.ts')
+  const pool = new Pool({ connectionString: databaseUrl })
+  try {
+    const { rows } = await pool.query(
+      "select id from platform.tenant where casdoor_org = $1", [PLATFORM_ORG],
+    )
+    const tenantId = rows[0]?.id
+    if (tenantId === undefined) throw new Error(`platform.tenant 无 ${PLATFORM_ORG} 租户（seedDemo 未跑？）`)
+    const hash = await hashPassword(USER_PASSWORD)
+    await pool.query(
+      `insert into platform.account(tenant_id, name, display_name, is_platform_admin, password_hash, created_via)
+       values ($1, $2, 'Admin One', true, $3, 'cli')
+       on conflict (tenant_id, name) do update set
+         display_name = excluded.display_name, is_platform_admin = true,
+         password_hash = excluded.password_hash, is_forbidden = false, updated_at = now()`,
+      [tenantId, ADMIN1, hash],
+    )
+    await pool.query(
+      `insert into platform.account(tenant_id, name, display_name, is_platform_admin, password_hash, created_via)
+       values ($1, $2, 'Viewer One', false, null, 'cli')
+       on conflict (tenant_id, name) do update set
+         display_name = excluded.display_name, is_platform_admin = false,
+         password_hash = null, is_forbidden = false, updated_at = now()`,
+      [tenantId, VIEWER1],
+    )
+    await pool.query(
+      `insert into platform.tenant_module(tenant_id, module_id, enabled)
+       select $1, m, true from unnest(array['demo','aftersales','notify']) as m
+       on conflict (tenant_id, module_id) do update set enabled = true`,
+      [tenantId],
+    )
+  } finally {
+    await pool.end()
+  }
 }
 
 async function main() {
@@ -196,52 +236,9 @@ async function main() {
     process.exit(1)
   }
 
-  const mock = new MockCasdoor({
-    // owner 同权限的 owner：用户按 (org,name) 命中（评审 S3），不标 owner 会落进 MOCK_ORG
-    // ⇒ `get-user?id=acme/admin1` 不命中 ⇒ 登录 502
-    users: [
-      { name: ADMIN1, password: USER_PASSWORD, displayName: 'Admin One', owner: 'acme' },
-      { name: VIEWER1, password: USER_PASSWORD, displayName: 'Viewer One', owner: 'acme' },
-    ],
-    perms: [
-      // owner 必须与租户 org 一致（TENANT_MODE=single, PLATFORM_ORG='acme' → 租户
-      // casdoor_org='acme'）：权限按 org 分桶后，不标 owner 的种子会落进 MOCK_ORG 桶，
-      // acme 的 client 读不到 ⇒ 装载器另建一枚 users 为空的码 ⇒ admin1 scopes 恒空、
-      // 模块 API 全 403。docs/m0-smoke-checklist.md 的 C1 复现路径押在这里
-      { owner: 'acme', name: 'p-demo-view', users: [ADMIN1], resources: ['demo:view'] },
-      { owner: 'acme', name: 'p-demo-note', users: [ADMIN1], resources: ['demo:note'] },
-      // 售后模块（M3a）：不种这枚码，模块 API 全 403、console 菜单条目也不出现
-      // ⇒ 新模块在本地**无法验收**（`aftersales:manage` 是它的管理台唯一入口码）。
-      { owner: 'acme', name: 'p-aftersales-manage', users: [ADMIN1], resources: ['aftersales:manage'] },
-      // 平台内置管理码（M3c）：不种它 ⇒ 「管理」菜单组与 /console/admin/* 的 AdminGate 都进不去
-      // ⇒ **存储配置页本地不可达、无法验收**（`tenant:admin` 是它的唯一入口码，与上面那条同形）。
-      // 载入器会把该码供给到本租户 org；这里种的是**把码发给 admin1** 这一步（两件事）。
-      { owner: 'acme', name: 'p-tenant-admin', users: [ADMIN1], resources: ['tenant:admin'] },
-      // 通知规则模块（#889）：不种这三枚码，notify API 全 403、console「通知规则」菜单条目也不出现
-      // ⇒ 新模块在本地无法验收（与上面 aftersales / tenant:admin 同形）。
-      // viewer1 只发 view：留着做「同模块内 scope 粒度」的 403 对照（看得到列表、点不动启停）。
-      { owner: 'acme', name: 'p-notify-view', users: [ADMIN1, VIEWER1], resources: ['notify:view'] },
-      { owner: 'acme', name: 'p-notify-manage', users: [ADMIN1], resources: ['notify:manage'] },
-      { owner: 'acme', name: 'p-notify-emit', users: [ADMIN1], resources: ['notify:emit'] },
-    ],
-    // 订阅源默认已是 casdoor（2026-10-27）：不种订阅 ⇒ enabledFor 恒空 ⇒ 所有模块 404。
-    // 种子与上面的权限码同域（acme），plan 用裸 mod-<id>（enabledFromSubscriptions 的口径）。
-    subscriptions: ['demo', 'aftersales', 'notify'].map((id) => ({
-      owner: 'acme',
-      name: `sub_mod-${id}`,
-      user: 'tenantsub',
-      plan: `mod-${id}`,
-      startTime: '2026-01-01T00:00:00Z',
-      endTime: '2099-01-01T00:00:00Z',
-      state: 'Active',
-    })),
-  })
-
+  const url = `http://127.0.0.1:${port}`
   /** @type {ChildProcess | undefined} */
   let child
-  await mock.start()
-  const url = `http://127.0.0.1:${port}`
-
   try {
     child = startServer({
       PORT: String(port),
@@ -249,17 +246,20 @@ async function main() {
       TENANT_MODE: 'single', // 浏览器直接开 127.0.0.1 即可——single 模式不按 Host 解析租户
       PLATFORM_ORG,
       PLATFORM_SESSION_SECRET: SESSION_SECRET,
-      CASDOOR_URL: mock.origin,
-      CASDOOR_CLIENT_ID,
+      PLATFORM_IDENTITY_SOURCE: 'platform',
+      // platform 模式不读 CASDOOR_*；config.ts 现阶段仍校验这些键存在（占位不会被调用，清理 PR 删）
+      CASDOOR_URL: 'http://127.0.0.1:9',
+      CASDOOR_CLIENT_ID: 'unused',
       CASDOOR_CLIENT_SECRET: '',
-      CASDOOR_ADMIN_USER,
-      CASDOOR_ADMIN_PWD,
-      CASDOOR_APPLICATION,
+      CASDOOR_ADMIN_USER: 'unused',
+      CASDOOR_ADMIN_PWD: 'unused',
+      CASDOOR_APPLICATION: 'app-built-in',
       PUBLIC_ORIGIN: url,
       SEED_DEMO: '1', // 幂等种 acme/beta（含 demo 模块启用）
     })
     await waitReady(child, port)
-    console.log(`dev-stack: MockCasdoor ${mock.origin} / PG ${databaseUrl}`)
+    await seedPlatform(databaseUrl)
+    console.log(`dev-stack: 宿主就绪（platform 身份源） / PG ${databaseUrl}`)
     banner(url)
     child.once('exit', (code) => {
       // 宿主自己死了 = 栈没了，别让人对着一片安静的空栈猜
@@ -269,8 +269,7 @@ async function main() {
     await waitForShutdown()
   } finally {
     await stopServer(child)
-    await mock.stop()
-    console.log('\ndev-stack: 已收栈（宿主进程组 + MockCasdoor 均已停）')
+    console.log('\ndev-stack: 已收栈（宿主进程组已停）')
   }
 }
 
