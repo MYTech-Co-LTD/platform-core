@@ -157,6 +157,9 @@ describe('目标看板模板（P4-1 换装：对齐 data-analysis，设计 2026-
       + '{{metric:lemeng:goal_target:monthly_store_breakdown_total_sale|fmt:wan}} · 进度 '
       + '{{metric:lemeng:goal:monthly_store_breakdown_total_pace|fmt:percent|decimals:0}}',
     )
+    // 两张比率卡：卡面不放「计算过程」
+    expect(kpiAt(4).receipt).toBe('hover')
+    expect(kpiAt(5).receipt).toBe('hover')
     expect(spec!.panels.slice(0, 4).map((p) => p.title)).toEqual([
       '门店零售金额完成率', '门店配送金额完成率', '供应链出库目标完成率', '供应链出库毛利完成率',
     ])
@@ -180,7 +183,9 @@ describe('目标看板模板（P4-1 换装：对齐 data-analysis，设计 2026-
     ])
     expect(brand.measures![2]!.tone).toEqual({ kind: 'pace', paceMetricId: 'lemeng:goal:monthly_store_breakdown_total_pace' })
     expect(brand.measures![4]!.tone).toBeUndefined()
-    expect(brand.measures![5]!.tone).toEqual({ kind: 'vs_floor', floor: 0.12 })
+    // 只有毛利率比 12%；配送毛利是金额，不拿它去比 12%（2026-12-17 真机核对订正）
+    expect(brand.measures![5]!.tone).toBeUndefined()
+    expect(brand.measures![6]!.tone).toEqual({ kind: 'vs_floor', floor: 0.12 })
     // 合计随同一条查询带回（服务端算）
     const body = panelQueryBodyOf({ ...brand, measures: undefined, metricId: brand.measures![0]!.metricId }, {})
     expect(body).toMatchObject({ dimensions: ['system_book'], total: true })

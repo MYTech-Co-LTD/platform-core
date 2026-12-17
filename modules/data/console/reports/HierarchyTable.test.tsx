@@ -69,6 +69,9 @@ describe('HierarchyTable', () => {
     expect(['#E5484D', 'rgb(229, 72, 77)']).toContain(red.style.color)
     const green = screen.getByText('120.00%')
     expect(['#0FA958', 'rgb(15, 169, 88)']).toContain(green.style.color)
+    // 行上的 children 只是拼树用的：antd 不能把它当树形数据再给一个自带的「+」展开钮（与我们自己的 ▸ 重复）
+    expect(document.querySelector('.ant-table-row-expand-icon')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Expand row' })).toBeNull()
     // 无目标语义的列不染色
     expect(screen.getByText('¥80.00').style.color).toBe('')
     expect(settled).toHaveBeenCalledTimes(1)

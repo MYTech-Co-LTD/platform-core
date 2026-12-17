@@ -365,11 +365,15 @@ export function KpiCard({
       })
     : undefined
   const receiptOnFace = (panel.receipt ?? 'link') === 'link'
+  // 「计算过程」进了悬停卡（`receipt: 'hover'`，且本卡走老式样）：入口不占卡面。
+  const receiptInHover = presented && !receiptOnFace
+  // 悬停卡 = 声明了三行明细（`hover`），或只是给「计算过程」当容器（比率卡，老系统没有悬停内容）。
+  const hoverCard = presented && (panel.hover === true || receiptInHover)
 
   return (
     <Card
       size="small" title={panel.title}
-      className={presented && panel.hover === true ? 'data-report-kpi-hoverable' : undefined}
+      className={hoverCard ? 'data-report-kpi-hoverable' : undefined}
       extra={status === undefined ? undefined : (
         <span
           data-testid="kpi-badge" className="data-report-kpi-badge"
@@ -417,12 +421,16 @@ export function KpiCard({
       {panel.subLine !== undefined && (
         <div className="data-report-kpi-subline" data-testid="kpi-subline">{subLine ?? '…'}</div>
       )}
-      {panel.hover === true && (
+      {hoverCard && (
         <div className="data-report-kpi-hovercard" data-testid="kpi-hover">
-          <div>总目标 {parts.den === undefined || parts.den === null ? '—' : formatValue(parts.den, 'currency_wan')}</div>
-          <div>总完成 {parts.num === null ? '—' : formatValue(parts.num, 'currency_wan')}</div>
-          <div>完成率 {current === undefined || current === null ? '—' : formatValue(current, 'percent', 1)}</div>
-          {receiptCtx !== undefined && !receiptOnFace && (
+          {panel.hover === true && (
+            <>
+              <div>总目标 {parts.den === undefined || parts.den === null ? '—' : formatValue(parts.den, 'currency_wan')}</div>
+              <div>总完成 {parts.num === null ? '—' : formatValue(parts.num, 'currency_wan')}</div>
+              <div>完成率 {current === undefined || current === null ? '—' : formatValue(current, 'percent', 1)}</div>
+            </>
+          )}
+          {receiptCtx !== undefined && receiptInHover && (
             <Button
               type="link" size="small" data-testid="kpi-receipt"
               style={{ padding: 0, height: 'auto', fontSize: 12 }}
@@ -434,6 +442,15 @@ export function KpiCard({
         </div>
       )}
       </div>
+      {/* 触屏没有悬停：悬停卡出不来，「计算过程」在卡面给一个兜底入口（只在 hover:none 的设备显示）。 */}
+      {receiptCtx !== undefined && receiptInHover && (
+        <Button
+          type="link" size="small" data-testid="kpi-receipt-touch" className="data-report-kpi-receipt-touch"
+          onClick={() => void openReceipt()}
+        >
+          计算过程
+        </Button>
+      )}
       {receiptCtx !== undefined && (
         <>
           {receiptOnFace && (
