@@ -275,6 +275,22 @@ describe.skipIf(!dbUrl)('租户解析 + platform 路由 + seed', () => {
     expect(body.modules).toEqual([])
   })
 
+  it('platform 身份源：branding/config 额外带 identitySource=platform（casdoor 模式既有断言已钉不带）', async () => {
+    const client = makeApp('multi', '', { pool, identitySource: 'platform' })
+    const branding = await (
+      await client.api.platform.branding.$get(undefined, { headers: { host: 'beta.test' } })
+    ).json()
+    expect(branding).toMatchObject({ productName: 'Beta 平台', identitySource: 'platform' })
+    const config = await (
+      await client.api.platform.config.$get(undefined, { headers: { host: 'beta.test' } })
+    ).json()
+    expect(config).toMatchObject({
+      tenant: { slug: 'beta', org: 'beta' },
+      modules: [],
+      identitySource: 'platform',
+    })
+  })
+
   // —— seedDemo ——
 
   it('seedDemo：幂等收敛——两租户/两域名/demo 模块两行 enabled，重跑不变', async () => {

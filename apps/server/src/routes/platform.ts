@@ -8,6 +8,7 @@ import type { Pool } from 'pg'
 import type { Context } from 'hono'
 import type { SessionEnv } from '../session-middleware'
 import type { TenantEnv } from '../tenant'
+import type { IdentitySource } from '../identity/identity-source'
 
 /** manifest.frontend.console 项的运行时形状（entry 是构建期关注点，不进 API） */
 export interface ConsoleEntry {
@@ -44,6 +45,11 @@ export interface PlatformRoutesDeps {
   modules?: () => Array<ModuleInfo>
   /** 租户已启用模块 id 集；默认恒空集——Task 15 接线时替换（无行视为启用） */
   enabledFor?: (tenantId: number) => Promise<Set<string>>
+  /**
+   * 身份源（身份自持 ADR §6）：platform 模式在 branding/config 里多回 `identitySource: 'platform'`，
+   * 供登录页与成员页切换文案/入口；casdoor（缺省）时响应逐字不变。
+   */
+  identitySource?: IdentitySource
 }
 
 /** 企微登录方法（开了且配了 corpId 才回传 wecomCorpId，未开不暴露） */
@@ -63,6 +69,7 @@ export function platformRoutes(deps: PlatformRoutesDeps) {
         background: string
         loginMethods: string[]
         wecomCorpId?: string
+        identitySource?: 'platform'
       } = {
         productName: t.product_name,
         logo: t.logo,
@@ -73,6 +80,7 @@ export function platformRoutes(deps: PlatformRoutesDeps) {
       if (t.login_methods.some((m) => WECOM_LOGIN_METHODS.has(m)) && t.wecom_corp_id) {
         branding.wecomCorpId = t.wecom_corp_id
       }
+      if (deps.identitySource === 'platform') branding.identitySource = 'platform'
       return c.json(branding)
     })
 
@@ -83,7 +91,11 @@ export function platformRoutes(deps: PlatformRoutesDeps) {
         .filter((m) => enabled.has(m.id)) // tenant_module 闸门
         .filter((m) => m.console.length > 0) // 无 console 的模块对控制台不可见
         .map((m) => ({ id: m.id, name: m.name, console: m.console }))
-      return c.json({ tenant: { slug: t.slug, org: t.casdoor_org }, modules })
+      return c.json({
+        tenant: { slug: t.slug, org: t.casdoor_org },
+        modules,
+        ...(deps.identitySource === 'platform' ? { identitySource: 'platform' as const } : {}),
+      })
     })
 
     /**
