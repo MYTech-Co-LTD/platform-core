@@ -261,9 +261,10 @@ function goalDashboardSlots(): TemplateSlot[] {
     kpi('delivery_rate', '门店配送金额完成率', 'delivery_target', achievement('delivery_rate', 'delivery_target')),
     kpi('outbound_amt_rate', '供应链出库目标完成率', 'outbound_amt_target', achievement('outbound_amt_rate', 'outbound_amt_target')),
     kpi('outbound_profit_rate', '供应链出库毛利完成率', 'outbound_profit_target', achievement('outbound_profit_rate', 'outbound_profit_target')),
-    // 两张比率卡（老系统如此）：没有徽标与悬停；配销比不着色、0 位小数；毛利率 ÷ 12% 三色。
-    kpi('ratio_delivery', '总配销比', 'ratio_sale', { decimals: 0, subLine: `配送${wan('ratio_delivery')} / 销售${wan('ratio_sale')}` }),
-    kpi('margin_profit', '毛利率', 'margin_amount', { decimals: 1, tone: { kind: 'vs_floor', floor: 0.12 }, subLine: `毛利${wan('margin_profit')} / 出库${wan('margin_amount')} · 目标 12%` }),
+    // 两张比率卡（老系统如此）：没有徽标与悬停内容，卡面也不放「计算过程」（入口进悬停卡 + 触屏兜底）；
+    // 配销比不着色、0 位小数；毛利率 ÷ 12% 三色。
+    kpi('ratio_delivery', '总配销比', 'ratio_sale', { decimals: 0, receipt: 'hover', subLine: `配送${wan('ratio_delivery')} / 销售${wan('ratio_sale')}` }),
+    kpi('margin_profit', '毛利率', 'margin_amount', { decimals: 1, receipt: 'hover', tone: { kind: 'vs_floor', floor: 0.12 }, subLine: `毛利${wan('margin_profit')} / 出库${wan('margin_amount')} · 目标 12%` }),
     {
       key: 'brand', label: '品牌×指标', chart: 'table', title: '{title}·品牌×指标', dims: ['system_book'], span: 24,
       // 按账套号升序（老系统如此）；合计随同一条查询带回（服务端算）。
@@ -275,7 +276,8 @@ function goalDashboardSlots(): TemplateSlot[] {
         { key: 'brand_sale_rate', label: '销售完成率', format: 'percent', decimals: 1, paceKey: 'pace' },
         { key: 'brand_delivery_actual', label: '配送金额', format: 'currency_wan' },
         { key: 'brand_delivery_sale_ratio', label: '配销比', format: 'percent', decimals: 0 },
-        { key: 'brand_outbound_profit', label: '配送毛利', format: 'currency_wan', tone: { kind: 'vs_floor', floor: 0.12 } },
+        // 配送毛利是金额：不染色（只有毛利率拿去比 12%；2026-12-17 真机核对订正）
+        { key: 'brand_outbound_profit', label: '配送毛利', format: 'currency_wan' },
         { key: 'brand_outbound_margin', label: '配送毛利率', format: 'percent', decimals: 1, tone: { kind: 'vs_floor', floor: 0.12 } },
       ],
     },

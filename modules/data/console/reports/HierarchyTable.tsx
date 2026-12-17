@@ -211,6 +211,9 @@ export function HierarchyTable({
       <div data-testid="hierarchy-table" style={{ overflowX: 'auto' }}>
         <Table<HierarchyNode>
           size="small" rowKey="key" pagination={false}
+          // 行上的 `children` 只是我们拼树用的；不指开的话 antd 会把它当树形数据，
+          // 在每行前面再给一个自带的「+」展开钮（与我们自己的 ▸ 重复，且点开是另一套展开）。
+          childrenColumnName="__not_tree_children__"
           scroll={compact ? { x: 'max-content', y: 448 } : { x: 'max-content' }}
           locale={{ emptyText: '这一期还没有目标数据' }}
           dataSource={rows} columns={columns}

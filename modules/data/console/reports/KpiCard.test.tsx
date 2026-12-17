@@ -245,8 +245,32 @@ describe('KpiCard 呈现对齐 data-analysis（P4-1，设计 2026-12-16-goal-das
     expect(hover).toHaveTextContent('总目标 ¥870.6万')
     expect(hover).toHaveTextContent('总完成 ¥238.2万')
     expect(hover).toHaveTextContent('完成率 27.4%')
-    expect(screen.getAllByText('计算过程')).toHaveLength(1)
-    expect(hover).toContainElement(screen.getByText('计算过程'))
+    // 卡面没有；悬停卡里一个；另有一个只在没有悬停能力的设备（触屏）上显示的兜底入口
+    expect(hover).toContainElement(screen.getByTestId('kpi-receipt'))
+    expect(screen.getByTestId('kpi-receipt-touch')).toHaveClass('data-report-kpi-receipt-touch')
+    expect(screen.getAllByText('计算过程')).toHaveLength(2)
+  })
+
+  it('★ receipt=hover 但没有悬停卡（老系统的比率卡）：卡面不放「计算过程」，入口进悬停卡 + 触屏兜底', async () => {
+    mockTotals(full())
+    render(
+      <KpiCard panel={legacyPanel({ hover: undefined, badge: undefined })} args={DEC} compareRange={null}
+        receiptCtx={{ reportId: 'r1', panelIndex: 0, period: null }} />,
+    )
+    await waitFor(() => expect(screen.getByTestId('kpi-subline')).toHaveTextContent('52%'))
+    const hover = screen.getByTestId('kpi-hover')
+    expect(hover).toContainElement(screen.getByTestId('kpi-receipt'))
+    // 比率卡没有「总目标 / 总完成 / 完成率」三行
+    expect(hover).not.toHaveTextContent('总目标')
+    expect(screen.getByTestId('kpi-receipt-touch')).toBeInTheDocument()
+  })
+
+  it('没给 receiptCtx（或仍是默认 link）：行为不变——没有触屏兜底入口', async () => {
+    mockTotals(full())
+    render(<KpiCard panel={legacyPanel()} args={DEC} compareRange={null} />)
+    await waitFor(() => expect(screen.getByTestId('kpi-subline')).toHaveTextContent('52%'))
+    expect(screen.queryByTestId('kpi-receipt')).toBeNull()
+    expect(screen.queryByTestId('kpi-receipt-touch')).toBeNull()
   })
 
   it('★ 请求预算：分子、分母、时间进度各发一次（副行与着色复用同一份合计）', async () => {

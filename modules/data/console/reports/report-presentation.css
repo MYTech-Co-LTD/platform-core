@@ -127,3 +127,18 @@
   color: #6B7280;
   font-variant-numeric: tabular-nums;
 }
+
+/* 「计算过程」进了悬停卡之后，触屏（hover: none）出不来悬停卡 ⇒ 卡面给一个兜底入口，只在触屏显示。 */
+.data-report-kpi-receipt-touch {
+  display: none;
+  margin-top: 6px;
+  padding: 0;
+  height: auto;
+  font-size: 12px;
+}
+
+@media (hover: none) {
+  .data-report-kpi-receipt-touch {
+    display: inline-block;
+  }
+}
