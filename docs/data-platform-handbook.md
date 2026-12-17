@@ -918,6 +918,8 @@ capabilities / policy 门禁 / run 回执」一句打包，**实测与其中两�
 （与 2026-10-18 「判据接上即可见」同一条结论）。反向测试：`WIRE_ORG_VALID_SINGLE_SELFTEST=1` 注入后
 `data_plane_probes` 确有 `check=org_valid_single / verdict=ERR` 行（2026-11-28 实测）。
 
+**2026-12-17 补记（引擎原生告警 20 天空洞；#3267，已修）**：3120 console 卷 `/workspace/alerts.json` 第 14 条规则（`lemeng.lake.compact`，2026-11-26 16:48 加入）把 `channel` 写成嵌套对象 `{channel,url,headers}`，引擎 serde 解析 `invalid type: map, expected variant identifier` ⇒ **整个文件作废**：3120 引擎原生告警（failure/recovery/stale）**2026-11-26 ~ 12-17 全哑 20 天**（OO `data_alerts` 3120 管线 failure/recovery 停在 11-25；stale 从 ~5,176/天掉到 ~1,860/天 ≈ 只剩 64188 的 20 资产）。64188 同窗口是 11-10 旧文件、不报错但缺 `month.compact` / `lake.compact` 两条规则。**这 20 天里 3120 管线的失败只能翻 run 记录，别信 `data_alerts`**。2026-12-17 修复：规则拍平；`check-console-alerts` 查 `channel` 必须字符串枚举（`webhook`）+ `url` 非空 + `headers` 字符串值对象；`console_drift` 逐卷比 `alerts.json` / `owners.json`；两卷换仓内文件。教训：告警文件形状错 = 全文件静默作废，`check-console-alerts` 旧版只查「非空」不看类型。
+
 **执行状态（与 #538 同步；未过实测的环节不翻绿）**：
 
 | Phase | 内容 | 状态 |

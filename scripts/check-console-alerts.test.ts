@@ -152,6 +152,69 @@ describe('check-console-alerts：判据 A（文件完整性）', () => {
     expect(r.status).toBe(1)
     expect(r.stderr).toContain('含未知事件')
   })
+
+  it('★ #3267 回归：channel 写成嵌套对象（非字符串枚举）⇒ 必红，点名整个文件解析失败', () => {
+    // 2026-11-26 → 12-17 真机形状：lemeng.lake.compact 的 channel 是 {channel,url,headers} 嵌套对象。
+    const bad = rule('lemeng.dim.*.l0')
+    const nested = { channel: bad.channel, url: bad.url, headers: bad.headers }
+    bad.channel = nested
+    delete bad.url
+    delete bad.headers
+    const r = guard(
+      fixture(
+        withFile(
+          BASE_FILES,
+          'alerts.lemeng.json',
+          JSON.stringify({ rules: [bad, rule('lemeng.*.l0.3120'), rule('lemeng.recon.*')] }),
+        ),
+      ),
+    )
+    expect(r.status).toBe(1)
+    expect(r.stderr).toContain('channel 必须是字符串枚举')
+    expect(r.stderr).toContain('整个文件失败')
+  })
+
+  it('channel 字符串但不在引擎通道枚举 / webhook 缺 url、headers 非对象 ⇒ 必红', () => {
+    const unknown = { ...rule('lemeng.dim.*.l0'), channel: 'email' }
+    const r1 = guard(
+      fixture(
+        withFile(
+          BASE_FILES,
+          'alerts.lemeng.json',
+          JSON.stringify({ rules: [unknown, rule('lemeng.*.l0.3120'), rule('lemeng.recon.*')] }),
+        ),
+      ),
+    )
+    expect(r1.status).toBe(1)
+    expect(r1.stderr).toContain('不在引擎通道枚举')
+
+    const noUrl = rule('lemeng.dim.*.l0')
+    noUrl.url = ''
+    const r2 = guard(
+      fixture(
+        withFile(
+          BASE_FILES,
+          'alerts.lemeng.json',
+          JSON.stringify({ rules: [noUrl, rule('lemeng.*.l0.3120'), rule('lemeng.recon.*')] }),
+        ),
+      ),
+    )
+    expect(r2.status).toBe(1)
+    expect(r2.stderr).toContain('webhook 缺 url')
+
+    const badHeaders = { ...rule('lemeng.dim.*.l0'), headers: ['not-an-object'] }
+    const r3 = guard(
+      fixture(
+        withFile(
+          BASE_FILES,
+          'alerts.lemeng.json',
+          JSON.stringify({ rules: [badHeaders, rule('lemeng.*.l0.3120'), rule('lemeng.recon.*')] }),
+        ),
+      ),
+    )
+    expect(r3.status).toBe(1)
+    expect(r3.stderr).toContain('webhook headers 必须是对象')
+  })
 })
 
 describe('check-console-alerts：判据 B/C（覆盖与死规则）', () => {

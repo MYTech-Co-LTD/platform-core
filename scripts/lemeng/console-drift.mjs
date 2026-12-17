@@ -28,7 +28,7 @@
 
 import { createRequire } from 'node:module'
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { emitProbe, emitFailure } from '../probe-emit.mjs'
 
@@ -39,6 +39,15 @@ export const DEFAULTS = {
   repoDir: 'deploy/duckle/console/pipelines',
   workspaces: { 3120: '/data/ws3120', 64188: '/data/ws64188' },
 }
+
+/**
+ * 卷内非管线定义文件（#3267）：仓内 console 根 `<console>/<repo>` ↔ 卷 `/workspace/<ws>`。
+ * `schedules.json` 不比字节：引擎会回写 last_run_*（自定义时钟/运行态）；alerts/owners 是纯声明。
+ */
+export const CONFIG_FILES = [
+  { repo: 'alerts.lemeng.json', ws: 'alerts.json' },
+  { repo: 'owners.lemeng.json', ws: 'owners.json' },
+]
 
 /** @typedef {{ check: string, ok: boolean, verdict?: 'OK'|'WARN'|'ERR', detail: string }} Verdict */
 
@@ -156,9 +165,38 @@ export function contentDrift(repoDir, wsDir, files) {
   })
 }
 
-/** @param {Partial<typeof DEFAULTS>} [cfg] */
+/**
+ * 卷内其余发布定义（alerts.json / owners.json）与仓内逐字节比对（#3267）。
+ * 缺件也算漂移（seed 没落地）；每卷各自比同一份仓内文件（两账套共用 `*.lemeng.json`）。
+ * @param {string} repoConsoleDir 仓内 console 根（`<repo>/deploy/duckle/console`）
+ * @param {string} wsDir 卷挂载点（`/data/ws<book>`）
+ * @returns {string[]} 不一致条目（`alerts.json` / `owners.json(卷内缺)` / `alerts.json(仓内缺 alerts.lemeng.json)`）
+ */
+export function configDrift(repoConsoleDir, wsDir) {
+  const { createHash } = require('node:crypto')
+  /** @param {string} p */
+  const sha = (p) => {
+    try {
+      return createHash('sha256').update(readFileSync(p)).digest('hex')
+    } catch {
+      return ''
+    }
+  }
+  const out = []
+  for (const { repo, ws } of CONFIG_FILES) {
+    const a = sha(join(repoConsoleDir, repo))
+    const b = sha(join(wsDir, ws))
+    if (a === '') out.push(`${ws}(仓内缺 ${repo})`)
+    else if (b === '') out.push(`${ws}(卷内缺)`)
+    else if (a !== b) out.push(ws)
+  }
+  return out
+}
+
+/** @param {Partial<typeof DEFAULTS> & { repoConsoleDir?: string }} [cfg] */
 export function collect(cfg = {}) {
   const repoDir = process.env.CONSOLE_REPO_DIR ?? cfg.repoDir ?? DEFAULTS.repoDir
+  const repoConsoleDir = process.env.CONSOLE_REPO_CONSOLE_DIR ?? cfg.repoConsoleDir ?? dirname(repoDir)
   /** @type {Record<string, string>} */
   const workspaces = cfg.workspaces ?? {
     3120: process.env.CONSOLE_WS_3120 ?? DEFAULTS.workspaces['3120'],
@@ -180,21 +218,32 @@ export function collect(cfg = {}) {
   // ⇒ 旧实现在这里对非 ERR 的结论直接 `continue` ⇒ 一路 `OK 与仓内清单一致`。文件在、内容是旧的，
   // 正是这条探针要抓的形态里最常见的一种。
   const repoSet = new Set(repoFiles)
-  for (const v of verdicts) {
-    const book = v.check.split(':')[1]
-    const both = wsFiles[book].filter((f) => repoSet.has(f) && booksFor(f)?.includes(book))
-    const drift = contentDrift(repoDir, workspaces[book], both)
-    if (!drift.length) continue
-    const names = `内容漂移 ${drift.length} 件（${drift.slice(0, 3).join(',')}${drift.length > 3 ? '…' : ''}）`
+  /** 把一条漂移并入 verdict：已是 ERR 则追加，否则翻 ERR（WARN 的额外信息与孤儿计数保留）。 */
+  /** @param {Verdict} v @param {string} names @param {string} why */
+  const mergeDrift = (v, names, why) => {
     if (v.detail.startsWith('ERR')) {
       v.detail = `${v.detail}；${names}`
-      continue
+      return
     }
     // OK / WARN ⇒ 翻 ERR。WARN（多余）与孤儿计数原样留在这条 detail 里，不丢。
     const kept = v.detail.startsWith('WARN') ? `另：${v.detail}` : v.detail.slice(v.detail.lastIndexOf('；') + 1)
     v.ok = false
     v.verdict = 'ERR'
-    v.detail = `ERR ${names}——文件在，但内容与仓内不一致（seed 没落地 / 有人手改 / 上次 seed 用的是旧清单）；${kept}`
+    v.detail = `ERR ${names}——${why}；${kept}`
+  }
+  for (const v of verdicts) {
+    const book = v.check.split(':')[1]
+    const both = wsFiles[book].filter((f) => repoSet.has(f) && booksFor(f)?.includes(book))
+    const drift = contentDrift(repoDir, workspaces[book], both)
+    if (drift.length) {
+      const names = `内容漂移 ${drift.length} 件（${drift.slice(0, 3).join(',')}${drift.length > 3 ? '…' : ''}）`
+      mergeDrift(v, names, '文件在，但内容与仓内不一致（seed 没落地 / 有人手改 / 上次 seed 用的是旧清单）')
+    }
+    const cfg = configDrift(repoConsoleDir, workspaces[book])
+    if (cfg.length) {
+      const names = `配置漂移 ${cfg.length} 件（${cfg.slice(0, 3).join(',')}${cfg.length > 3 ? '…' : ''}）`
+      mergeDrift(v, names, 'alerts.json / owners.json 与仓内不一致（seed 没落地 / 有人手改；#3267）')
+    }
   }
   return { repoFiles, wsFiles, verdicts, workspaces }
 }

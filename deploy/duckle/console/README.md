@@ -98,6 +98,7 @@
   （SOP §F.2 第 1 类，**不必定向部署**）。更强的一条：`alerts::load()` 在**每次 notify 时现读盘**
   ⇒ 严格说连重启都不需要。**但 seed 那步不能漏**——漏了 = 改了没生效**且不报错**。
   （改 **env 键**另说：env 是容器创建时注入 ⇒ 必须 refresh 重建容器才拿到新值，2026-09-27 实测。）
+- **2026-12-17 治理（#3267）**：`channel` 必须是**字符串枚举**（`"webhook"`）+ 同级 `url` / `headers`（对象，值为字符串）；写成嵌套对象等形状错 ⇒ serde 解析 `invalid type: map, expected variant identifier` ⇒ **整个文件作废、该 console 全部告警哑**（容器日志每个 tick 刷 `duckle: parse alerts.json: …`）。2026-11-26 加入的 `lemeng.lake.compact` 曾写成嵌套对象 ⇒ 3120 告警 11-26~12-17 空窗 20 天；64188 停在 11-10 旧文件、不报错但缺 `month.compact`/`lake.compact` 两条规则（两卷 12-17 已换成仓内版）。现在 `scripts/check-console-alerts.mjs` 按引擎 serde 形状校验（channel 字符串枚举 / url 非空 / headers 字符串值对象），`console_drift` 逐卷比 `alerts.json` / `owners.json`。排障：先 `docker logs … | grep 'parse alerts.json'`；**没有 parse 报错 ≠ 规则命中**（仍看 OO `data_alerts` 行或 `.duckle/alert-state.json`）。
 - **🔴 覆盖边界**：只覆盖**打进这个 console 的 run**（`/workspace/pipelines/` 下的薄管线）。
   **零售的每日生产 run 走 openship job、落在另一个卷 ⇒ 本规则看不到它**，零售面告警待 W2。
   **别把本文件读成「采集全链路的告警」。** 另：账套 **64188 的卷尚未 seed 这版**（要不要切是独立决定）。
