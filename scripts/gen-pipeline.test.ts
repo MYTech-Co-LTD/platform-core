@@ -204,6 +204,69 @@ describe('gen-pipeline：static_pages', () => {
     expect(validateManifest(m2).join()).toContain('perPageTransform')
   })
 
+  it('perPageProjection：每页按申报 schema 定型成固定列集后进 merge，合并后仍跑 transform（#3279）', () => {
+    const m = mutate((x) => {
+      x.source.schema = [
+        { name: 'order_no', type: 'string' },
+        { name: 'state_code', type: 'int64' },
+        { name: 'total_money', type: 'float64' },
+        { name: 'items', type: 'json' },
+      ]
+      x.source.pagination = { type: 'static_pages', pages: 3, pageSize: 2, truncationGuard: true, perPageProjection: true }
+    })
+    expect(validateManifest(m)).toEqual([])
+    const p: any = buildPipeline(m as any)
+    expect(p.nodes.map((n: any) => n.id)).toEqual(['p1', 'n1', 'p2', 'n2', 'p3', 'n3', 'merge', 'q', 'dg', 't', 'k'])
+    // 合并吃的是投影节点（不是页节点）
+    expect(p.edges.filter((e: any) => e.target === 'merge').map((e: any) => `${e.source}:${e.targetHandle}`)).toEqual([
+      'n1:main_1',
+      'n2:main_2',
+      'n3:main_3',
+    ])
+    // 每页 SQL 只留 schema 列、按申报类型 CAST；json 列用 json_extract（不经过字符串）
+    const sql = p.nodes.find((n: any) => n.id === 'n2').data.properties.sql
+    expect(sql).toContain("CAST(json_extract_string(CAST(o AS JSON), '$.order_no') AS VARCHAR) AS order_no")
+    expect(sql).toContain("CAST(json_extract_string(CAST(o AS JSON), '$.state_code') AS BIGINT) AS state_code")
+    expect(sql).toContain("CAST(json_extract_string(CAST(o AS JSON), '$.total_money') AS DOUBLE) AS total_money")
+    expect(sql).toContain("json_extract(CAST(o AS JSON), '$.items') AS items")
+    expect(sql).not.toContain('SELECT *')
+    // 行未展开：合并后仍跑 t；截断哨兵阈值仍按页行数 = pages×pageSize
+    expect(p.nodes.find((n: any) => n.id === 't').data.properties.sql).toBe(m.transform.sql)
+    expect(p.nodes.find((n: any) => n.id === 'q').data.properties.sql).toContain('= 6')
+  })
+
+  it('perPageProjection：只配 static_pages / 布尔 / 与 perPageTransform 互斥 / 类型不支持被拦', () => {
+    expect(
+      validateManifest(
+        mutate((x) => {
+          x.source.pagination = { type: 'none', perPageProjection: true }
+        })
+      ).join()
+    ).toContain('perPageProjection')
+    expect(
+      validateManifest(
+        mutate((x) => {
+          x.source.pagination = { type: 'static_pages', pages: 2, perPageProjection: 'yes' }
+        })
+      ).join()
+    ).toContain('perPageProjection')
+    expect(
+      validateManifest(
+        mutate((x) => {
+          x.source.pagination = { type: 'static_pages', pages: 2, pageSize: 10, perPageTransform: true, perPageProjection: true }
+        })
+      ).join()
+    ).toContain('互斥')
+    expect(
+      validateManifest(
+        mutate((x) => {
+          x.source.schema = [{ name: 'order_no', type: 'decimal' }]
+          x.source.pagination = { type: 'static_pages', pages: 2, perPageProjection: true }
+        })
+      ).join()
+    ).toContain('不支持的 schema 类型')
+  })
+
   it('emptyGuard 只配 static_pages', () => {
     const m = mutate((x) => {
       x.emptyGuard = { message: 'x' }

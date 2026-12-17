@@ -42,6 +42,7 @@ import { pathToFileURL } from 'node:url'
  *       pageSize?: number,
  *       truncationGuard?: boolean,
  *       perPageTransform?: boolean,
+ *       perPageProjection?: boolean,
  *       fingerprintSql?: string,
  *       watermarkPath?: string,
  *       windowToken?: string
@@ -73,6 +74,27 @@ const MAX_STATIC_PAGES = 500
 const DEFAULT_OUT = 'deploy/duckle/console/pipelines'
 const OO_ALERT_URL = '${ENV:OO_BASE}/api/${ENV:OO_ORG}/data_alerts/_json'
 const OO_ALERT_AUTH = 'Basic ${ENV:OO_AUTH}'
+
+// perPageProjection（#3279）：支持的 schema 类型 → DuckDB 类型。未列出的类型在校验阶段报错，不静默映射。
+/** @type {Record<string, string>} */
+const PAGE_PROJECTION_TYPES = { string: 'VARCHAR', int32: 'INTEGER', int64: 'BIGINT', float64: 'DOUBLE', bool: 'BOOLEAN', json: 'JSON' }
+
+/**
+ * 逐页投影 SQL：按申报 schema 把该页定型成固定列集（未申报列丢弃、页间缺 key 为 NULL）。
+ * 合并两侧只剩 schema 列且类型一致 ⇒ ctl.merge 不再受逐页类型推断分叉影响（#3279；正典案例 46 同族）。
+ * @param {SchemaCol[]} schema
+ * @returns {string}
+ */
+function projectionSql(schema) {
+  const lines = schema.map((c) => {
+    const expr =
+      c.type === 'json'
+        ? `json_extract(CAST(o AS JSON), '$.${c.name}')`
+        : `CAST(json_extract_string(CAST(o AS JSON), '$.${c.name}') AS ${PAGE_PROJECTION_TYPES[c.type]})`
+    return `  ${expr} AS ${c.name}`
+  })
+  return `SELECT\n${lines.join(',\n')}\nFROM input o`
+}
 
 /** @param {string} p @returns {unknown} */
 function readJson(p) {
@@ -162,6 +184,25 @@ export function validateManifest(m) {
     }
     if (pg.perPageTransform !== undefined && pg.type !== 'static_pages') {
       errs.push('perPageTransform 只与 static_pages 一起用（合并前逐页投影）')
+    }
+    if (pg.perPageProjection !== undefined && typeof pg.perPageProjection !== 'boolean') {
+      errs.push('perPageProjection 必须是布尔')
+    }
+    if (pg.perPageProjection === true) {
+      if (pg.type !== 'static_pages') errs.push('perPageProjection 只与 static_pages 一起用（合并前逐页定型）')
+      if (pg.perPageTransform === true) errs.push('perPageProjection 与 perPageTransform 互斥（二选一）')
+      /** @type {SchemaCol[]} */
+      const schemaCols = Array.isArray(s.schema) ? s.schema : []
+      const badName = schemaCols.filter((c) => !/^[A-Za-z_][A-Za-z0-9_]*$/.test(String(c?.name ?? '')))
+      if (badName.length > 0) {
+        errs.push(`perPageProjection 的 schema 列名只能是标识符：${badName.map((c) => c?.name).join(', ')}`)
+      }
+      const unsupported = schemaCols.filter((c) => !(c?.type in PAGE_PROJECTION_TYPES))
+      if (unsupported.length > 0) {
+        errs.push(
+          `perPageProjection 不支持的 schema 类型：${[...new Set(unsupported.map((c) => c?.type))].join(', ')}（支持 ${Object.keys(PAGE_PROJECTION_TYPES).join(' / ')}）`
+        )
+      }
     }
     if (pg.type === 'incremental') {
       if (!Number.isInteger(pg.pages) || pg.pages < 1 || pg.pages > MAX_STATIC_PAGES) {
@@ -652,7 +693,11 @@ export function buildPipeline(m, name = m.id) {
     // STRUCT/JSON/VARCHAR 混着；`ctl.merge` = UNION ALL BY NAME 会把 VARCHAR∪JSON 提升成
     // JSON 并逐值校验 ⇒ 合法业务值（如「注意」）不是合法 JSON，整条 merge 炸。
     // 每页先跑一遍 transform.sql（把列按契约定型/摊平），合并两侧类型就同构了。
+    // perPageProjection：合并前逐页定型（按申报 schema 只留 schema 列并固定类型）——不跑 transform.sql、
+    // 不展开行，merge 仍是源行数、截断哨兵 q 照旧。用于页间出现「未申报列空数组/缺 key」导致
+    // 逐页类型推断分叉的源（#3279：request_order_fids 末页全空数组被推断成 JSON[] 与前页 VARCHAR[] 冲突）。
     const perPage = pg.perPageTransform === true
+    const perPageProject = pg.perPageProjection === true
     firstDataNode = 'p1'
     for (let i = 1; i <= pages; i += 1) {
       const id = `p${i}`
@@ -679,6 +724,22 @@ export function buildPipeline(m, name = m.id) {
           type: 'transform',
           position: { x: 300, y: (i - 1) * 120 },
           data: { label: `page ${i} projection`, componentId: 'code.sql', properties: { sql: m.transform.sql } },
+        })
+        edges.push({
+          id: `e-${id}-${tail}`,
+          source: id,
+          target: tail,
+          sourceHandle: 'main',
+          targetHandle: 'main',
+          data: { connectionType: 'main' },
+        })
+      } else if (perPageProject) {
+        tail = `n${i}`
+        nodes.push({
+          id: tail,
+          type: 'transform',
+          position: { x: 300, y: (i - 1) * 120 },
+          data: { label: `page ${i} projection`, componentId: 'code.sql', properties: { sql: projectionSql(s.schema) } },
         })
         edges.push({
           id: `e-${id}-${tail}`,
