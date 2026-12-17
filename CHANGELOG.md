@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.455.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.455.2...v0.455.3) - 2026-12-17
+- 【修复】data: 日更源逐日缺口巡检——单日缺分区/0 行也判红（DAY_GAP） ([#3300](https://github.com/MYTech-Co-LTD/platform-core/pull/3300), [50d163c](https://github.com/MYTech-Co-LTD/platform-core/commit/50d163c4991afa148c7e9419dbd64cabef438477))
+
+
 ## [0.455.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.455.1...v0.455.2) - 2026-12-17
 - 【修复】data: console 告警文件形状门禁与 console_drift 覆盖 alerts/owners——修 3120 原生告警哑 20 天 ([#3296](https://github.com/MYTech-Co-LTD/platform-core/pull/3296), [cb58b02](https://github.com/MYTech-Co-LTD/platform-core/commit/cb58b02e722b671fdbc4167aa17c9e3317431c50))
 
