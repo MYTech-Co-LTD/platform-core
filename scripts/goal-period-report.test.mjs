@@ -69,11 +69,12 @@ describe('目标期报表指标推导（F1.2）', () => {
   })
 
   it('P1b 看板：标题 = <月>月<方案名>（P4-1 对齐 data-analysis）、模板固定、槽位用 GOAL_DASHBOARD_VALUES', () => {
-    expect(dashboardTitle('2026-12', '经营指标')).toBe('12月经营指标')
-    expect(dashboardTitle('2026-11', '经营指标')).toBe('11月经营指标')
+    // 按老系统：<月>月经营指标（不读方案 label；2026-12-17 人裁）
+    expect(dashboardTitle('2026-12')).toBe('12月经营指标')
+    expect(dashboardTitle('2026-11')).toBe('11月经营指标')
     expect(resolveInstance(scheme, '2026-12', DASHBOARD_TEMPLATE_ID)).toEqual({
       templateId: 'goal_dashboard_p1',
-      title: '12月门店月度销售目标',
+      title: '12月经营指标',
     })
     expect(slotValuesFor(DASHBOARD_TEMPLATE_ID, scheme)).toBe(GOAL_DASHBOARD_VALUES)
     expect(resolveInstance(scheme, '2026-12', undefined).templateId).toBe('goal_achievement')
