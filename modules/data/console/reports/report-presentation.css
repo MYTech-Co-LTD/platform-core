@@ -143,12 +143,9 @@
   }
 }
 
-/* 紧凑密度下表头给一层浅灰底（对齐 data-analysis；默认密度的表头仍无底色）。 */
-.data-report-compact .ant-table-thead > tr > th {
-  background: #F8FAFC;
-}
-
-/* 紧凑密度下表头给一层浅灰底（对齐 data-analysis；默认密度的表头仍无底色）。 */
-.data-report-compact .ant-table-thead > tr > th {
-  background: #F8FAFC;
+/* 紧凑密度下表头给一层浅灰底（对齐 data-analysis；默认密度的表头仍无底色）。
+ * antd 的 CSS-in-JS 在组件样式表之后注入、同特异性会盖过这里 ⇒ 选择器加长并用 !important 才实际生效
+ * （2026-12-17 真机核对：规则命中 42 个 th，但 computed 仍是透明）。 */
+.data-report.data-report-compact .ant-table .ant-table-thead > tr > th {
+  background: #F8FAFC !important;
 }
