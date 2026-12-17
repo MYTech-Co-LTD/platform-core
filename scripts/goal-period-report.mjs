@@ -105,12 +105,12 @@ export function legacyDashboardTitle(period) {
 }
 
 /**
- * 目标看板实例标题：`<月>月<方案名>`（P4-1 对齐 data-analysis 的「12月经营指标」）。
+ * 目标看板实例标题：`<月>月经营指标`（对齐 data-analysis；2026-12-17 人裁：按老系统，不读方案 label——
+ * 生产方案 label 是「门店月度销售目标」，读它得不到「11月经营指标」）。
  * @param {string} period
- * @param {string} label 方案名
  */
-export function dashboardTitle(period, label) {
-  return `${Number(period.slice(5))}月${label}`
+export function dashboardTitle(period) {
+  return `${Number(period.slice(5))}月经营指标`
 }
 
 /**
@@ -122,7 +122,7 @@ export function dashboardTitle(period, label) {
  */
 export function resolveInstance(scheme, period, templateId) {
   if (templateId === DASHBOARD_TEMPLATE_ID) {
-    return { templateId: DASHBOARD_TEMPLATE_ID, title: dashboardTitle(period, scheme.label) }
+    return { templateId: DASHBOARD_TEMPLATE_ID, title: dashboardTitle(period) }
   }
   const resolved = templateId === TEMPLATE_ID || templateId === ALL_TEMPLATE_ID
     ? templateId

@@ -345,7 +345,7 @@ export function measureCellOf(raw: unknown, m: MeasureLike, ctx: CellContext): {
 | 类别出库 | `title: '{title}·供应链出库·品类汇总'`；`columnLabels: { category: '类别' }`；`footerRow: { column: 'category', equals: '合计' }`；去掉时间进度列 |
 | 顺序与并排 | KPI → 品牌 → 门店 → 商品销售 TOP → 商品出库 TOP → 类别 → 供应链（span 12）+ 外部批发（span 12） |
 
-标题规则：`dashboardTitle(period, schemeLabel)` = `<月>月<方案名>`（如 `12月经营指标`）。
+标题规则（2026-12-17 人裁订正）：`dashboardTitle(period)` = `<月>月经营指标`（按老系统，不读方案 label）。
 
 - [ ] **Step 1: 写失败的测试**（更新被钉住的断言：面板数、顺序、标题、列头、格式；生成器标题与实例查找）
 - [ ] **Step 2: 跑到红**
