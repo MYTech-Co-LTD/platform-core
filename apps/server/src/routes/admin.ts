@@ -10,12 +10,13 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import type { Pool } from 'pg'
 import { z } from 'zod'
-import { buildGroupTree, csrfToken } from '@platform/auth-core'
+import { buildGroupTree, csrfToken, type IdentityStore } from '@platform/auth-core'
 import { METRIC_SOURCE_RE, normalizeEndpoint, platformStorageFromEnv, requireScope } from '@platform/sdk'
 import type { TenantStorageConfig } from '@platform/sdk'
 import type { PermissionSpec } from '../admin-permissions'
 import type { TenantEnv, TenantRow } from '../tenant'
 import type { CasdoorFactory, SessionEnv } from '../session-middleware'
+import type { IdentityStoreFactory } from '../identity/identity-store-factory'
 import { listIntegrationViews } from '../integration-health'
 import { parseRegistry, REGISTRY_PATH, runProbes } from '../integration-probe'
 import { readFile } from 'node:fs/promises'
@@ -43,6 +44,11 @@ export const ANCHOR_USER = 'tenantsub'
 
 export interface AdminRoutesDeps {
   casdoor: CasdoorFactory
+  /**
+   * 身份存储工厂（身份自持 ADR §5.1）：用户/角色/授权端点只认它（casdoor 源是适配器，
+   * platform 源是平台库）。`casdoor` 只留给建号/改密/组织树/探针/订阅/回退快照。
+   */
+  identity: IdentityStoreFactory
   sessionSecret: string
   pool: Pool
   /** 权限码全集（平台内置 + 已装载模块）——授权页的可见宇宙 */
@@ -98,11 +104,34 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
   const isPlatformOnly = (code: string): boolean =>
     deps.platformOnlyPermissions?.().has(code) ?? false
 
+  /**
+   * 平台超管对租户管理员只读（ADR §4.4）：带标记的账号在列表里可见，按账号名写它一律
+   * 400 FORBIDDEN_TARGET（与锚用户同款）。casdoor 源下适配器的 isPlatformAdmin 恒 false
+   * ⇒ 未切换时这条检查恒不命中，行为不变。
+   */
+  const targetIsPlatformAdmin = async (store: IdentityStore, name: string): Promise<boolean> =>
+    (await store.getUser(name))?.isPlatformAdmin === true
+
+  /** 批量目标里含平台超管？（改角色成员用：一次 listUsers，不按人 N 次调用） */
+  const includesPlatformAdmin = async (store: IdentityStore, names: readonly string[]): Promise<boolean> => {
+    if (names.length === 0) return false
+    const admins = new Set((await store.listUsers()).filter((u) => u.isPlatformAdmin).map((u) => u.name))
+    return names.some((n) => admins.has(n))
+  }
+
   // ---- 用户管理 ----
 
   app.get('/users', async (c) => {
     const org = c.get('tenant').casdoor_org
-    const users = (await deps.casdoor(org).listUsers()).filter((u) => u.name !== ANCHOR_USER)
+    // 投影给控制台的字段（ADR §4.4：带平台超管标记；不再带 Casdoor 专有的 groups/roles）
+    const users = (await deps.identity(org).listUsers())
+      .filter((u) => u.name !== ANCHOR_USER)
+      .map((u) => ({
+        name: u.name,
+        displayName: u.displayName,
+        isForbidden: u.isForbidden,
+        isPlatformAdmin: u.isPlatformAdmin,
+      }))
     return c.json({ users })
   })
 
@@ -127,7 +156,9 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     const body = await c.req.json<{ isForbidden?: unknown }>().catch(() => null)
     if (!body || typeof body.isForbidden !== 'boolean') return c.json({ error: 'INVALID' }, 400)
     const t = c.get('tenant')
-    await deps.casdoor(t.casdoor_org).setUserForbidden(name, body.isForbidden)
+    const store = deps.identity(t.casdoor_org)
+    if (await targetIsPlatformAdmin(store, name)) return c.json({ error: 'FORBIDDEN_TARGET' }, 400)
+    await store.setUserForbidden(name, body.isForbidden)
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.user.update', { user: name, isForbidden: body.isForbidden })
     return c.json({ name })
   })
@@ -152,14 +183,16 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
       return c.json({ error: 'FORBIDDEN_TARGET' }, 400)
     }
     const t = c.get('tenant')
-    await deps.casdoor(t.casdoor_org).deleteUser(name)
+    const store = deps.identity(t.casdoor_org)
+    if (await targetIsPlatformAdmin(store, name)) return c.json({ error: 'FORBIDDEN_TARGET' }, 400)
+    await store.deleteUser(name)
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.user.delete', { user: name })
     return c.json({ name })
   })
 
   // ---- 角色与授权（口径：权限码 ↔ 用户直挂，spec §6.7）----
 
-  /** Casdoor 权限 users 全形（`org/name`）→ 短名；锚用户剔除 */
+  /** 权限 users 可能全形（Casdoor 存 `org/name`）→ 短名；锚用户剔除 */
   function shortNames(users: string[]): string[] {
     return users
       .map((u) => (u.includes('/') ? (u.split('/').pop() ?? u) : u))
@@ -169,12 +202,12 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
   app.get('/permissions', async (c) => {
     const org = c.get('tenant').casdoor_org
     const universe = deps.permissions()
-    const raw = await deps.casdoor(org).getPermissions()
-    // getPermissions 不回 resources 之外的元数据——code→name 用宇宙表，raw 按 resources 反查
+    const grants = await deps.identity(org).getGrants()
+    // grants 只带 code→users/roles——code→name 用宇宙表，grants 按 code 反查
     const permissions = universe.map((u) => ({
       code: u.code,
       name: u.name,
-      users: shortNames(raw.find((p) => p.resources?.includes(u.code))?.users ?? []),
+      users: shortNames(grants.find((g) => g.code === u.code)?.users ?? []),
     }))
     return c.json({ permissions })
   })
@@ -186,7 +219,9 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     const user = typeof body?.user === 'string' ? body.user : ''
     if (!/^[A-Za-z0-9]+$/.test(user) || user === ANCHOR_USER) return c.json({ error: 'INVALID' }, 400)
     const t = c.get('tenant')
-    await deps.casdoor(t.casdoor_org).grantPermissionToUser(code, user)
+    const store = deps.identity(t.casdoor_org)
+    if (await targetIsPlatformAdmin(store, user)) return c.json({ error: 'FORBIDDEN_TARGET' }, 400)
+    await store.grantToUser(code, user)
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.grant', { code, user })
     return c.json({ ok: true })
   })
@@ -197,7 +232,9 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     const user = c.req.param('user')
     if (user === ANCHOR_USER) return c.json({ error: 'FORBIDDEN_TARGET' }, 400)
     const t = c.get('tenant')
-    await deps.casdoor(t.casdoor_org).revokePermissionFromUser(code, user)
+    const store = deps.identity(t.casdoor_org)
+    if (await targetIsPlatformAdmin(store, user)) return c.json({ error: 'FORBIDDEN_TARGET' }, 400)
+    await store.revokeFromUser(code, user)
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.revoke', { code, user })
     return c.json({ ok: true })
   })
@@ -211,19 +248,19 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
 
   app.get('/roles', async (c) => {
     const org = c.get('tenant').casdoor_org
-    const cas = deps.casdoor(org)
-    const roles = await cas.listRoles()
-    const raw = await cas.getPermissions()
+    const store = deps.identity(org)
+    const roles = await store.listRoles()
+    const grants = await store.getGrants()
     const universe = deps.permissions()
     return c.json({
       roles: roles.map((r) => {
         const short = r.name.startsWith(`${org}/`) ? r.name.slice(org.length + 1) : r.name
         const codes = universe
           .filter((u) =>
-            raw.some(
-              (p) =>
-                p.resources?.includes(u.code) &&
-                (p.roles ?? []).some((x) => x === short || x === r.name || x.endsWith(`/${short}`)),
+            grants.some(
+              (g) =>
+                g.code === u.code &&
+                g.roles.some((x) => x === short || x === r.name || x.endsWith(`/${short}`)),
             ),
           )
           .map((u) => u.code)
@@ -239,7 +276,7 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     if (!RoleNameSchema.safeParse(name).success || name === ANCHOR_USER) return c.json({ error: 'INVALID' }, 400)
     if (displayName !== undefined && displayName.length > 128) return c.json({ error: 'INVALID' }, 400)
     const t = c.get('tenant')
-    await deps.casdoor(t.casdoor_org).createRole({ name, displayName })
+    await deps.identity(t.casdoor_org).createRole({ name, displayName })
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.role.create', { name })
     return c.json({ ok: true })
   })
@@ -248,7 +285,7 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     const name = c.req.param('name')
     if (!RoleNameSchema.safeParse(name).success) return c.json({ error: 'INVALID' }, 400)
     const t = c.get('tenant')
-    await deps.casdoor(t.casdoor_org).deleteRole(name)
+    await deps.identity(t.casdoor_org).deleteRole(name)
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.role.delete', { name })
     return c.json({ ok: true })
   })
@@ -263,7 +300,9 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     }
     if (users.includes(ANCHOR_USER)) return c.json({ error: 'ANCHOR_FORBIDDEN' }, 400)
     const t = c.get('tenant')
-    await deps.casdoor(t.casdoor_org).setRoleMembers(name, users as string[])
+    const store = deps.identity(t.casdoor_org)
+    if (await includesPlatformAdmin(store, users as string[])) return c.json({ error: 'FORBIDDEN_TARGET' }, 400)
+    await store.setRoleMembers(name, users as string[])
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.role.members', { name, users })
     return c.json({ ok: true })
   })
@@ -275,7 +314,7 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     const role = typeof body?.role === 'string' ? body.role : ''
     if (!RoleNameSchema.safeParse(role).success) return c.json({ error: 'INVALID' }, 400)
     const t = c.get('tenant')
-    await deps.casdoor(t.casdoor_org).grantPermissionToRole(code, role)
+    await deps.identity(t.casdoor_org).grantToRole(code, role)
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.role.grant', { code, role })
     return c.json({ ok: true })
   })
@@ -287,7 +326,7 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     const role = typeof body?.role === 'string' ? body.role : ''
     if (!RoleNameSchema.safeParse(role).success) return c.json({ error: 'INVALID' }, 400)
     const t = c.get('tenant')
-    await deps.casdoor(t.casdoor_org).revokePermissionFromRole(code, role)
+    await deps.identity(t.casdoor_org).revokeFromRole(code, role)
     await writeAudit(deps.pool, t.id, c.get('identity').userId, 'admin.role.revoke', { code, role })
     return c.json({ ok: true })
   })
@@ -382,17 +421,21 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
     const actor = c.get('identity').userId
     try {
       const cas = deps.casdoor(t.casdoor_org)
-      const casdoorNames = (await cas.listUsers()).map((u) => u.name)
+      const store = deps.identity(t.casdoor_org)
+      const casdoorNames = (await store.listUsers()).map((u) => u.name)
       const snapshot = source === 'casdoor'
         ? await snapshotFromCasdoor(t.casdoor_org, cas)
         : await fetchWecomSnapshot(syncCredential(t, process.env), deps.wecomFetch)
       const result = await runOrgSync(deps.pool, t.id, snapshot, {
         dryRun, casdoorNames, source,
-        // 企微有 / Casdoor 无 ⇒ 自动建号（issue #1847）；未激活/禁用/退出 ⇒ 建号即 isForbidden。
-        createUser: async (u) => cas.ensureWecomUser(u.userName, {
-          wecom: u.userName,
-          displayName: u.displayName,
-          forbidden: u.status !== null && u.status !== 1,
+        // 企微有 / 身份库无 ⇒ 自动建号（issue #1847）；未激活/禁用/退出 ⇒ 建号即 isForbidden。
+        // via='wecom-sync'：casdoor 源下适配器走 ensureWecomUser，载荷与改前一致。
+        createUser: async (u) => store.createUser({
+          name: u.userName,
+          displayName: u.displayName ?? undefined,
+          wecomUserId: u.userName,
+          isForbidden: u.status !== null && u.status !== 1,
+          via: 'wecom-sync',
         }),
       })
       await writeAudit(deps.pool, t.id, actor, 'admin.org-sync', { source, ...result })

@@ -18,7 +18,7 @@ import { pathToFileURL } from 'node:url'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { enabledFromSubscriptions, SubscriptionCache } from './subscription-source'
 import { parse as parseYaml } from 'yaml'
-import { csrfToken, type CasdoorClient, type SessionPayload } from '@platform/auth-core'
+import { csrfToken, type CasdoorClient, type IdentityStore, type SessionPayload } from '@platform/auth-core'
 import {
   DECLARED_GATE_APPROVED,
   ManifestSchema,
@@ -155,6 +155,14 @@ export interface LoadModulesDeps {
    * 登录签发前必调 getUser + getPermissions，两者都走 admin 会话，缺凭据时无人能拿到会话。
    */
   casdoorFor?: (org: string) => CasdoorClient
+  /**
+   * 按 org 取身份存储的工厂（身份自持 ADR §5.1）：绑定服务 / 渠道地址 / 用户活跃态 / 组织查询面
+   * 的唯一身份来源（casdoor 源是适配器，platform 源是平台库）。`casdoorFor` 只剩权限码供给与
+   * casdoor 订阅源两处（PR3 改掉）。
+   *
+   * 可选只服务 loader 测试与注入式用法：宿主 `app.ts` 无条件传工厂，生产不存在缺省路径。
+   */
+  identityFor?: (org: string) => IdentityStore
   /**
    * 渠道地址解析（测试注入用）。缺省 = `createChannelAddressResolver({ pool })`。
    * 生产不存在缺省以外的形态；注入口只服务单测。
@@ -432,10 +440,9 @@ export async function loadModules(
   const pending: { dir: string; manifest: ModuleManifest; def: ModuleDefinition }[] = []
 
   // 绑定服务（账户统一 Task 7）：装载期构造**一次**，注入各模块 ctx.identityLinks。
-  // casdoor 工厂同源复用权限码供给的那把（deps.casdoorFor）——别造第二把（第二把 = 第二份
-  // admin 会话/缓存语义，行为必漂移）。未提供工厂（loader 测试/注入式用法）⇒ 不注入，
-  // 模块侧按契约容忍 undefined；生产 app.ts 无条件传工厂，不存在缺省路径。
-  const identityLinks = deps.casdoorFor ? createIdentityLinks(deps.pool, deps.casdoorFor) : undefined
+  // 身份存储工厂由宿主按身份源装配（身份自持 ADR §5.1）——装载器不认 Casdoor。未提供
+  // （loader 测试/注入式用法）⇒ 不注入，模块侧按契约容忍 undefined；生产 app.ts 无条件传。
+  const identityLinks = deps.identityFor ? createIdentityLinks(deps.pool, deps.identityFor) : undefined
 
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
@@ -505,18 +512,18 @@ export async function loadModules(
   const catalogEntries = buildCatalog(pending.map((p) => p.manifest))
   await upsertCatalog(deps.pool, catalogEntries, pending.map((p) => p.manifest.id))
   const events = createCatalogReader(catalogEntries)
-  // `casdoorFor` 必须传：部门展开要判 `isForbidden`（不传 = 禁用的人照样发，安全侧硬伤）。
+  // `identityFor` 必须传：部门展开要判 `isForbidden`（不传 = 禁用的人照样发，安全侧硬伤）。
   // 测试注入的整块解析器优先（`channelAddressResolver`），生产走这里。
   const addresses = deps.channelAddressResolver
-    ?? createChannelAddressResolver({ pool: deps.pool, casdoorFor: deps.casdoorFor })
+    ?? createChannelAddressResolver({ pool: deps.pool, identityFor: deps.identityFor })
 
-  // 用户活跃态（#1333）：给管理/清理面判「owner 是否还在职」。不暴露 Casdoor 客户端；
+  // 用户活跃态（#1333）：给管理/清理面判「owner 是否还在职」。不暴露身份存储；
   // 查询失败一律 `unknown`（fail-open 到「不知道」，绝不冒充 inactive —— 误标会误导清理）。
-  const userStatus: ModuleContext['userStatus'] = deps.casdoorFor === undefined
+  const userStatus: ModuleContext['userStatus'] = deps.identityFor === undefined
     ? undefined
     : async (org, name) => {
       try {
-        const u = await deps.casdoorFor!(org).getUser(name)
+        const u = await deps.identityFor!(org).getUser(name)
         if (u === null) return 'inactive'
         return u.isForbidden ? 'inactive' : 'active'
       } catch {
@@ -541,7 +548,7 @@ export async function loadModules(
 
   // 组织查询面（计划 T2）：与 identityLinks / addresses 同款——宿主构造一次、原样注入。
   // 放在 baseCtx 是因为 `createPorts` 也拿这份 ctx（模块端口可能同样需要组织结构）。
-  const org = createOrganizationPort({ pool: deps.pool, casdoorFor: deps.casdoorFor })
+  const org = createOrganizationPort({ pool: deps.pool, identityFor: deps.identityFor })
   // OA 引擎查询面（OA P1）：`platform.oa_engine` 是唯一登记点，模块读不到（B1）⇒ 宿主解析后注入。
   // 与 org 同款：装载期构造一次、原样注入；判据（无行/disabled/secret 缺失 ⇒ null）在实现里。
   const oaEngine = createOaEnginePort({ pool: deps.pool })

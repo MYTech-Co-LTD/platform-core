@@ -914,6 +914,10 @@ Run（按根 `package.json` 与 CI 的实际命令）：
 - Body 写 `Closes #3283`；说明范围、明确留下的 PR3/清理项、`GET /users` 形状变化、验证结果（含变异与全量测试）；**不得出现指向 #3240 的 Closes/Fixes/Resolves**。
 - 等 CI 全绿后**停下请示用户合并**（合并 main 会触发山海客户生产自动部署）。
 
+## 执行订正（2026-12-17）
+
+- **Task 1/2 改端口参数后，§5.2 的两个脚本一起编译不过**：`scripts/notify-preflight.mjs` 与 `scripts/notify-worker.mjs`（PR3 范围）直接调 `createScopeHolderResolver` / `createChannelAddressResolver`，`pnpm run typecheck:scripts` 报 TS2345/TS2741/TS2353。为不让中间态类型不过，两处各包一层 `CasdoorIdentityStore` 适配器（`(org) => new CasdoorIdentityStore(new CasdoorClient(...))`），行为与改前逐字一致；脚本整体改接仍归 PR3。随 Task 3+4 一起提交。
+
 ## 做完之后（不在本 PR）
 
 - PR3：平台源订阅语义（loader 订阅源 + 平台源下不供给权限码）、管理面变化只在 platform 模式生效（§6-1/2/5/6/7：去掉建号与改密、删角色更严格、平台专属码授予改命令、订阅发放改命令）。
