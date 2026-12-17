@@ -233,8 +233,17 @@ export interface EmployeeItem {
   phone: string
   /** 主门店 = `data.dim_branch.code` 自然键（#476：门店消费源已切发布快照，不再是本地 id） */
   storeCode: string | null
+  /** 门店链全集（`employee_store`，升序；2026-12-17）。移动端「我的门店」读的就是它 */
+  storeCodes: string[]
   openId: string
   approveStatus: ApproveStatus
+}
+
+/** `PUT /employees/:id` 请求体（2026-12-17）：`phone` 省略 ⇒ 不改；其余给全量 */
+export interface EmployeeUpdateBody {
+  name: string
+  phone?: string
+  storeCodes: string[]
 }
 
 /**

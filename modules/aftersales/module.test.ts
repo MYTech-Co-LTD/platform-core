@@ -23,6 +23,15 @@ describe('manifest（不需要数据库）', () => {
     expect(m.storage).toEqual({ kind: 's3' })
   })
 
+  it('2026-12-17：编辑员工挂在管理码下，删除员工挂在高危删除码下（声明即授权）', () => {
+    const raw = parseYaml(readFileSync(new URL('./manifest.yaml', import.meta.url), 'utf8'))
+    const m = ManifestSchema.parse(raw)
+    const scopeOf = (method: string, path: string) =>
+      m.api?.internal?.find((e) => e.method === method && e.path === path)?.scope
+    expect(scopeOf('PUT', '/employees/:id')).toBe('aftersales:manage')
+    expect(scopeOf('DELETE', '/employees/:id')).toBe('aftersales:delete')
+  })
+
   it('api.internal 的声明集合与 createRouter 注册的路由集合逐条一致（装载期双向核对的本地版）', () => {
     const declared = new Set((mod.manifest.api?.internal ?? []).map((e) => `${e.method} ${e.path}`))
     const registered = new Set(
