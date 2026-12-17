@@ -159,21 +159,21 @@ describePg('channel-address: resolveDeptMembers', () => {
   })
 
   /**
-   * Casdoor 假面：alice/bob/carol 存在，bob 被禁用；ghost 不存在。
+   * 身份存储假面：alice/bob/carol 存在，bob 被禁用；ghost 不存在。
    * 权限面（#1179）：`m:manage` 直挂 alice + 角色 `mgr` 的成员 carol。
    */
-  const fakeCasdoor = () => ({
+  const fakeIdentity = () => ({
     listUsers: async () => [
-      { name: 'alice', displayName: 'alice', isForbidden: false, groups: [], roles: [] },
-      { name: 'bob', displayName: 'bob', isForbidden: true, groups: [], roles: [] },
-      { name: 'carol', displayName: 'carol', isForbidden: false, groups: [], roles: [] },
+      { name: 'alice', displayName: 'alice', roles: [], isForbidden: false, isPlatformAdmin: false, wecomUserId: null },
+      { name: 'bob', displayName: 'bob', roles: [], isForbidden: true, isPlatformAdmin: false, wecomUserId: null },
+      { name: 'carol', displayName: 'carol', roles: [], isForbidden: false, isPlatformAdmin: false, wecomUserId: null },
     ],
-    getPermissions: async () => [{ resources: ['m:manage'], users: ['alice'], roles: ['mgr'] }],
-    listRoles: async () => [{ name: 'mgr', users: ['carol'] }],
+    getGrants: async () => [{ code: 'm:manage', users: ['alice'], roles: ['mgr'] }],
+    listRoles: async () => [{ name: 'mgr', displayName: 'mgr', users: ['carol'] }],
   })
 
   it('★ 子树继承 + 排除禁用 + 未解析计数（三数同源）', async () => {
-    const r = createChannelAddressResolver({ pool, casdoorFor: () => fakeCasdoor() })
+    const r = createChannelAddressResolver({ pool, identityFor: () => fakeIdentity() })
     const exp = await r.resolveDeptMembers!(ORG, [ROOT])
     // ROOT 子树 = ROOT + CHILD ⇒ 成员 alice/bob/ghost；carol 在别的支 ⇒ 不在
     expect(exp.depts.sort()).toEqual([ROOT, CHILD].sort())
@@ -184,14 +184,14 @@ describePg('channel-address: resolveDeptMembers', () => {
   })
 
   it('选子部门只取到子部门（不反向包含父部门成员）', async () => {
-    const r = createChannelAddressResolver({ pool, casdoorFor: () => fakeCasdoor() })
+    const r = createChannelAddressResolver({ pool, identityFor: () => fakeIdentity() })
     const exp = await r.resolveDeptMembers!(ORG, [CHILD])
     expect(exp.depts).toEqual([CHILD])
     expect(exp.names).toEqual(['alice'])
   })
 
   it('多选部门 ⇒ 并集去重；未知/空 id ⇒ 空展开（不炸）', async () => {
-    const r = createChannelAddressResolver({ pool, casdoorFor: () => fakeCasdoor() })
+    const r = createChannelAddressResolver({ pool, identityFor: () => fakeIdentity() })
     const exp = await r.resolveDeptMembers!(ORG, [ROOT, OTHER])
     expect(exp.names.sort()).toEqual(['alice', 'carol'])
     expect(exp.members).toBe(4)
@@ -199,7 +199,7 @@ describePg('channel-address: resolveDeptMembers', () => {
     expect(await r.resolveDeptMembers!(ORG, ['NOPE'])).toMatchObject({ names: [], depts: [] })
   })
 
-  it('未注入 Casdoor ⇒ 不做禁用过滤（如实回 0/0，调用方决定信不信）', async () => {
+  it('未注入身份存储 ⇒ 不做禁用过滤（如实回 0/0，调用方决定信不信）', async () => {
     const r = createChannelAddressResolver({ pool })
     const exp = await r.resolveDeptMembers!(ORG, [ROOT])
     expect(exp.names.sort()).toEqual(['alice', 'bob', 'ghost'])
@@ -208,7 +208,7 @@ describePg('channel-address: resolveDeptMembers', () => {
 
   // ── 权限码持有者（issue #1179：控制台预检与 worker 同一份口径）─────────────────
   it('★ resolveScopeHolders：按**收件人档**取码（直挂 ∪ 角色展开，与 worker 同一语义）', async () => {
-    const r = createChannelAddressResolver({ pool, casdoorFor: () => fakeCasdoor() })
+    const r = createChannelAddressResolver({ pool, identityFor: () => fakeIdentity() })
     expect(r.resolveScopeHolders).toBeDefined()
     const decl = {
       key: 'm.a.b', title: '', payload: {},
@@ -220,10 +220,10 @@ describePg('channel-address: resolveDeptMembers', () => {
     expect(names.sort()).toEqual(['alice', 'carol'])
   })
 
-  it('非 scope_holders 档 / 未知档 ⇒ 空且**不调 Casdoor**（不白跑一次 admin 会话）', async () => {
+  it('非 scope_holders 档 / 未知档 ⇒ 空且**不调身份存储**（不白跑一次查询）', async () => {
     let called = false
     const r = createChannelAddressResolver({
-      pool, casdoorFor: () => { called = true; return fakeCasdoor() },
+      pool, identityFor: () => { called = true; return fakeIdentity() },
     })
     const decl = {
       key: 'm.a.b', title: '', payload: {},
@@ -231,11 +231,11 @@ describePg('channel-address: resolveDeptMembers', () => {
     }
     expect(await r.resolveScopeHolders!(ORG, 'one', decl)).toEqual([])
     expect(await r.resolveScopeHolders!(ORG, 'nope', decl)).toEqual([])
-    // `createScopeHolderResolver` 惰性取客户端：没命中 scope_holders 档 ⇒ 一次 Casdoor 都不打
+    // `createScopeHolderResolver` 惰性取客户端：没命中 scope_holders 档 ⇒ 一次身份存储都不查
     expect(called).toBe(false)
   })
 
-  it('缺 casdoorFor ⇒ 不提供该方法（调用方据此报 unavailable，而不是拿到假空集）', () => {
+  it('缺 identityFor ⇒ 不提供该方法（调用方据此报 unavailable，而不是拿到假空集）', () => {
     const r = createChannelAddressResolver({ pool })
     expect(r.resolveScopeHolders).toBeUndefined()
     expect(r.resolveDeptMembers).toBeDefined()
