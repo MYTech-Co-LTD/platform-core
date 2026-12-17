@@ -321,6 +321,8 @@ export const dictionary = {
 export interface SettlementLineRow {
   itemCode: string
   itemName: string | null
+  /** 批次号（2026-12-17，MO 按批次拆行后每行一个批次；空串 = 无批次） */
+  lotNo: string
   lineKey: string
   quantity: number | null
   priceMinor: number

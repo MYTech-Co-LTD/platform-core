@@ -173,11 +173,17 @@ export function buildFaceSql({ hasOverride }) {
               max(t.create_time) as order_time,
               t.item_code,
               max(t.item_name) as item_name,
-              -- 批次号（2026-12-02）：源 staging 有 lot_number，但一单同商品可能跨批次 ⇒ 去重聚合；
-              -- 空串映射成 NULL，避免出现「L1、、L2」。
-              string_agg(distinct nullif(t.lot_number, ''), '、') as lot_no,
+              -- 批次号（2026-12-17，行粒度 = 原单批次行）：一个批次一行（对齐无极——门店选单按批次挑）。
+              -- 同 (单,商品,grade) 跨多批次时按 coalesce(nullif(lot_number,''),'') 分组 ⇒ 每行只有一个批次；
+              -- 源无批次的落空串。此前（2026-12-02~12-16）是 string_agg(distinct …, '、') 拼成一串。
+              coalesce(max(nullif(t.lot_number, '')), '') as lot_no,
               max(t.item_unit) as item_unit,
-              coalesce(t.item_grade_num, 0)::text as line_key,
+              -- line_key：单批时保持原值 grade（存量 99%+ 都是 '0'）；同 (单,商品,grade) 有多个批次分组时
+              -- 追加批次 md5 前 12 位（稳定、ASCII，满足 SubmitBody 的 [0-9A-Za-z_-]{1,32} 与 32 位上限）。
+              case when count(*) over (partition by t.org, t.order_no, t.item_code, coalesce(t.item_grade_num, 0)) > 1
+                   then coalesce(t.item_grade_num, 0)::text || '-' || substr(md5(coalesce(nullif(t.lot_number, ''), '')), 1, 12)
+                   else coalesce(t.item_grade_num, 0)::text
+              end as line_key,
               sum(t.quantity) as quantity,
               sum(t.out_money) as money,
               round(sum(t.out_money) / nullif(sum(t.quantity), 0) * 100)::bigint as price_minor,
@@ -187,7 +193,8 @@ export function buildFaceSql({ hasOverride }) {
            on b.system_book = t.system_book and b.branch_num = t.branch_num
           and b.snapshot = (select max(snapshot) from staging.stg_lemeng_branch)
         where t.state_code = 3 and t.out_money is not null and t.out_money > 0
-        group by t.org, t.order_no, t.item_code, coalesce(t.item_grade_num, 0)
+        group by t.org, t.order_no, t.item_code, coalesce(t.item_grade_num, 0),
+                 coalesce(nullif(t.lot_number, ''), '')
        having sum(t.quantity) > 0
        union all
        select m.org,

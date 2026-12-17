@@ -89,8 +89,11 @@ create index data_dim_settlement_order_line_store_idx
 语义钉死：
 
 - **行粒度 = 原单行**。MO 同单同商品多 grade 行、WO 同单同商品多明细行都各自成行——挂原单取价
-  必须行级精确，发布侧**不做**跨行聚合（与 012 的单内批次聚合不同：012 是把批次并到 grade 行，
-  本面沿用其结果行）。
+  必须行级精确，发布侧**不做**跨行聚合。
+  > **订正（2026-12-17，`2026-12-17-settlement-line-per-lot-design.md`）**：MO 行粒度进一步细到
+  > **批次行**（同一 grade 跨多批次时按批次拆行，`lot_no` 单值，`line_key` 追加批次哈希）；无极里
+  > 每个批次是一条数据，门店选单时按批次挑。旧版「与 012 一样把批次并到 grade 行、本面沿用其结果行」
+  > 作废。旧工单仍是建单时冻结的快照，不回填。
 - 只收 **state_code=3（已审）且 money>0** 的行（沿用 012/013 发布判据；赠品行无结算价不进面）。
 - `order_no` 空间 MO*/WO* 天然不相交，PK 不需要 source；source 列仅作展示与审计。
 - 幂等：发布侧 delete 后整批 insert（现有模式）；迁移 drop 重建（首建无消费方）。
@@ -127,7 +130,8 @@ create table data.client_store_override (
 
 - `GET /guest/settlement-orders?store_code=<code>&days=30`：按店列近期结算单（bizday 倒序，
   days 默认 30、clamp 上限 90），按单分组返回 `{orderNo, source, bizday, lines:[{itemCode,
-  itemName, lineKey, quantity, priceMinor}]}`。数据源 = 本面单表查询。
+  itemName, lotNo, lineKey, quantity, priceMinor, unitName}]}`（`lotNo` 2026-12-17 补）。
+  数据源 = 本面单表查询。
 - 建单 `SubmitBody` 增（自然键化后形态）：`orderNo`（MO/WO 形状校验）、`itemCode`、`lineKey`
   **三者必填**（选单页是行级选择，天然无歧义）；`storeCode` 由可选转**必填**——选单流程先选店，
   且 §6.2 的串店校验需要它做基准。

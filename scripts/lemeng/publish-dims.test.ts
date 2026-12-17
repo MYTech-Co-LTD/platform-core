@@ -149,6 +149,14 @@ describe('publish-dims dim_settlement_order_line union 列对齐（#3022 回归�
     expect(wo[11]?.expr).toMatch(/m\.order_detail_num::text\s+as\s+line_key/i)
     expect(mo[11]?.expr).toMatch(/item_grade_num/i)
     expect(mo[11]?.expr).toMatch(/as\s+line_key/i)
+    // 2026-12-17：MO 按批次拆行（一行=一个批次）——lot_no 是单值（不再是「、」聚合），
+    // 多批时 line_key 追加批次哈希；单批保持原 grade。
+    expect(mo[9]?.expr).not.toMatch(/string_agg/i)
+    expect(mo[9]?.expr).toMatch(/lot_number/i)
+    expect(mo[11]?.expr).toMatch(/md5\s*\(/i)
+    expect(mo[11]?.expr).toMatch(/lot_number/i)
+    expect(mo[11]?.expr).toMatch(/count\(\*\)\s+over\s*\(/i)
+    expect(sql).toMatch(/group\s+by\s+t\.org,\s*t\.order_no,\s*t\.item_code,\s*coalesce\(t\.item_grade_num,\s*0\),\s*coalesce\(nullif\(t\.lot_number,\s*''\),\s*''\)/i)
   })
 
   it('★ 重放 #3022 的 WO 错位分支（lot_no/item_unit 插在 line_key 之前）⇒ 判据必红', () => {

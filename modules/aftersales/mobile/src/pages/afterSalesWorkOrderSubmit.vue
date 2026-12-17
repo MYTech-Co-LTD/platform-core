@@ -84,24 +84,30 @@
             <label class="block text-sm font-medium text-gray-700 mb-2">
               <span class="text-[#E5484D]">*</span>订单
             </label>
+            <!-- 2026-12-17：一行一选——选项按「单据 × 批次」扁平展开，同单号会重复出现多条
+                 （无极那边每个批次是一条数据），选中即同时选定订单与批次行。 -->
             <t-select
-              v-model="selectedOrderNo"
-              placeholder="选择进货单"
+              v-model="selectedSettlement"
+              placeholder="选择单据（按批次）"
               :loading="settlementLoading"
               filterable
               :disabled="!selectedStore && !selectedProduct"
               class="w-full"
             >
               <t-option
-                v-for="order in settlementOrders"
-                :key="order.orderNo"
-                :value="order.orderNo"
-                :label="order.orderNo"
+                v-for="opt in settlementOptions"
+                :key="opt.value"
+                :value="opt.value"
+                :label="settlementOptionLabel(opt)"
               >
                 <div class="flex items-center justify-between min-w-0 gap-2">
-                  <span class="font-medium truncate tnum">{{ order.orderNo }}</span>
+                  <span class="min-w-0 truncate">
+                    <span class="font-medium tnum">{{ opt.order.orderNo }}</span>
+                    <span v-if="opt.line.itemName" class="ml-2 text-gray-600">{{ opt.line.itemName }}</span>
+                    <span v-if="opt.line.lotNo" class="ml-2 text-xs text-gray-500">批次 {{ opt.line.lotNo }}</span>
+                  </span>
                   <span class="text-xs text-gray-400 shrink-0 tnum">
-                    {{ order.bizday }} · {{ order.lines[0]?.quantity ?? '—' }} {{ order.lines[0]?.unitName ?? '件' }}
+                    {{ opt.line.quantity ?? '—' }} {{ opt.line.unitName ?? '件' }} · {{ opt.order.bizday }}
                   </span>
                 </div>
               </t-option>
@@ -127,6 +133,10 @@
             <span class="font-medium">{{ selectedLine.itemName ?? selectedLine.itemCode }}</span>
           </div>
           <div class="flex justify-between">
+            <span class="text-gray-600">批次号：</span>
+            <span class="tnum">{{ selectedLine.lotNo || '—' }}</span>
+          </div>
+          <div class="flex justify-between">
             <span class="text-gray-600">基本数量：</span>
             <span class="tnum">{{ selectedLine.quantity ?? '—' }}</span>
           </div>
@@ -142,18 +152,6 @@
             <span class="text-gray-600">订货时间：</span>
             <span class="tnum">{{ selectedOrder?.bizday }}</span>
           </div>
-        </div>
-        <!-- 多行时让用户确认报的是哪一行（按单分只显示匹配行，通常只有 1 行） -->
-        <div v-if="(selectedOrder?.lines?.length ?? 0) > 1" class="mt-3">
-          <label class="block text-sm font-medium text-gray-700 mb-2">行（该单含多个匹配商品）</label>
-          <t-select v-model="selectedLineKey" class="w-full">
-            <t-option
-              v-for="line in selectedOrder?.lines ?? []"
-              :key="line.lineKey"
-              :value="line.lineKey"
-              :label="line.itemName ?? line.itemCode"
-            />
-          </t-select>
         </div>
       </t-card>
 
@@ -525,8 +523,22 @@ const selectedLine = composable.selectedLine
 // 原来直接绑对象（商品行还是每次渲染新建的对象）⇒ TDesign 的选中匹配靠值比较，
 // 对象引用每次都变，选中态与 v-model 都不可靠——现象就是「选了单/行，商品信息带不出来」。
 // 这里用字符串做 UI 值，再同步回 composable 的对象 ref（提交逻辑读的仍是对象）。
-const selectedOrderNo = ref('')
-const selectedLineKey = ref('')
+// 2026-12-17：一行一选（单号 × 批次）——value = `${orderNo}|${lineKey}`，见 settlementOptions。
+const selectedSettlement = ref('')
+
+// 扁平选项：一行 = 一个（单据 × 批次）组合。同单号跨多批次时会重复出现多条（对齐无极）。
+const settlementOptions = computed(() => settlementOrders.value.flatMap((o: any) =>
+  (o.lines ?? []).map((line: any) => ({ value: `${o.orderNo}|${line.lineKey}`, order: o, line })),
+))
+const settlementOptionLabel = (opt: { order: any; line: any }): string => {
+  const parts: string[] = [opt.order.orderNo]
+  if (opt.line.itemName || opt.line.itemCode) parts.push(opt.line.itemName ?? opt.line.itemCode)
+  if (opt.line.lotNo) parts.push(`批次 ${opt.line.lotNo}`)
+  if (opt.line.quantity !== null && opt.line.quantity !== undefined) {
+    parts.push(`${opt.line.quantity}${opt.line.unitName ? ` ${opt.line.unitName}` : ''}`)
+  }
+  return parts.join(' · ')
+}
 
 // 商品选择（2026-11-25 对齐 wuji）：远程搜索，不做全量预载
 const selectedProduct = ref('')
@@ -558,20 +570,19 @@ const handleProductSearch = (q: string): void => {
 
 // 商品变化 ⇒ 若已选门店，按「门店 + 商品」重拉订单（双过滤对齐 wuji）
 const handleProductChange = (): void => {
+  selectedSettlement.value = ''
   if (selectedStore.value) {
     loadSettlementOrders(selectedStore.value, selectedProduct.value || undefined)
   }
 }
 
-watch(selectedOrderNo, (no) => {
-  const o = settlementOrders.value.find((x: any) => x.orderNo === no) ?? null
-  selectedOrder.value = o
-  // 按单分只显示匹配行 ⇒ 选中订单后**自动选中第一行**（多数单只有一行匹配）
-  const first = o?.lines?.[0] ?? null
-  selectedLineKey.value = first?.lineKey ?? ''
-  selectedLine.value = first ? { ...first, orderNo: o!.orderNo } : null
+// 选中某个（单据 × 批次）选项 ⇒ 同步订单与行；一条选项即确定唯一订单 + 唯一批次行。
+watch(selectedSettlement, (val) => {
+  const opt = settlementOptions.value.find((x: any) => x.value === val) ?? null
+  selectedOrder.value = opt ? opt.order : null
+  selectedLine.value = opt ? { ...opt.line, orderNo: opt.order.orderNo } : null
   // 源系统同款：选单后把到货日期预填成该单的业务日期（用户仍可改）
-  if (o?.bizday) arrivalDate.value = String(o.bizday).slice(0, 10)
+  if (opt?.order?.bizday) arrivalDate.value = String(opt.order.bizday).slice(0, 10)
 })
 
 // 报损原因快捷标签（2026-11-26 产品重构）：店员高频输入就是这几个词。
@@ -596,10 +607,6 @@ const toggleReasonTag = (tag: string): void => {
 const arrivalDate = ref<string>(dayjs().format('YYYY-MM-DD'))
 const arrivalTime = ref<string>(dayjs().format('HH:mm'))
 
-watch(selectedLineKey, (key) => {
-  const line = selectedOrder.value?.lines?.find((l: any) => l.lineKey === key) ?? null
-  selectedLine.value = line ? { ...line, orderNo: selectedOrder.value.orderNo } : null
-})
 const attachments = composable.attachments
 const formData = composable.formData
 const loadEmployeeStores = composable.loadEmployeeStores
@@ -629,12 +636,13 @@ const isSubmitting = ref(false)
 const handleStoreChange = (storeCode: unknown) => {
   // 换了门店，上一店的商品候选/已选商品不再可信（新搜索面按门店历史订单，跨店残留会错配）
   selectedProduct.value = ''
+  selectedSettlement.value = ''
   productList.value = []
   loadSettlementOrders(
     typeof storeCode === 'string' ? storeCode : '',
   )
 }
-// 选单变化后的清理由 selectedOrderNo 的 watch 负责（见上），此处不再重复
+// 选单变化后的清理由 selectedSettlement 的 watch 负责（见上），此处不再重复
 
 // 报损数量显示值（支持两位小数）
 const damageQuantityDisplay = computed({
@@ -812,8 +820,7 @@ onMounted(async () => {
   try {
     // 重置表单，确保每次进入页面时都是清空状态（含 UI 侧的字符串选择值）
     resetForm()
-    selectedOrderNo.value = ''
-    selectedLineKey.value = ''
+    selectedSettlement.value = ''
     selectedProduct.value = ''
     productList.value = []
 

@@ -66,7 +66,7 @@ const ORDER = {
   source: 'transfer' as const,
   bizday: '2026-10-07',
   createTime: '2026-10-07 11:07:31',
-  lines: [{ itemCode: 'I001', itemName: '苹果', lineKey: '0', quantity: 30, priceMinor: 500, unitName: '箱' }],
+  lines: [{ itemCode: 'I001', itemName: '苹果', lotNo: 'LOT-A', lineKey: '0', quantity: 30, priceMinor: 500, unitName: '箱' }],
 }
 
 // TDesign 组件要显式装上，否则 `<t-select>` / `<t-card>` 不渲染成真元素。
@@ -152,12 +152,37 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     // 2026-11-26：单店员工**没有门店下拉**（门店是只读标签、自动选定）⇒ 商品(0) → 订单(1)
     expect(settlementOrdersQuery).toHaveBeenCalledWith('103', undefined)
     const selects = w.findAllComponents(Select)
-    await selects[1]!.vm.$emit('update:modelValue', ORDER.orderNo)
+    // 2026-12-17：一行一选（单号|批次行）——订单下拉的值是 `${orderNo}|${lineKey}`
+    await selects[1]!.vm.$emit('update:modelValue', `${ORDER.orderNo}|0`)
     await flushPromises()
     // 上界从 placeholder 挪到了 label（「本单共 30 箱」）——比占位符更常驻、更好找；
     // 2026-12-02 起单位来自所选结算行（不再硬编码「件」）。
     expect(w.text()).toContain('本单共 30 箱')
     expect(w.text()).toContain('基本单位')
+    // 一个批次一行：商品信息卡显示批次号（2026-12-17）
+    expect(w.text()).toContain('批次号')
+    expect(w.text()).toContain('LOT-A')
+  })
+
+  it('同单跨多批次 ⇒ 选项一行一批（同单号多条）；选第二批次 ⇒ 上界与商品卡批次号跟着变（2026-12-17）', async () => {
+    empQuery.mockResolvedValue([REGISTERED])
+    const multi = {
+      ...ORDER,
+      lines: [
+        { itemCode: 'I001', itemName: '苹果', lotNo: '20261209150白二带', lineKey: '0-aaaaaaaaaaaa', quantity: 21, priceMinor: 3500, unitName: '公斤' },
+        { itemCode: 'I001', itemName: '苹果', lotNo: '20261208144白二带', lineKey: '0-bbbbbbbbbbbb', quantity: 21, priceMinor: 3500, unitName: '公斤' },
+      ],
+    }
+    settlementOrdersQuery.mockResolvedValue([multi])
+    const w = mount(Submit, { global })
+    await flushPromises()
+
+    const selects = w.findAllComponents(Select)
+    await selects[1]!.vm.$emit('update:modelValue', `${multi.orderNo}|0-bbbbbbbbbbbb`)
+    await flushPromises()
+    // 上界取所选批次的数量（21，不跨批相加）
+    expect(w.text()).toContain('本单共 21 公斤')
+    expect(w.text()).toContain('20261208144白二带')
   })
 
   /**
@@ -188,7 +213,7 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     //    行下拉带 v-if ⇒ 选单后重查组件树（同上一条用例）。
     // 2026-11-26：单店无门店下拉 ⇒ 商品(0) → 订单(1)；选单后自动选中第一行
     const selects = w.findAllComponents(Select)
-    await selects[1]!.vm.$emit('update:modelValue', ORDER.orderNo)
+    await selects[1]!.vm.$emit('update:modelValue', `${ORDER.orderNo}|0`)
     await w.find('input[placeholder="数量"]').setValue('2')
     await w.find('textarea').setValue('外包装破损')
     await flushPromises()
@@ -224,8 +249,10 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     // 但仍禁止**旧的** `<t-option :value="product">` 形状（那是源侧 product_archive 直绑对象）
 
     expect(src).not.toContain(':value="product"')
-    // 新选择面的绑定形状（#2837）：行值 = 稳定字符串 lineKey；价格随单冻结的提示在场
-    expect(src).toContain(':value="line.lineKey"')
+    // 新选择面的绑定形状（2026-12-17，一行一选）：选项值 = `${orderNo}|${lineKey}` 稳定字符串；
+    // 价格随单冻结的提示在场
+    expect(src).toContain(':value="opt.value"')
+    expect(src).toContain('|${line.lineKey}')
     expect(src).toContain('随单冻结')
     // ④ 页内前端微信 OAuth 是**整体删除**，不是被条件分支藏起来
     expect(src).not.toContain('open.weixin.qq.com')
