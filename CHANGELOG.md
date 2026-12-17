@@ -11,6 +11,14 @@
 
 ## [Unreleased]
 
+## [0.454.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.453.2...v0.454.0) - 2026-12-17
+- 【修复】data: 紧凑密度表头浅灰底的样式被 antd 盖住——选择器加长并 !important；去掉重复的一段 ([#3278](https://github.com/MYTech-Co-LTD/platform-core/pull/3278), [3c41dc4](https://github.com/MYTech-Co-LTD/platform-core/commit/3c41dc4baa7146e4407e002bf6fb2835203f6e8a))
+- 【修复】data: publish-dims 取价面查重改哈希预筛并释放阶段行集，修复 125 万行 OOM ([#3276](https://github.com/MYTech-Co-LTD/platform-core/pull/3276), [e333e8a](https://github.com/MYTech-Co-LTD/platform-core/commit/e333e8a13b7decf333b3ca4821948b76054ded32))
+- 【新增】data: 表格列可声明「期已结束后显示空值文案」；紧凑密度表头加浅灰底 ([#3277](https://github.com/MYTech-Co-LTD/platform-core/pull/3277), [55fd388](https://github.com/MYTech-Co-LTD/platform-core/commit/55fd388e2dbcc8de902bec0f9d28fbde1a25717b))
+- 【新增】aftersales: 员工调店走通——后台编辑/删除员工，移动端加「我的信息」入口 ([#3274](https://github.com/MYTech-Co-LTD/platform-core/pull/3274), [5ec5ac7](https://github.com/MYTech-Co-LTD/platform-core/commit/5ec5ac7676ab0a64ac562d7b78dddd8f398cdea1))
+- 【修复】auth: 跨模式惰性守卫落地；自动建号在平台源下带上企微 ID（身份自持 P2b-守卫） ([#3275](https://github.com/MYTech-Co-LTD/platform-core/pull/3275), [ce3d7d7](https://github.com/MYTech-Co-LTD/platform-core/commit/ce3d7d728b6ef1fa89caa7720c95ac7048d3796b))
+
+
 ## [0.453.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.453.1...v0.453.2) - 2026-12-17
 - 【修复】goals: 目标看板真机核对三处订正——比率卡卡面的「计算过程」、配送毛利误染色、层级表多一个「+」 ([#3271](https://github.com/MYTech-Co-LTD/platform-core/pull/3271), [375af45](https://github.com/MYTech-Co-LTD/platform-core/commit/375af45f666650e1f76915b475bf887ced013b49))
 
