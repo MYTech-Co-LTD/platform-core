@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.454.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.454.0...v0.454.1) - 2026-12-17
+- 【修复】data: 调出单管线加逐页投影——修未申报列空数组致页间类型推断分叉、merge 失败 ([#3280](https://github.com/MYTech-Co-LTD/platform-core/pull/3280), [df4e56c](https://github.com/MYTech-Co-LTD/platform-core/commit/df4e56c3b333c4fe1cba33483af5a53c26e35790))
+
+
 ## [0.454.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.453.2...v0.454.0) - 2026-12-17
 - 【修复】data: 紧凑密度表头浅灰底的样式被 antd 盖住——选择器加长并 !important；去掉重复的一段 ([#3278](https://github.com/MYTech-Co-LTD/platform-core/pull/3278), [3c41dc4](https://github.com/MYTech-Co-LTD/platform-core/commit/3c41dc4baa7146e4407e002bf6fb2835203f6e8a))
 - 【修复】data: publish-dims 取价面查重改哈希预筛并释放阶段行集，修复 125 万行 OOM ([#3276](https://github.com/MYTech-Co-LTD/platform-core/pull/3276), [e333e8a](https://github.com/MYTech-Co-LTD/platform-core/commit/e333e8a13b7decf333b3ca4821948b76054ded32))
