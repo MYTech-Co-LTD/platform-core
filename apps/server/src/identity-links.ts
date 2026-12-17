@@ -6,7 +6,7 @@
 //   · 服务（createIdentityLinks，Task 6）：设计稿 §2 的流程编排（自动匹配/人工修正），
 //     历史留痕（platform.audit action='identity.link.*'）在这里与状态变更**同一事务**落行。
 import type { Pool, PoolClient } from 'pg'
-import type { CasdoorClient } from '@platform/auth-core'
+import type { IdentityStore } from '@platform/auth-core'
 import { LinkError } from '@platform/sdk'
 import type { IdentityLinkView, IdentityLinks } from '@platform/sdk'
 import { resolveTenantIdByOrg } from './tenant-source'
@@ -213,11 +213,10 @@ export async function mutateLink(
 // store 层只管行状态；历史留痕在本层与状态变更**同一事务**落行（withTx——本仓事务壳的既有
 // 形状，照 admin.ts / migrate.ts，不新立仓级助手）。未经 withTx 的写不存在。
 //
-// 注入面：casdoorFor 只取 CasdoorClient 的 getUser/ensureUser 两个方法（真 client 或测试替身
-// 都满足）；SQL 一律白名单列 + 参数化，与 store 同规。
+// 注入面：identityFor 只取 IdentityStore 的 getUser（验户门）；SQL 一律白名单列 + 参数化，与 store 同规。
 
-/** 服务需要的 Casdoor 最小面（app.ts 传整只 CasdoorClient，结构上满足本 Pick）。 */
-type CasdoorLinkAdmin = Pick<CasdoorClient, 'getUser' | 'ensureUser'>
+/** 服务需要的身份存储最小面（2026-11-25 人裁后 ensureUser 不再使用，只留 getUser）。 */
+type IdentityLinkAdmin = Pick<IdentityStore, 'getUser'>
 
 /** 服务侧视图查询：与 store 的 ROW 是两个投影——视图带 created_at、不外泄完整 phone
  *  （出函数前过 maskPhone），故不复用 ROW（改它会动 store 七导出的返回形状）。 */
@@ -274,11 +273,11 @@ async function readLinkById(exec: SqlExecutor, org: string, id: number): Promise
 /** confirm/rebind 的验户门：目标账户必须真在 org 里（getUser null ⇒ LINK_TARGET_MISSING，
  *  handler 映 400）。服务不信任行上的 casdoor_name——人工输入的目标先验再写。 */
 async function assertUserExists(
-  casdoorFor: (org: string) => CasdoorLinkAdmin,
+  identityFor: (org: string) => IdentityLinkAdmin,
   org: string,
   name: string,
 ): Promise<void> {
-  const user = await casdoorFor(org).getUser(name)
+  const user = await identityFor(org).getUser(name)
   if (user === null) throw new LinkError('LINK_TARGET_MISSING')
 }
 
@@ -319,7 +318,7 @@ async function withTx<T>(pool: Pool, fn: (exec: SqlExecutor) => Promise<T>): Pro
 /** 宿主实现工厂：loader（Task 7）在装载期构造一次，注入各模块 ctx.identityLinks。 */
 export function createIdentityLinks(
   pool: Pool,
-  casdoorFor: (org: string) => CasdoorLinkAdmin,
+  identityFor: (org: string) => IdentityLinkAdmin,
 ): IdentityLinks {
   return {
     matchOnApplication: async (input) => {
@@ -398,7 +397,7 @@ export function createIdentityLinks(
         const row = await readLinkById(exec, org, id)
         if (row === null) throw new LinkError('LINK_NOT_FOUND')
         const target = casdoorName ?? row.casdoorName
-        await assertUserExists(casdoorFor, org, target)
+        await assertUserExists(identityFor, org, target)
         // 人工确认 ⇒ active + bound_via=manual（bound_via 记「这份 active 绑定怎么来的」）
         await mutateLink(exec, org, id, { status: 'active', casdoorName: target, boundVia: 'manual' })
         await writeAudit(exec, org, actor, 'identity.link.confirm', {
@@ -412,7 +411,7 @@ export function createIdentityLinks(
       await withTx(pool, async (exec) => {
         const row = await readLinkById(exec, org, id)
         if (row === null) throw new LinkError('LINK_NOT_FOUND')
-        await assertUserExists(casdoorFor, org, casdoorName)
+        await assertUserExists(identityFor, org, casdoorName)
         // 改绑即生效：换目标账户 + active（人工动作）
         await mutateLink(exec, org, id, { status: 'active', casdoorName, boundVia: 'manual' })
         await writeAudit(exec, org, actor, 'identity.link.rebind', {

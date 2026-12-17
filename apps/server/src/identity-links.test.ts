@@ -249,12 +249,21 @@ describe.skipIf(!dbUrl)('identity_link 读写层（真 PG）', () => {
   })
 })
 
-// Casdoor 替身：形状照 casdoor-client.ts 实测（getUser 回 {name,roles,isAdmin}、不存在返 null；
-// ensureUser 只传 5 字段、建号副作用由替身记录）。服务只依赖这两个方法。
-function fakeCasdoorFor(ensured: string[], missingUsers: string[] = []) {
+// 身份存储替身：getUser 回 IdentityAccount、不存在返 null。`ensureUser` 保留只为钉住
+// 「2026-11-25 人裁：未命中绝不建草稿户」——它一次都不该被调。
+function fakeIdentityFor(ensured: string[], missingUsers: string[] = []) {
   return (org: string) => ({
     getUser: async (name: string) =>
-      missingUsers.includes(name) ? null : { name, roles: [] as string[], isAdmin: false, isForbidden: false },
+      missingUsers.includes(name)
+        ? null
+        : {
+            name,
+            displayName: name,
+            roles: [] as string[],
+            isForbidden: false,
+            isPlatformAdmin: false,
+            wecomUserId: null,
+          },
     ensureUser: async (name: string) => {
       ensured.push(`${org}/${name}`)
     },
@@ -280,7 +289,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
       phone: '13700001111', boundVia: 'manual', status: 'active', sourceApprovalId: null,
     })
     const ensured: string[] = []
-    const svc = createIdentityLinks(pool, fakeCasdoorFor(ensured))
+    const svc = createIdentityLinks(pool, fakeIdentityFor(ensured))
     const r = await svc.matchOnApplication({
       org: 'm1', provider: 'wechat-oa', externalId: 'w-b', phone: '137 0000 1111', approvalId: 11,
     })
@@ -303,7 +312,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
       org: 'm2', provider: 'wecom', externalId: 'w-c2', casdoorName: 'cathy',
       phone: '13600002222', boundVia: 'auto', status: 'active', sourceApprovalId: null,
     })
-    const svc = createIdentityLinks(pool, fakeCasdoorFor([]))
+    const svc = createIdentityLinks(pool, fakeIdentityFor([]))
     const r = await svc.matchOnApplication({
       org: 'm2', provider: 'wechat-oa', externalId: 'w-n', phone: '13600002222', approvalId: 12,
     })
@@ -320,7 +329,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
   // 影子账户，真人因此有两个账户）。现在 casdoor_name 落 NULL = 尚未指向任何人，转人工指定。
   it('未命中 ⇒ **不建号**、pending、casdoor_name 为 NULL，返回 {state:"draft"}', async () => {
     const ensured: string[] = []
-    const svc = createIdentityLinks(pool, fakeCasdoorFor(ensured))
+    const svc = createIdentityLinks(pool, fakeIdentityFor(ensured))
     const r = await svc.matchOnApplication({
       org: 'm3', provider: 'wechat-oa', externalId: 'w-d', phone: '13500003333', approvalId: 13,
     })
@@ -339,7 +348,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
       phone: '13400004444', boundVia: 'auto', status: 'active', sourceApprovalId: 1,
     })
     const ensured: string[] = []
-    const svc = createIdentityLinks(pool, fakeCasdoorFor(ensured))
+    const svc = createIdentityLinks(pool, fakeIdentityFor(ensured))
     // 带不同的 phone/approvalId 再申请：active 是终态，不该被后续申请改写
     const r = await svc.matchOnApplication({
       org: 'm4', provider: 'wechat-oa', externalId: 'w-e', phone: '13300005555', approvalId: 99,
@@ -355,7 +364,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
 
   it('手机号无效 ⇒ 与未命中同族（draft+pending），phone 落 null', async () => {
     const ensured: string[] = []
-    const svc = createIdentityLinks(pool, fakeCasdoorFor(ensured))
+    const svc = createIdentityLinks(pool, fakeIdentityFor(ensured))
     const r = await svc.matchOnApplication({
       org: 'm5', provider: 'wechat-oa', externalId: 'w-f', phone: '010-1234', approvalId: 14,
     })
@@ -374,7 +383,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
       org, provider: 'wechat-oa', externalId: 'w-g', casdoorName: 'grace',
       phone: null, boundVia: null, status: 'pending', sourceApprovalId: 15,
     })
-    const svc = createIdentityLinks(pool, fakeCasdoorFor([], ['ghost']))
+    const svc = createIdentityLinks(pool, fakeIdentityFor([], ['ghost']))
 
     // confirm/rebind 先验户：目标账户在 Casdoor 不存在 ⇒ LINK_TARGET_MISSING，行不动
     await expect(svc.confirm(org, seeded.id, 'ghost')).rejects.toThrow('LINK_TARGET_MISSING')
@@ -443,7 +452,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
       org: 'm7', provider: 'wecom', externalId: 'w-i', casdoorName: 'jack',
       phone: null, boundVia: null, status: 'pending', sourceApprovalId: null,
     })
-    const svc = createIdentityLinks(pool, fakeCasdoorFor([]))
+    const svc = createIdentityLinks(pool, fakeIdentityFor([]))
     const own = await svc.describeOwn('m7', 'w-h')
     expect(own).toMatchObject({
       provider: 'wechat-oa', externalId: 'w-h', casdoorName: 'ivy',
@@ -470,7 +479,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
       org: 'm8', provider: 'wechat-oa', externalId: 'w-j', casdoorName: 'kate',
       phone: null, boundVia: null, status: 'pending', sourceApprovalId: null,
     })
-    const svc = createIdentityLinks(pool, fakeCasdoorFor([]))
+    const svc = createIdentityLinks(pool, fakeIdentityFor([]))
     await svc.confirm('m8', seeded.id, undefined, { actor: 'admin8' })
     await svc.rebind('m8', seeded.id, 'lily', { actor: 'admin9' })
     await svc.confirm('m8', seeded.id) // 缺省 opts ⇒ actor 回落 null（Task 6 既有形状不回归）
@@ -506,7 +515,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
       phone: '13200001111', boundVia: 'auto', status: 'revoked', sourceApprovalId: 1,
     })
     const ensured: string[] = []
-    const svc = createIdentityLinks(pool, fakeCasdoorFor(ensured))
+    const svc = createIdentityLinks(pool, fakeIdentityFor(ensured))
     const r = await svc.matchOnApplication({
       org: 'ff1', provider: 'wechat-oa', externalId: 'ff1-revoked', phone: '13200001111', approvalId: 21,
     })
@@ -546,7 +555,7 @@ describe.skipIf(!dbUrl)('IdentityLinks 服务（真 PG）', () => {
       org: 'ff3', provider: 'wechat-oa', externalId: 'ff3-multi', casdoorName: 'carol',
       phone: '13200003333', boundVia: 'auto', status: 'revoked', sourceApprovalId: 3,
     })
-    const svc = createIdentityLinks(pool, fakeCasdoorFor([]))
+    const svc = createIdentityLinks(pool, fakeIdentityFor([]))
     const r = await svc.matchOnApplication({
       org: 'ff3', provider: 'wechat-oa', externalId: 'ff3-multi', phone: '13200003333', approvalId: 23,
     })
