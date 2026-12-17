@@ -105,13 +105,16 @@ export class CasdoorIdentityStore implements IdentityStore {
   }
 
   /**
-   * 建号。两种 Casdoor 建号路径按「带不带企微 ID」分流：
-   *  · 带 → 通讯录同步的 ensureWecomUser（写企微字段、显示名、禁用态，写后回读）；
-   *  · 不带 → JIT 自动建号的 ensureUser（最小账号，显示名就是账号名——Casdoor 这条路不收显示名与禁用态）。
+   * 建号。两条 Casdoor 建号路径按 `via` 分流：
+   *  · `wecom-jit`（企微回调的自动建号）→ ensureUser：最小账号，显示名就是账号名。**不论带不带企微 ID**——
+   *    企微 ID 在这里是给平台源用的（ADR §4.5：自动建出的号账号名与企微 ID 都是 userid），
+   *    未切换时建号载荷必须与没有这个字段之前逐字节相同，所以不往 Casdoor 写；
+   *  · 带企微 ID 的其余来源（通讯录同步 `wecom-sync`）→ ensureWecomUser：写企微字段、显示名、禁用态，写后回读；
+   *  · 不带企微 ID 的其余来源 → ensureUser。
    * 幂等由调用方保证（先 getUser 判存在）；两条路径自己处理 add 竞态。
    */
   createUser(input: CreateAccountInput): Promise<void> {
-    if (input.wecomUserId !== undefined) {
+    if (input.via !== 'wecom-jit' && input.wecomUserId !== undefined) {
       return this.#client.ensureWecomUser(input.name, {
         wecom: input.wecomUserId,
         displayName: input.displayName,
