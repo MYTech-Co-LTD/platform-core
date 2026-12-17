@@ -27,8 +27,18 @@
 
     python3 /opt/lemeng-check-zero-row-rows.py [--days 3] [--baseline 30] [--books 3120,64188]
 
-退出码：0 = 无异常；1 = 至少一个数据集命中「最近连续 0 行」；2 = 依赖不可用。
-可 grep 字面量：`ZERO_ROW_STREAK` / `ZERO_ROW_DEP_FAILED` / `ZERO_ROW_OK`
+退出码：0 = 无异常；1 = 至少一个数据集命中「连续 0 行」或「逐日缺口」；2 = 依赖不可用。
+可 grep 字面量：`ZERO_ROW_STREAK` / `DAY_GAP` / `ZERO_ROW_DEP_FAILED` / `ZERO_ROW_OK`
+
+## 逐日缺口（2026-12-17，issue #3299）
+
+旧判据只看「最近 span 天窗口里有分区的天**全部** 0 行」——单日缺分区（或单日 0 行）不报。
+实测 12-10 山海 3120 `transfer_out` 整天缺分区（管线 merge 失败），相邻天有数据 ⇒ 一直
+`ZERO_ROW_OK`，直到门店提报关联不到才被发现（#3281/#3280）。
+
+现在对**密集日更源**（基线 30 天 ≥90% 天有数据）在成熟窗口 `recent[:-1]`（最后一天 = 昨天
+T-1，当晚 23:35 才采，不算）逐日要求行数 > 0：分区缺失(-1) 或 0 行 ⇒ `DAY_GAP` 判红并投
+`data_plane_probes`（一天就红）。稀疏源保持原「整窗 0 行」判据，不启用逐日缺口。
 """
 import argparse
 import json
@@ -190,7 +200,37 @@ def emit(rows: list[dict]) -> int:
     return failed
 
 
+def dense_day_gaps(recent, rows, base_days_with_data, base_total):
+    """密集日更源（基线 ≥90% 天有数据）的**逐日缺口**（纯函数，--self-test 钉住）。
+
+    成熟窗口 = recent[:-1]（最后一天 = 今天-1，当晚 23:35 才采；不算缺口）。
+    任一天行数 ≤ 0（-1 缺分区 / 0 行）⇒ 缺口。稀疏源（基线覆盖率 < 90%）返回 []（不启用）。
+    """
+    if base_total <= 0 or base_days_with_data * 10 < base_total * 9:
+        return []
+    return [d for d in recent[:-1] if rows.get(d, -1) <= 0]
+
+
+def self_test() -> int:
+    recent = ["2026-12-%02d" % d for d in range(5, 12)]  # 12-05..12-11（12-11 是 T-1）
+    ok = {d: 10 for d in recent}
+    assert dense_day_gaps(recent, ok, 30, 30) == []
+    # 单日缺分区（-1）⇒ 报
+    assert dense_day_gaps(recent, {**ok, "2026-12-10": -1}, 30, 30) == ["2026-12-10"]
+    # T-1 缺分区是正常（当晚才采）⇒ 不报
+    assert dense_day_gaps(recent, {**ok, "2026-12-11": -1}, 30, 30) == []
+    # 单日 0 行也报
+    assert dense_day_gaps(recent, {**ok, "2026-12-09": 0}, 30, 30) == ["2026-12-09"]
+    # 稀疏基线（<90%）不启用逐日缺口
+    assert dense_day_gaps(recent, {**ok, "2026-12-10": -1}, 26, 30) == []
+    assert dense_day_gaps(recent, {**ok, "2026-12-10": -1}, 0, 30) == []
+    print("SELFTEST_OK check-zero-row-days day_gap")
+    return 0
+
+
 def main() -> int:
+    if "--self-test" in sys.argv:
+        return self_test()
     ap = argparse.ArgumentParser()
     ap.add_argument("--days", type=int, default=3, help="最近几天连续为 0 判异常")
     ap.add_argument("--baseline", type=int, default=30, help="基线回看天数")
@@ -229,7 +269,8 @@ def main() -> int:
                 continue  # 本来就没数据（如业务无退货），不报
             # 稀疏数据集（客户费用/报损这类事件驱动的）基线覆盖率天然低，
             # 连续 3 天 0 行可能只是「真没单」⇒ 阈值提到 7 天；密集数据集维持 3 天。
-            need = a.days if len(base_days) >= (len(base) * 9 // 10) else max(7, a.days)
+            dense = len(base_days) >= (len(base) * 9 // 10)
+            need = a.days if dense else max(7, a.days)
             if len(recent) < need:
                 continue
             zeros = [d for d in recent if r.get(d, -1) == 0]
@@ -253,6 +294,28 @@ def main() -> int:
                     "detail": ("zero_days=%s missing_days=%s baseline=%d/%d "
                                "hint=请求字段被拒(10001) 或 响应字段改名(契约拒写)")
                               % (",".join(zeros), ",".join(missing) or "-", len(base_days), len(base)),
+                })
+                continue
+            # 逐日缺口（2026-12-17，#3299）：密集日更源在成熟窗口内任一天缺分区(-1)或 0 行 ⇒ 判红。
+            gaps = dense_day_gaps(recent, r, len(base_days), len(base))
+            if gaps:
+                bad += 1
+                states = ",".join(
+                    "%s:%s" % (d, "missing" if r.get(d, -1) < 0 else "zero") for d in gaps
+                )
+                print(
+                    "DAY_GAP dataset=%s book=%s gap_days=%s baseline_days_with_data=%d/%d"
+                    " hint=单日缺分区/0 行：查该日 L0 run 是否全失败（merge/契约）"
+                    % (name, book, states, len(base_days), len(base))
+                )
+                alerts.append({
+                    "probe": "zero-row",
+                    "check": "day_gap:%s:%s" % (name, book),
+                    "verdict": "ERR",
+                    "mode": "advisory",
+                    "detail": ("gap_days=%s baseline=%d/%d "
+                               "hint=单日缺分区/0 行：查该日 L0 run 是否全失败（merge/契约）")
+                              % (states, len(base_days), len(base)),
                 })
 
     if bad == 0:

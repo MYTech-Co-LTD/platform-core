@@ -8,7 +8,8 @@
 //
 // 判据本体已经数据面化（#2590）：不再 `docker exec` 进 pg_duckdb，改走 DSN（DATA_WAREHOUSE_URL）；
 // 判红行投 `data_plane_probes`（桥→企微）。本壳不改判定、不改退出码语义：
-//   0 = 无异常 / 1 = 至少一个数据集命中「最近连续 0 行」/ 2 = 依赖不可用。
+//   0 = 无异常 / 1 = 至少一个数据集命中「连续 0 行」或「逐日缺口」/ 2 = 依赖不可用。
+// 2026-12-17（#3299）：判据本体补「密集日更源逐日缺口」——单日缺分区/0 行也判红（DAY_GAP）。
 import { spawnSync } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 
