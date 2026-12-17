@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.453.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.453.1...v0.453.2) - 2026-12-17
+- 【修复】goals: 目标看板真机核对三处订正——比率卡卡面的「计算过程」、配送毛利误染色、层级表多一个「+」 ([#3271](https://github.com/MYTech-Co-LTD/platform-core/pull/3271), [375af45](https://github.com/MYTech-Co-LTD/platform-core/commit/375af45f666650e1f76915b475bf887ced013b49))
+
+
 ## [0.453.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.453.0...v0.453.1) - 2026-12-16
 - 【修复】goals: 看板标题规则变更时先按 id 改名再 upsert，不再按新标题新建第二张 ([#3269](https://github.com/MYTech-Co-LTD/platform-core/pull/3269), [2cb642b](https://github.com/MYTech-Co-LTD/platform-core/commit/2cb642b9aec1855f454fcb2eaa2efa7667906ed0))
 
