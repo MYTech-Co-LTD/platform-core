@@ -511,6 +511,51 @@ describe.skipIf(!dbUrl)('loadModules', INTEGRATION_SUITE, () => {
     expect((await runtime.enabledFor(tenantId)).has('fixturemod')).toBe(false)
   })
 
+  it('★ 身份源=platform：订阅只认显式 enabled=true（无行=未启用）；不向 Casdoor 供给权限码、不调它的订阅源', async () => {
+    cleanupModules.push('strictsubmod')
+    const acme = await pool.query<{ id: number }>(
+      "select id from platform.tenant where slug = 'acme'",
+    )
+    const tenantId = acme.rows[0]!.id
+
+    const modulesDir = await newModulesDir()
+    await writeModule(modulesDir, 'strictsubmod', {
+      'manifest.yaml': manifestYaml('strictsubmod'),
+      'index.ts': indexTs('strictsubmod', 'strictsubmod:view'),
+    })
+
+    let casdoorCalls = 0
+    const casdoorFor = () => {
+      casdoorCalls += 1
+      return {
+        upsertPermissions: async () => { casdoorCalls += 1 },
+        listSubscriptions: async () => { casdoorCalls += 1; return [] },
+      } as unknown as CasdoorClient
+    }
+    // 即使旧变量说 casdoor，身份源=platform 时也以平台库显式启用为准（ADR §4.6 一个开关管两件事）
+    const runtime = await loadModules(modulesDir, {
+      pool, casdoorFor, identitySource: 'platform', subscriptionSource: 'casdoor',
+    })
+
+    expect(casdoorCalls).toBe(0) // 平台源：不供给、不读 Casdoor 订阅
+    expect((await runtime.enabledFor(tenantId)).has('strictsubmod')).toBe(false) // 无行 = 未启用
+
+    await pool.query(
+      `insert into platform.tenant_module(tenant_id, module_id, enabled)
+       values ($1, 'strictsubmod', true)
+       on conflict (tenant_id, module_id) do update set enabled = true`,
+      [tenantId],
+    )
+    expect((await runtime.enabledFor(tenantId)).has('strictsubmod')).toBe(true)
+
+    await pool.query(
+      `update platform.tenant_module set enabled = false
+        where tenant_id = $1 and module_id = 'strictsubmod'`,
+      [tenantId],
+    )
+    expect((await runtime.enabledFor(tenantId)).has('strictsubmod')).toBe(false)
+  })
+
   it('权限码供给到每个租户各自的 org（写侧遍历 platform.tenant，不依赖任何 env）', async () => {
     cleanupModules.push('orgmod')
     const modulesDir = await newModulesDir()
