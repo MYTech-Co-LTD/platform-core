@@ -33,6 +33,7 @@ import {
 } from '../org-store'
 import {
   fetchWecomSnapshot,
+  orgSyncCreateUserInput,
   runOrgSync,
   snapshotFromCasdoor,
   OrgSyncError,
@@ -442,14 +443,7 @@ export function adminRoutes(deps: AdminRoutesDeps): Hono<TenantEnv & SessionEnv>
       const result = await runOrgSync(deps.pool, t.id, snapshot, {
         dryRun, casdoorNames, source,
         // 企微有 / 身份库无 ⇒ 自动建号（issue #1847）；未激活/禁用/退出 ⇒ 建号即 isForbidden。
-        // via='wecom-sync'：casdoor 源下适配器走 ensureWecomUser，载荷与改前一致。
-        createUser: async (u) => store.createUser({
-          name: u.userName,
-          displayName: u.displayName ?? undefined,
-          wecomUserId: u.userName,
-          isForbidden: u.status !== null && u.status !== 1,
-          via: 'wecom-sync',
-        }),
+        createUser: async (u) => store.createUser(orgSyncCreateUserInput(u)),
       })
       await writeAudit(deps.pool, t.id, actor, 'admin.org-sync', { source, ...result })
       return c.json(result)

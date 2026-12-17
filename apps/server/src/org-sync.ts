@@ -339,6 +339,23 @@ export interface SyncResult extends OrgSyncPlan {
   usersCreated: string[]
 }
 
+/**
+ * 企微通讯录同步的「自动建号」入参（`POST /org-sync` 与 `scripts/org-sync-all.mjs` 共用）：
+ * 账号名与企微 ID 都是企微 userid；非激活/禁用/退出态 ⇒ 建号即禁用（issue #1847）。
+ * `via: 'wecom-sync'` 让 casdoor 源适配器走 ensureWecomUser（载荷与改前一致）。
+ */
+export function orgSyncCreateUserInput(
+  u: { userName: string; displayName: string | null; status: number | null },
+) {
+  return {
+    name: u.userName,
+    displayName: u.displayName ?? undefined,
+    wecomUserId: u.userName,
+    isForbidden: u.status !== null && u.status !== 1,
+    via: 'wecom-sync' as const,
+  }
+}
+
 export async function runOrgSync(
   pool: Pool,
   tenantId: number,
