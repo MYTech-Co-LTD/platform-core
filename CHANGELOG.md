@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.455.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.455.1...v0.455.2) - 2026-12-17
+- 【修复】data: console 告警文件形状门禁与 console_drift 覆盖 alerts/owners——修 3120 原生告警哑 20 天 ([#3296](https://github.com/MYTech-Co-LTD/platform-core/pull/3296), [cb58b02](https://github.com/MYTech-Co-LTD/platform-core/commit/cb58b02e722b671fdbc4167aa17c9e3317431c50))
+
+
 ## [0.455.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.455.0...v0.455.1) - 2026-12-17
 - 【修复】goals: 目标看板标题改为老系统的「<月>月经营指标」，不读方案 label ([#3295](https://github.com/MYTech-Co-LTD/platform-core/pull/3295), [2074ae1](https://github.com/MYTech-Co-LTD/platform-core/commit/2074ae1dd664d8b17c61fa981879b1591330022f))
 - 【修复】data: 取价面做到 T-1——调出/批发首轮提前到 08 点档 + publish_dims 增 08:43 轮 ([#3293](https://github.com/MYTech-Co-LTD/platform-core/pull/3293), [12b1d5f](https://github.com/MYTech-Co-LTD/platform-core/commit/12b1d5f62538498bc49de61140471a6be668f392))
