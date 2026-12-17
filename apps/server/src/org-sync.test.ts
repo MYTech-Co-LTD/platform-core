@@ -10,7 +10,7 @@ import { runMigrations } from './migrate'
 import { seedDemo } from './seed'
 import {
   applySnapshot, assertSnapshotViable, fetchWecomSnapshot, runOrgSync,
-  snapshotFromCasdoor, OrgSyncError, type OrgSnapshot,
+  snapshotFromCasdoor, orgSyncCreateUserInput, OrgSyncError, type OrgSnapshot,
 } from './org-sync'
 import { countNodes, listNodes, membersOf, memberCounts, orgTreeOf } from './org-store'
 
@@ -317,5 +317,20 @@ d('org-sync（企微组织 → 平台 org 表）', () => {
       'select user_name, role from platform.org_role_binding where tenant_id=$1', [tenantId])
     expect(rows).toEqual([{ user_name: 'dept-admin', role: 'dept_admin' }])
     await pool.query('delete from platform.org_role_binding where tenant_id = $1', [tenantId])
+  })
+})
+
+// ── 身份自持 P3b：runOrgSync 建号入参（admin 路由与 org-sync-all 共用）──
+describe('orgSyncCreateUserInput', () => {
+  it('企微用户 → CreateAccountInput：wecomUserId=账号名、via=wecom-sync、非激活态即 isForbidden', () => {
+    expect(orgSyncCreateUserInput({ userName: 'u1', displayName: '张三', status: 1 })).toEqual({
+      name: 'u1', displayName: '张三', wecomUserId: 'u1', isForbidden: false, via: 'wecom-sync',
+    })
+    expect(orgSyncCreateUserInput({ userName: 'u2', displayName: null, status: 2 })).toEqual({
+      name: 'u2', displayName: undefined, wecomUserId: 'u2', isForbidden: true, via: 'wecom-sync',
+    })
+    expect(orgSyncCreateUserInput({ userName: 'u3', displayName: null, status: null })).toEqual({
+      name: 'u3', displayName: undefined, wecomUserId: 'u3', isForbidden: false, via: 'wecom-sync',
+    })
   })
 })

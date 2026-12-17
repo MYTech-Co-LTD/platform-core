@@ -43,13 +43,39 @@ export function sameMembers(a, b) {
   return b.every((x) => set.has(x.replace(/^[^/]+\//, '')))
 }
 
+/**
+ * 把一个 org 的收件箱读者角色对齐到「全部 active 账号」并挂上 notify:inbox（IdentityStore 版）。
+ * @param {any} store IdentityStore
+ * @param {string} org
+ * @param {'casdoor' | 'platform'} identitySource
+ */
+export async function syncInboxRole(store, org, identitySource) {
+  /** @type {Array<{ code: string }>} */
+  const grants = await store.getGrants()
+  // platform 源没有权限码目录表（ADR §4.2：全集来自 manifest）；casdoor 源保持「码不存在就报错」
+  if (identitySource === 'casdoor' && !grants.some((g) => g.code === PERMISSION_CODE)) {
+    throw new Error(`权限码 ${PERMISSION_CODE} 不存在（模块未装载？）`)
+  }
+  await store.createRole({ name: ROLE_NAME, displayName: '收件箱读者（全员）' })
+  const desired = desiredRoleMembers(await store.listUsers(), org)
+  /** @type {Array<{ name: string, users?: string[] }>} */
+  const roles = await store.listRoles()
+  const current = roles.find((r) => r.name === ROLE_NAME)?.users ?? []
+  const changed = !sameMembers(current, desired)
+  if (changed) await store.setRoleMembers(ROLE_NAME, desired)
+  await store.grantToRole(PERMISSION_CODE, ROLE_NAME)
+  return { org, members: desired.length, changed }
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const url = process.env.DATABASE_URL
   if (!url) {
     console.error('notify-inbox-role-sync: 缺 DATABASE_URL（从 openship 项目 env 取，勿 SSH 读机器状态）')
     process.exit(2)
   }
-  if (!process.env.CASDOOR_URL || !process.env.CASDOOR_ADMIN_USER || !process.env.CASDOOR_ADMIN_PWD) {
+  const { resolveScriptIdentitySource, scriptIdentityStoreFromEnv } = await import('./identity-store-from-env.mjs')
+  const identitySource = await resolveScriptIdentitySource()
+  if (identitySource === 'casdoor' && (!process.env.CASDOOR_URL || !process.env.CASDOOR_ADMIN_USER || !process.env.CASDOOR_ADMIN_PWD)) {
     console.error('notify-inbox-role-sync: 缺 CASDOOR_URL / CASDOOR_ADMIN_USER / CASDOOR_ADMIN_PWD')
     process.exit(2)
   }
@@ -57,33 +83,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const { Pool } = createRequire(import.meta.url)('pg')
   const pool = new Pool({ connectionString: url })
   try {
-    // 跨包相对引用：scripts/ 测试与 ops 脚本的既有写法（同 notify-preflight）。
-    const { CasdoorClient } = await import('../packages/auth-core/src/public.ts')
+    const { identityFor } = await scriptIdentityStoreFromEnv({ pool })
     const { rows } = await pool.query('select casdoor_org from platform.tenant order by id')
 
     let failed = 0
     const out = []
     for (const { casdoor_org: org } of rows) {
-      const client = new CasdoorClient({
-        origin: String(process.env.CASDOOR_URL),
-        clientId: process.env.CASDOOR_CLIENT_ID ?? '',
-        clientSecret: process.env.CASDOOR_CLIENT_SECRET ?? '',
-        org,
-        adminUser: String(process.env.CASDOOR_ADMIN_USER),
-        adminPwd: String(process.env.CASDOOR_ADMIN_PWD),
-      })
       try {
-        const perms = await client.getPermissions()
-        if (!perms.some((p) => (p.resources ?? []).includes(PERMISSION_CODE))) {
-          throw new Error(`权限码 ${PERMISSION_CODE} 不存在（模块未装载？）`)
-        }
-        await client.createRole({ name: ROLE_NAME, displayName: '收件箱读者（全员）' })
-        const desired = desiredRoleMembers(await client.listUsers(), org)
-        const current = (await client.listRoles()).find((r) => r.name === ROLE_NAME)?.users ?? []
-        const changed = !sameMembers(current, desired)
-        if (changed) await client.setRoleMembers(ROLE_NAME, desired)
-        await client.grantPermissionToRole(PERMISSION_CODE, ROLE_NAME)
-        out.push({ org, members: desired.length, changed })
+        out.push(await syncInboxRole(identityFor(org), org, identitySource))
       } catch (e) {
         failed++
         out.push({ org, error: e instanceof Error ? e.message : String(e) })

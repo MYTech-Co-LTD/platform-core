@@ -61,21 +61,25 @@ async function main(argv) {
     console.error('org-sync-all: 缺 DATABASE_URL')
     return 2
   }
-  const missing = ['CASDOOR_URL', 'CASDOOR_ADMIN_USER', 'CASDOOR_ADMIN_PWD']
-    .filter((k) => !process.env[k])
-  if (missing.length > 0) {
-    // Casdoor 用于 usersNotInCasdoor 清单与自动建号；缺凭据时**不猜**（否则每个租户都会把全员列为待建）。
-    console.error(`org-sync-all: 缺 ${missing.join(' / ')}`)
-    return 2
+  const { resolveScriptIdentitySource, scriptIdentityStoreFromEnv } = await import('./identity-store-from-env.mjs')
+  const identitySource = await resolveScriptIdentitySource()
+  if (identitySource === 'casdoor') {
+    const missing = ['CASDOOR_URL', 'CASDOOR_ADMIN_USER', 'CASDOOR_ADMIN_PWD']
+      .filter((k) => !process.env[k])
+    if (missing.length > 0) {
+      // Casdoor 用于 usersNotInCasdoor 清单与自动建号；缺凭据时**不猜**（否则每个租户都会把全员列为待建）。
+      console.error(`org-sync-all: 缺 ${missing.join(' / ')}`)
+      return 2
+    }
   }
 
   const { createRequire } = await import('node:module')
   const { Pool } = createRequire(new URL('../apps/server/package.json', import.meta.url))('pg')
-  const { fetchWecomSnapshot, runOrgSync, OrgSyncError } = await import('../apps/server/src/org-sync.ts')
+  const { fetchWecomSnapshot, runOrgSync, orgSyncCreateUserInput, OrgSyncError } = await import('../apps/server/src/org-sync.ts')
   const { syncCredential } = await import('../apps/server/src/org-sync-credential.ts')
-  const { CasdoorClient } = await import('../packages/auth-core/src/public.ts')
 
   const pool = new Pool({ connectionString: databaseUrl })
+  const { identityFor } = await scriptIdentityStoreFromEnv({ pool, application: process.env.CASDOOR_APPLICATION })
   let failed = 0
   try {
     const { rows } = await pool.query(
@@ -107,29 +111,15 @@ async function main(argv) {
       }
 
       try {
-        const cas = new CasdoorClient({
-          origin: process.env.CASDOOR_URL,
-          clientId: process.env.CASDOOR_CLIENT_ID ?? '',
-          clientSecret: process.env.CASDOOR_CLIENT_SECRET ?? '',
-          org,
-          // 与 POST /org-sync 的租户 casdoorFactory 一致：建号的 signupApplication 用租户 application；
-          // 未配置时 CasdoorClient 内部回落 app-built-in（不要传空串——空串不是 nullish，会绕过回落）。
-          application: process.env.CASDOOR_APPLICATION,
-          adminUser: process.env.CASDOOR_ADMIN_USER,
-          adminPwd: process.env.CASDOOR_ADMIN_PWD,
-        })
-        const casdoorNames = new Set((await cas.listUsers()).map((u) => u.name))
+        const store = identityFor(org)
+        const casdoorNames = new Set((await store.listUsers()).map((u) => u.name))
         const snapshot = await fetchWecomSnapshot(cred)
         const result = await runOrgSync(pool, t.id, snapshot, {
           dryRun: !apply,
           casdoorNames,
           source: 'wecom',
-          // 企微有 / Casdoor 无 ⇒ 自动建号（issue #1847）；未激活/禁用/退出 ⇒ 建号即 isForbidden。
-          createUser: async (u) => cas.ensureWecomUser(u.userName, {
-            wecom: u.userName,
-            displayName: u.displayName,
-            forbidden: u.status !== null && u.status !== 1,
-          }),
+          // 企微有 / 身份库无 ⇒ 自动建号（issue #1847）；未激活/禁用/退出 ⇒ 建号即 isForbidden。
+          createUser: async (u) => store.createUser(orgSyncCreateUserInput(u)),
         })
         await writeAudit({ source: 'wecom', dryRun: !apply, ...result })
         console.log(formatResult(org, result))

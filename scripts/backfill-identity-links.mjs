@@ -4,14 +4,14 @@
 // backfill-identity-links.mjs — 存量员工身份绑定回填（账户统一 Phase 1 · Task 11）
 // 用法：DATABASE_URL=postgresql://… npx tsx scripts/backfill-identity-links.mjs [--apply]
 //
-//   默认 dry-run：读源 + 读现有绑定 + 打印计划，【零写入、零 Casdoor 调用】；确认无误再加
+//   默认 dry-run：读源 + 读现有绑定 + 打印计划，【零写入、零身份存储调用】；确认无误再加
 //   --apply 真跑。幂等可重跑：同号重跑产出同一计划；已写的行走「跳过」分支不再改写。
 //
 //   源：aftersales.employee（approve_status='approved' 且手机号有效才回填；无有效手机号 →
 //   invalid 清单转人工；非 approved 全忽略）。
 //   写：platform.identity_link —— provider='wechat-oa'、status='active'、bound_via='manual'、
 //   casdoor_name=open_id（与 matchOnApplication 草稿路径同口径：Casdoor user 名 = external_id）；
-//   写前逐条 ensureUser(openId)（getUser 已存在则跳过——ensureUser 的幂等由调用方保证）。
+//   写前逐条确认身份存储有该账号：getUser 不存在则 createUser({ name: openId, via: 'cli' })（身份自持 P3b）。
 //   留痕（I-2 终审修复）：--apply 完成后落一行 run 级 platform.audit（action=
 //   'identity.link.backfill'、actor='backfill-script'、detail 带 org/计数；dry-run 不写）——
 //   批次与人工确认的区分靠这行 audit，行级 bound_via 保持 'manual' 语义不动。
@@ -153,28 +153,23 @@ function bindLine(b, extra = '') {
 }
 
 /**
- * casdoorFor 工厂：CASDOOR_* env 齐全 → 真 CasdoorClient（每 org 一只，照 provision-tenant
- * 的构造）；缺失 → 【假 casdoorFor 演练模式】（getUser 恒 null、ensureUser 空操作并响亮
- * 提示）——本地无真 Casdoor 时 --apply 也能全链路演练 identity_link 写入，但行会指向不存在
- * 的 Casdoor 账号（生产真跑必须配 env）。
+ * 身份存储工厂（身份自持 P3b）：按 PLATFORM_IDENTITY_SOURCE 装配（platform → 平台库；
+ * casdoor → Casdoor 适配器）。casdoor 源且未配 CASDOOR_URL → 【假身份存储演练模式】
+ * （getUser 恒 null、createUser 空操作并响亮提示）——本地无真 Casdoor 时 --apply 也能全链路
+ * 演练 identity_link 写入，但行会指向不存在的 Casdoor 账号（生产真跑必须配 env）。
  */
-async function makeCasdoorFor() {
-  const url = process.env.CASDOOR_URL
-  if (!url) {
-    console.log('[backfill] ⚠️ 未配 CASDOOR_URL：--apply 用【假 casdoorFor】演练——ensureUser 空操作，'
+async function makeIdentityFor(pool) {
+  const { resolveScriptIdentitySource, scriptIdentityStoreFromEnv } = await import('./identity-store-from-env.mjs')
+  const source = await resolveScriptIdentitySource()
+  if (source === 'casdoor' && !process.env.CASDOOR_URL) {
+    console.log('[backfill] ⚠️ 未配 CASDOOR_URL：--apply 用【假身份存储】演练——createUser 空操作，'
       + 'identity_link 将指向不存在的 Casdoor 账号（生产真跑必须配 CASDOOR_* env）')
-    return () => ({ getUser: async () => null, ensureUser: async () => {} })
+    return () => ({ getUser: async () => null, createUser: async () => {} })
   }
-  const { CasdoorClient } = await import('../packages/auth-core/src/public.ts')
-  const orgNames = new Set()
-  return (orgName) => {
-    orgNames.add(orgName)
-    return new CasdoorClient({
-      origin: url,
-      clientId: process.env.CASDOOR_CLIENT_ID ?? 'x', clientSecret: process.env.CASDOOR_CLIENT_SECRET ?? 'x',
-      org: orgName, adminUser: process.env.CASDOOR_ADMIN_USER, adminPwd: process.env.CASDOOR_ADMIN_PWD,
-    })
-  }
+  const { identityFor } = await scriptIdentityStoreFromEnv({
+    pool, clientIdFallback: 'x', clientSecretFallback: 'x',
+  })
+  return identityFor
 }
 
 /** 失败信息脱敏：pg/驱动报错文案若回显了参数值，先把手机号原文换成掩码再进日志。 */
@@ -227,19 +222,19 @@ async function main() {
     console.log(`[backfill] 计划：写 ${toWrite} / 跳过 ${skips.length}（active/revoked/disputed 不碰）`)
     for (const s of skips) console.log(`  skip ${bindLine(s, `（原状态 ${s.status}）`)}`)
     if (!apply) {
-      console.log('[backfill] dry-run（默认）：以上为计划，零写入、零 Casdoor 调用。确认后加 --apply 真跑。')
+      console.log('[backfill] dry-run（默认）：以上为计划，零写入、零身份存储调用。确认后加 --apply 真跑。')
       return
     }
-    // ④ --apply：逐条 ensureUser → upsert；单条失败收集续跑（不中断整批）
-    const casdoorFor = await makeCasdoorFor()
+    // ④ --apply：逐条确认账号存在（缺则 createUser）→ upsert；单条失败收集续跑（不中断整批）
+    const identityFor = await makeIdentityFor(pool)
     let written = 0
     const failures = []
     for (const b of plan.binds) {
       const st = statusByKey.get(`${b.org}\u0000${b.openId}`) ?? null
       if (!shouldBackfillWrite(st)) continue
       try {
-        const cas = casdoorFor(b.org)
-        if ((await cas.getUser(b.openId)) === null) await cas.ensureUser(b.openId) // 已存在则跳过建号
+        const store = identityFor(b.org)
+        if ((await store.getUser(b.openId)) === null) await store.createUser({ name: b.openId, via: 'cli' }) // 已存在则跳过建号
         await pool.query(UPSERT_SQL, [b.org, b.openId, b.phone])
         written++
         console.log(`  ✓ ${bindLine(b)}`)
