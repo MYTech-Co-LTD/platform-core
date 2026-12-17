@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.455.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.454.1...v0.455.0) - 2026-12-17
+- 【新增】aftersales: 结算行 MO 按批次拆行，选单按批次挑（对齐无极） ([#3282](https://github.com/MYTech-Co-LTD/platform-core/pull/3282), [25ebd85](https://github.com/MYTech-Co-LTD/platform-core/commit/25ebd85f2dacc8ee1f6cde89537d44a5d9f3e9dd))
+
+
 ## [0.454.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.454.0...v0.454.1) - 2026-12-17
 - 【修复】data: 调出单管线加逐页投影——修未申报列空数组致页间类型推断分叉、merge 失败 ([#3280](https://github.com/MYTech-Co-LTD/platform-core/pull/3280), [df4e56c](https://github.com/MYTech-Co-LTD/platform-core/commit/df4e56c3b333c4fe1cba33483af5a53c26e35790))
 
