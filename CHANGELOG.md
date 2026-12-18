@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.458.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.457.0...v0.458.0) - 2026-12-18
+- 【新增】aftersales: 员工门店数取消 50 家上限，移动端门店分批取回不再截断 ([#3312](https://github.com/MYTech-Co-LTD/platform-core/pull/3312), [7b15de5](https://github.com/MYTech-Co-LTD/platform-core/commit/7b15de58d4775cf359dca710c95ef2b07c401968))
+
+
 ## [0.457.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.456.1...v0.457.0) - 2026-12-18
 - 【新增】aftersales: 处理弹窗补报损原因与出库时间，修关联订单读侧派生 ([#3308](https://github.com/MYTech-Co-LTD/platform-core/pull/3308), [93feed2](https://github.com/MYTech-Co-LTD/platform-core/commit/93feed2d49b6d1c31181d5a099a601e7ea4f041e))
 
