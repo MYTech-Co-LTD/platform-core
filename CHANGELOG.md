@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.459.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.458.0...v0.459.0) - 2026-12-18
+- 【新增】aftersales: 独立账套客户登记为售后提报主体（外部客户门店） ([#3314](https://github.com/MYTech-Co-LTD/platform-core/pull/3314), [35147af](https://github.com/MYTech-Co-LTD/platform-core/commit/35147af63db7571a281ed06b77f8201aa293967a))
+
+
 ## [0.458.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.457.0...v0.458.0) - 2026-12-18
 - 【新增】aftersales: 员工门店数取消 50 家上限，移动端门店分批取回不再截断 ([#3312](https://github.com/MYTech-Co-LTD/platform-core/pull/3312), [7b15de5](https://github.com/MYTech-Co-LTD/platform-core/commit/7b15de58d4775cf359dca710c95ef2b07c401968))
 
