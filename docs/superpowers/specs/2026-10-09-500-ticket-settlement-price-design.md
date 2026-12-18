@@ -94,6 +94,9 @@ create index data_dim_settlement_order_line_store_idx
   > **批次行**（同一 grade 跨多批次时按批次拆行，`lot_no` 单值，`line_key` 追加批次哈希）；无极里
   > 每个批次是一条数据，门店选单时按批次挑。旧版「与 012 一样把批次并到 grade 行、本面沿用其结果行」
   > 作废。旧工单仍是建单时冻结的快照，不回填。
+  > **订正（2026-12-18，`2026-12-18-ticket-dialog-reason-outbound-time-design.md`，#3307）**：面表加可空列
+  > `order_out_time text` = **源单审核时间**（MO `max(t.audit_time)` / WO `max(w.audit_time)`；迁移 062；
+  > 人裁口径「出库时间 = 审核时间」）。同批加的展示列还有 `lot_no` / `item_unit`（迁移 059）。
 - 只收 **state_code=3（已审）且 money>0** 的行（沿用 012/013 发布判据；赠品行无结算价不进面）。
 - `order_no` 空间 MO*/WO* 天然不相交，PK 不需要 source；source 列仅作展示与审计。
 - 幂等：发布侧 delete 后整批 insert（现有模式）；迁移 drop 重建（首建无消费方）。
@@ -147,6 +150,15 @@ create table data.client_store_override (
 ticket 迁移（并入 #500 的自然键化迁移段）：`settlement_source / settlement_order_no /
 settlement_item_code / settlement_line_key / settlement_price_minor / settlement_bizday`（六列）。
 退款等金额计算（#481 验收②）改读冻结价——票面金额有源、可审计、不随后续调价漂移。
+
+**读侧关联与派生（2026-12-18，#3307）**——冻结纪律只保金额依据，下面两件**读时算、不落工单列**：
+
+- **出库时间**：管理端 `GET /tickets/:id` 按冻结自然键 (org, settlement_order_no, settlement_item_code,
+  settlement_line_key) 左联取价面，带出 `settlement_out_time` = 面列 `order_out_time`；联不到行 ⇒ `null`
+  （弹窗显示「—」）。读侧关联让存量工单免回填，也不引入「面列未发布就建单」的部署先后序。
+- **关联订单**：#500 起单号在 `settlement_order_no`、`related_order` 不再写入 ⇒ 读侧一律
+  `coalesce(nullif(settlement_order_no, ''), related_order)`（列表 / 详情 / 导出 / 搜索 / 访客两端），
+  `related_order` 只为无极导入的历史行保值。
 
 ### 6.3 与 #500 原范围的关系
 
