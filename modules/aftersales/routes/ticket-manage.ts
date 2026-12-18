@@ -16,7 +16,7 @@ import { listDict } from '../domain/dictionary'
 // 避免与管理端/访客端两份实现静默漂移（见 context.ts 的 parsePageParam 注释）。
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, parseIdParam, parsePageParam , consoleBaseUrl} from './context'
 import {
-  brandExists, levelExists, parseTicketFilters, ticketWhere, UNCLASSIFIED_BRAND, UNLEVELED_LEVEL,
+  brandExists, levelExists, parseTicketFilters, ticketWhere, RELATED_ORDER_SQL, UNCLASSIFIED_BRAND, UNLEVELED_LEVEL,
 } from './ticket-query'
 import type { ModuleHono, RouteCtx } from './context'
 
@@ -114,7 +114,7 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
       `select id, code, product_id, product_name, store_id, store_name,
               product_code, store_code,
               damage_quantity, status, amount_type, amount_minor, refund_ratio,
-              operator, remark, opinion, related_order, arrival_at, created_at, processed_at,
+              operator, remark, opinion, ${RELATED_ORDER_SQL} as related_order, arrival_at, created_at, processed_at,
               watermark_at::text as watermark_at,
               -- 提报规范性（2026-11-28）：**仅管理端**读取；guest 接口的显式列清单不含它
               submission_quality,
@@ -314,14 +314,21 @@ export function registerTicketManage(r: ModuleHono, ctx: RouteCtx): void {
               settlement_source, settlement_order_no, settlement_item_code, settlement_line_key,
               settlement_price_minor, settlement_bizday, settlement_lot_no, settlement_unit,
               status, amount_type, amount_minor, refund_ratio,
-              operator, remark, opinion, related_order, arrival_at, created_at, processed_at,
+              operator, remark, opinion, ${RELATED_ORDER_SQL} as related_order, arrival_at, created_at, processed_at,
               watermark_at::text as watermark_at, store_affiliation,
               submission_quality, loss_category_code, loss_category_name,
               brand_code, brand_name, brand_source, brand_origin,
               store_level_code, store_level_name, store_level_source,
               round(damage_quantity * coalesce(settlement_price_minor, basic_unit_price_minor))::bigint
-                as damage_amount_minor
-         from aftersales.ticket where org = $1 and id = $2`,
+                as damage_amount_minor,
+              -- 出库时间（#3307）：按工单冻结的自然键读侧关联取价面（面列 order_out_time = 源单审核时间）。
+              -- 面里没有该行（或未发布）⇒ null，前端显示「—」。不落工单列（不是金额依据，见 spec §3.3）。
+              (select l.order_out_time
+                 from data.dim_settlement_order_line l
+                where l.org = t.org and l.order_no = t.settlement_order_no
+                  and l.item_code = t.settlement_item_code and l.line_key = t.settlement_line_key)
+                as settlement_out_time
+         from aftersales.ticket t where t.org = $1 and t.id = $2`,
       [org, id],
     )
     const row = res.rows[0]
@@ -611,6 +618,10 @@ export function normalizeTicketRow(row: Record<string, unknown>): Record<string,
     settlementUnit: row.settlement_unit === undefined
       ? undefined
       : (row.settlement_unit === null ? null : String(row.settlement_unit)),
+    // 出库时间（#3307）：snake_case 随 `...row` 透出；camelCase 供 console 直读。
+    settlementOutTime: row.settlement_out_time === undefined
+      ? undefined
+      : (row.settlement_out_time === null ? null : String(row.settlement_out_time)),
   }
 }
 

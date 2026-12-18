@@ -8,6 +8,7 @@ import { loadAttachments, normalizeTicketRow } from './ticket-manage'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, guestIdentityIds, parseIdParam, parsePageParam , consoleBaseUrl} from './context'
 import type { ModuleHono, RouteCtx } from './context'
 import { myStoreCodes, resolveStoreAffiliation } from './affiliation'
+import { RELATED_ORDER_SQL } from './ticket-query'
 import { isValidDamageQuantity, MAX_DAMAGE_QUANTITY } from '../domain/ticket'
 import { resolveBrand, resolveStoreLevel } from '../domain/brand'
 
@@ -128,7 +129,8 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
     )
     const listRes = await ctx.pool.query(
       `select id, code, product_name, store_name, store_code, damage_quantity, status,
-              amount_type, amount_minor, remark, created_at, processed_at
+              amount_type, amount_minor, remark, ${RELATED_ORDER_SQL} as related_order,
+              created_at, processed_at
          from aftersales.ticket
         where ${where}
         order by id desc
@@ -157,7 +159,7 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
               damage_quantity, status, amount_type, amount_minor, refund_ratio,
               settlement_source, settlement_order_no, settlement_item_code, settlement_line_key,
               settlement_price_minor, settlement_bizday, settlement_unit,
-              opinion, remark, related_order, created_at, processed_at
+              opinion, remark, ${RELATED_ORDER_SQL} as related_order, created_at, processed_at
          from aftersales.ticket
         where org = $1 and id = $2 and store_code = any($3::text[])`,
       [identity.orgId, id, await myStoreCodes(ctx, identity.orgId, identity)],

@@ -68,6 +68,10 @@ describePg('工单页对齐无极（#2884）', () => {
       settlement_lot_no: '',
       submission_quality: '',
       loss_category_name: '',
+      // #3307：挂原单冻结的三元组（默认空 = 存量/未挂单行）——相关派生用例显式覆盖
+      settlement_order_no: '',
+      settlement_item_code: '',
+      settlement_line_key: '',
       ...over,
     }
     const res = await pool.query<{ id: string }>(
@@ -78,15 +82,17 @@ describePg('工单页对齐无极（#2884）', () => {
          watermark_at, related_order, processed_at, store_affiliation,
          brand_code, brand_name, brand_source, brand_origin,
          store_level_code, store_level_name, store_level_source,
-         settlement_lot_no, submission_quality, loss_category_name)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28)
+         settlement_lot_no, submission_quality, loss_category_name,
+         settlement_order_no, settlement_item_code, settlement_line_key)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31)
        returning id`,
       [ORG, t.code, t.product_name, t.store_name, t.damage_quantity, t.basic_quantity,
         t.settlement_price_minor, t.status, t.amount_type, t.amount_minor, t.refund_ratio,
         t.operator, t.remark, t.opinion, t.watermark_at, t.related_order, t.processed_at,
         t.store_affiliation, t.brand_code, t.brand_name, t.brand_source, t.brand_origin,
         t.store_level_code, t.store_level_name, t.store_level_source,
-        t.settlement_lot_no, t.submission_quality, t.loss_category_name],
+        t.settlement_lot_no, t.submission_quality, t.loss_category_name,
+        t.settlement_order_no, t.settlement_item_code, t.settlement_line_key],
     )
     return Number(res.rows[0]!.id)
   }
@@ -317,6 +323,34 @@ describePg('工单页对齐无极（#2884）', () => {
     ]) {
       expect((await appManage.request(`/tickets?${qs}`)).status, qs).toBe(400)
     }
+  })
+
+  it('「关联订单」读侧派生（#3307）：搜索 / 列表 / 导出取 settlement_order_no，旧 related_order 历史值保值', async () => {
+    const derived = await createTicket({
+      code: 'AS-90000111', settlement_order_no: 'MO3120992612160053', related_order: '',
+    })
+    const legacy = await createTicket({
+      code: 'AS-90000112', settlement_order_no: '', related_order: 'GB20260731001',
+    })
+    const search = async (q: string) => {
+      const res = await appManage.request(`/tickets?relatedOrder=${encodeURIComponent(q)}`)
+      expect(res.status).toBe(200)
+      return (await res.json()) as { items: Array<{ id: number; related_order: string }> }
+    }
+    const byOrder = await search('MO3120992612160053')
+    expect(byOrder.items.map((i) => i.id)).toEqual([derived])
+    expect(byOrder.items[0]!.related_order).toBe('MO3120992612160053')
+    const byLegacy = await search('GB20260731001')
+    expect(byLegacy.items.map((i) => i.id)).toEqual([legacy])
+    expect(byLegacy.items[0]!.related_order).toBe('GB20260731001')
+
+    const res = await appManage.request('/tickets/export?range=filtered&code=AS-90000111&columns=code,relatedOrder')
+    expect(res.status).toBe(200)
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load(Buffer.from(await res.arrayBuffer()))
+    const ws = wb.getWorksheet('售后工单')!
+    expect([1, 2].map((c) => ws.getRow(1).getCell(c).value)).toEqual(['工单编号', '关联订单'])
+    expect(ws.getRow(2).getCell(2).value).toBe('MO3120992612160053')
   })
 
   it('GET /tickets/counts：状态全局、品牌跟随 status + 搜索 + 时间（最末级）', async () => {

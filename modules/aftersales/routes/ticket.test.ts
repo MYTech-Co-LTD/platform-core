@@ -97,11 +97,11 @@ describePg('工单域', () => {
     }
     await pool.query(
       `insert into data.dim_settlement_order_line(
-         org, source, store_code, store_name, order_no, order_bizday, order_time,
+         org, source, store_code, store_name, order_no, order_bizday, order_time, order_out_time,
          item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)
-       values ($1,'transfer','S01','测试门店','MO3120992607050085',current_date - 1,'2026-10-07 11:07:31',
+       values ($1,'transfer','S01','测试门店','MO3120992607050085',current_date - 1,'2026-10-07 11:07:31','2026-10-07 15:20:00',
                'I001','测试商品','LOT-A、LOT-B','箱','0',30,1500,500),
-              ($1,'wholesale','S99','品品甜外地仓','WO3120992609180055',current_date - 1,'2026-10-07 11:07:31',
+              ($1,'wholesale','S99','品品甜外地仓','WO3120992609180055',current_date - 1,'2026-10-07 11:07:31','2026-10-07 15:25:00',
                'I001','测试商品','','件','0',10,990,99)`,
       [ORG],
     )
@@ -518,6 +518,49 @@ describePg('工单域', () => {
     // 批次号仍是管理端字段；单位按 2026-12-02 需求对门店侧可见（提单/详情展示基本单位）。
     expect(guest).not.toHaveProperty('settlement_lot_no')
     expect(guest.settlement_unit).toBe('箱')
+  })
+
+  it('「关联订单」读挂原单号（#3307）：related_order 落库为空，管理端/访客端读到的都是结算单号', async () => {
+    const created = await submit(appGuest, validBody('req-related-order'))
+    const { id } = (await created.json()) as { id: number }
+
+    // 落库形态 = 生产现状（2026-12-18 实测 39/39）：related_order 空串，单号在 settlement_order_no
+    const row = await pool.query(
+      'select related_order, settlement_order_no from aftersales.ticket where org = $1 and id = $2',
+      [ORG, id],
+    )
+    expect(row.rows[0]).toEqual({ related_order: '', settlement_order_no: 'MO3120992607050085' })
+
+    const admin = (await (await appManage.request(`/tickets/${id}`)).json()) as Record<string, unknown>
+    expect(admin.related_order).toBe('MO3120992607050085')
+
+    const guestDetail = (await (await appGuest.request(`/guest/tickets/${id}`)).json()) as Record<string, unknown>
+    expect(guestDetail.related_order).toBe('MO3120992607050085')
+
+    const list = (await (await appGuest.request('/guest/tickets')).json()) as {
+      items: Array<Record<string, unknown> & { id: number }>
+    }
+    expect(list.items.find((x) => x.id === id)?.related_order).toBe('MO3120992607050085')
+  })
+
+  it('管理端详情带出库时间（#3307）：按冻结的自然键关联取价面的 order_out_time', async () => {
+    const created = await submit(appGuest, validBody('req-out-time'))
+    const { id } = (await created.json()) as { id: number }
+
+    const admin = (await (await appManage.request(`/tickets/${id}`)).json()) as Record<string, unknown>
+    // 夹具：制单 2026-10-07 11:07:31，审核 15:20:00 —— 出库时间必须是**审核**那一列
+    expect(admin.settlement_out_time).toBe('2026-10-07 15:20:00')
+    expect(admin.settlementOutTime).toBe('2026-10-07 15:20:00')
+
+    // 出库时间只给管理端：访客详情不带该键（提单页也不展示出库时间）
+    const guest = (await (await appGuest.request(`/guest/tickets/${id}`)).json()) as Record<string, unknown>
+    expect(guest).not.toHaveProperty('settlement_out_time')
+    expect(guest).not.toHaveProperty('settlementOutTime')
+
+    // 取价面里没有该行（源单消失 / 面未发布）⇒ 管理端为 null，不是 500
+    await pool.query('update aftersales.ticket set settlement_line_key = $3 where org = $1 and id = $2', [ORG, id, 'no-such-key'])
+    const missing = (await (await appManage.request(`/tickets/${id}`)).json()) as Record<string, unknown>
+    expect(missing.settlement_out_time).toBeNull()
   })
 
   it('reject 处理 ⇒ cancelled、金额强制 0', async () => {

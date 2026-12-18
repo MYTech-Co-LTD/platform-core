@@ -67,6 +67,8 @@ export function DetailDialog(props: {
               { key: 'order', label: '关联订单', children: detail.related_order || '—' },
               { key: 'submitter', label: '提交人', children: detail.submitter_openid || '—' },
               { key: 'arrival', label: '到货时间', children: fmtTime(detail.arrival_at) },
+              // 出库时间（#3307）：读侧关联取价面的源单审核时间；缺行 ⇒ 「—」。
+              { key: 'out', label: '出库时间', children: detail.settlement_out_time || '—' },
             ]} />
           </Section>
 

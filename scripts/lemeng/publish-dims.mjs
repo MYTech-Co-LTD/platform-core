@@ -158,7 +158,7 @@ export function buildFaceSql({ hasOverride }) {
                 w.order_no, w.item_code, w.item_name, w.order_detail_num,
                 w.quantity, w.money,
                 round(w.money / nullif(w.quantity, 0) * 100)::bigint as price_minor,
-                w.bizday::text as bizday, w.create_time, w.lot_number, w.item_unit
+                w.bizday::text as bizday, w.create_time, w.audit_time, w.lot_number, w.item_unit
            from staging.stg_lemeng_wholesale_out w
            ${ovJoin}
           where w.state_code = 3 and w.money is not null and w.money > 0
@@ -171,6 +171,9 @@ export function buildFaceSql({ hasOverride }) {
               t.order_no,
               min(t.bizday)::text as order_bizday,
               max(t.create_time) as order_time,
+              -- 出库时间（2026-12-18，#3307）：口径人裁 = 源单**审核时间**（审核即出库），不是制单时间。
+              -- 一单内各行同值，max 与 order_time 同形态（只是取一个）。
+              max(t.audit_time) as order_out_time,
               t.item_code,
               max(t.item_name) as item_name,
               -- 批次号（2026-12-17，行粒度 = 原单批次行）：一个批次一行（对齐无极——门店选单按批次挑）。
@@ -200,12 +203,53 @@ export function buildFaceSql({ hasOverride }) {
        select m.org,
               'wholesale' as source,
               m.store_code, m.store_name, m.order_no, m.bizday, m.create_time,
+              -- 出库时间 = 源单审核时间（#3307；与 MO 分支同一位、同一输出名）
+              m.audit_time as order_out_time,
               -- ⚠️ 列顺序必须与上面的 MO 分支逐位一致（union all 按位置对齐）：
               -- item_code, item_name, lot_no, item_unit, line_key, ...
               m.item_code, m.item_name, m.lot_number as lot_no, m.item_unit,
               m.order_detail_num::text as line_key,
               m.quantity, m.money, m.price_minor, m.client_fid
          from wo_mapped m`
+}
+
+/**
+ * 取价面写库 SQL。**列清单 / select / unnest 别名三处必须同名同序**——这条 insert 只在发布
+ * 真跑时才执行，列名与 `$n` 个数对不上没有第二道闸（#3307 起导出给单测逐处比对）。
+ * @returns {string}
+ */
+export function buildFaceInsertSql() {
+  return `insert into data.dim_settlement_order_line (org, source, store_code, store_name, order_no, order_bizday, order_time, order_out_time, item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)
+           select t.org, t.source, t.store_code, t.store_name, t.order_no, t.order_bizday, t.order_time, t.order_out_time, t.item_code, t.item_name, t.lot_no, t.item_unit, t.line_key, t.quantity, t.money, t.price_minor
+             from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::date[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[], $13::text[], $14::decimal(14,6)[], $15::decimal(14,2)[], $16::bigint[]) as
+                  t(org, source, store_code, store_name, order_no, order_bizday, order_time, order_out_time, item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)`
+}
+
+/**
+ * 一批取价面行 → insert 的列数组；第 N 个数组对应 `buildFaceInsertSql()` 的第 N 列。
+ * @param {any[]} chunk
+ * @returns {any[][]}
+ */
+export function faceInsertArrays(chunk) {
+  const col = (/** @type {(r: any) => unknown} */ pick) => chunk.map((/** @type {any} */ r) => pick(r))
+  return [
+    col((r) => r.org),
+    col((r) => String(r.source)),
+    col((r) => String(r.store_code)),
+    col((r) => (r.store_name === null ? null : String(r.store_name))),
+    col((r) => String(r.order_no)),
+    col((r) => String(r.order_bizday)),
+    col((r) => (r.order_time === null ? null : String(r.order_time))),
+    col((r) => (r.order_out_time === null || r.order_out_time === undefined ? null : String(r.order_out_time))),
+    col((r) => String(r.item_code)),
+    col((r) => (r.item_name === null ? null : String(r.item_name))),
+    col((r) => (r.lot_no === null || r.lot_no === undefined ? '' : String(r.lot_no))),
+    col((r) => (r.item_unit === null || r.item_unit === undefined ? null : String(r.item_unit))),
+    col((r) => String(r.line_key)),
+    col((r) => (r.quantity === null ? null : Number(r.quantity))),
+    col((r) => (r.money === null ? null : Number(r.money))),
+    col((r) => Number(r.price_minor)),
+  ]
 }
 
 /** 哈希字段边界标记：把四个字段混进同一个 32 位哈希，避免简单拼接造成额外碰撞。 */
@@ -827,7 +871,7 @@ async function main() {
       buildFaceSql({ hasOverride: ovFids.length > 0 }),
       ovFids.length > 0 ? [ovFids, ovCodes] : undefined,
     )
-    /** @type {{ org: string, source: string, store_code: string | null, store_name: string | null, order_no: string, order_bizday: string, order_time: string | null, item_code: string, item_name: string | null, lot_no: string | null, item_unit: string | null, line_key: string, quantity: string | number | null, money: string | number | null, price_minor: string | number, client_fid: string | null }[]} */
+    /** @type {{ org: string, source: string, store_code: string | null, store_name: string | null, order_no: string, order_bizday: string, order_time: string | null, order_out_time: string | null, item_code: string, item_name: string | null, lot_no: string | null, item_unit: string | null, line_key: string, quantity: string | number | null, money: string | number | null, price_minor: string | number, client_fid: string | null }[]} */
     let faceRowsAll = faceRows.rows
     // 单趟分类（#3273）：旧的 3 次 filter + map 会为 125 万行造多个中间数组；顺带统计 MO/WO
     // 行数，后面写库后不必再各 filter 一遍。
@@ -864,30 +908,7 @@ async function main() {
     try {
       await platform.query('delete from data.dim_settlement_order_line')
       for (let i = 0; i < faceInsertable.length; i += 5000) {
-        const chunk = faceInsertable.slice(i, i + 5000)
-        await platform.query(
-          `insert into data.dim_settlement_order_line (org, source, store_code, store_name, order_no, order_bizday, order_time, item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)
-           select t.org, t.source, t.store_code, t.store_name, t.order_no, t.order_bizday, t.order_time, t.item_code, t.item_name, t.lot_no, t.item_unit, t.line_key, t.quantity, t.money, t.price_minor
-             from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::date[], $7::text[], $8::text[], $9::text[], $10::text[], $11::text[], $12::text[], $13::decimal(14,6)[], $14::decimal(14,2)[], $15::bigint[]) as
-                  t(org, source, store_code, store_name, order_no, order_bizday, order_time, item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)`,
-          [
-            chunk.map((/** @type {any} */ r) => r.org),
-            chunk.map((/** @type {any} */ r) => String(r.source)),
-            chunk.map((/** @type {any} */ r) => String(r.store_code)),
-            chunk.map((/** @type {any} */ r) => (r.store_name === null ? null : String(r.store_name))),
-            chunk.map((/** @type {any} */ r) => String(r.order_no)),
-            chunk.map((/** @type {any} */ r) => String(r.order_bizday)),
-            chunk.map((/** @type {any} */ r) => (r.order_time === null ? null : String(r.order_time))),
-            chunk.map((/** @type {any} */ r) => String(r.item_code)),
-            chunk.map((/** @type {any} */ r) => (r.item_name === null ? null : String(r.item_name))),
-            chunk.map((/** @type {any} */ r) => (r.lot_no === null || r.lot_no === undefined ? '' : String(r.lot_no))),
-            chunk.map((/** @type {any} */ r) => (r.item_unit === null || r.item_unit === undefined ? null : String(r.item_unit))),
-            chunk.map((/** @type {any} */ r) => String(r.line_key)),
-            chunk.map((/** @type {any} */ r) => (r.quantity === null ? null : Number(r.quantity))),
-            chunk.map((/** @type {any} */ r) => (r.money === null ? null : Number(r.money))),
-            chunk.map((/** @type {any} */ r) => Number(r.price_minor)),
-          ],
-        )
+        await platform.query(buildFaceInsertSql(), faceInsertArrays(faceInsertable.slice(i, i + 5000)))
       }
       await platform.query('commit')
     } catch (err) {

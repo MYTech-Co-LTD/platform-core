@@ -248,8 +248,19 @@ export function ProcessDialog(props: {
               { key: 'damage', label: '报损金额', children: formatMinor(detail.damage_amount_minor) },
               { key: 'order', label: '关联订单', children: detail.related_order || '—' },
               { key: 'arrival', label: '到货时间', children: detail.arrival_at ? detail.arrival_at.replace('T', ' ').slice(0, 16) : '—' },
+              // 出库时间（#3307）：服务端按冻结自然键关联取价面带出的源单审核时间；null ⇒ 「—」。
+              { key: 'out', label: '出库时间', children: detail.settlement_out_time || '—' },
             ]}
           />
+
+          {/* 报损原因（#3307）：门店提单时填的 `remark`（只读）。与「售后意见」是两回事——
+              后者是处理人填的。保留换行；空值占位「—」。放在基本信息表下方、附件上方。 */}
+          <div>
+            <Typography.Text type="secondary">报损原因</Typography.Text>
+            <div style={{ marginTop: 2, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+              {detail.remark || '—'}
+            </div>
+          </div>
 
           {images.length > 0 ? (
             // 2026-12-02：改为缩略图/原视频（图片复用打开弹窗时已预缓存的字节，不额外下载；

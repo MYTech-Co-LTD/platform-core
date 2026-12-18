@@ -145,6 +145,13 @@ export interface TicketDetail extends TicketListItem, TicketSettlement {
   store_level_name: string
   store_level_source: string
   damage_amount_minor: number
+  /**
+   * 出库时间（2026-12-18，#3307）：管理端详情按冻结自然键读侧关联取价面 `order_out_time`
+   * （= 源单审核时间，形如 `2026-12-16 16:48:26`）。面里没有该行 / 未发布 ⇒ null（显示「—」）。
+   * **仅管理端接口返回**；不落工单列。`settlementOutTime` 是同值 camelCase 别名。
+   */
+  settlement_out_time?: string | null
+  settlementOutTime?: string | null
   attachments: TicketAttachment[]
 }
 
