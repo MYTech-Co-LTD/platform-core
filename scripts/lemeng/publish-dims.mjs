@@ -118,6 +118,13 @@ function monthBoundSql(alias, month) {
 }
 
 /**
+ * 对照表值的白名单（与门店/客户编码的发布契约同形：字母/数字/_/-，1–64 位，中文合法）。
+ * 取价面查询把对照表**内联成 SQL 字面量**（见 `buildFaceSql` 头注：pg_duckdb 不吃绑定参数）
+ * ⇒ 这条白名单就是注入面：用白名单而不是转义，过不了的值让发布停下来，不静默丢。
+ */
+const OVERRIDE_VALUE_RE = /^[\p{L}\p{N}_-]{1,64}$/u
+
+/**
  * 构造 dim_settlement_order_line 的取价面查询（一次取全含未映射行，拆分在 JS 侧做）。
  *
  * ⚠️ `union all` 按**列位置**对齐 ⇒ MO / WO 两分支的 SELECT 列序必须逐位一致。
@@ -126,14 +133,28 @@ function monthBoundSql(alias, month) {
  *    发布事务回滚（#3022 / PR #3023）。改列时两分支一起改，publish-dims.test.ts 的列对齐
  *    回归用例会兜底。
  *
- * ⚠️ node-pg 对**空 values 数组**退回简单查询协议 ⇒ SQL 里的 $1 会报「there is no parameter $1」
- *    （2026-10-10 真机首跑实测——override 表空时必踩）。空表时改用恒假的内联子查询，不带参数。
- * @param {{ hasOverride: boolean }} opts
+ * ⚠️ **整条 SQL 不许出现绑定参数**（`$1` / `$2` …）：它要过 pg_duckdb 的 DuckDB 规划器，带参数的
+ *    查询在 CreatePlan 阶段报 `Not implemented Error: Could not convert DuckDB type: UNKNOWN to
+ *    Postgres type`。2026-12-18 生产实测（run 92274）：对照表 `data.client_store_override` 第一次
+ *    有了行，旧实现走 `unnest($1::text[], $2::text[])` + 绑定参数 ⇒ 取价面整步失败、发布 exit 1。
+ *    此前对照表恒空（走无参的恒假 join），这条分支从未在生产跑通过——「CI 绿」证不了它，
+ *    CI 的库是普通 PG。现在对照表一律**内联成字面量 VALUES**；对照值过白名单才拼，否则抛。
+ * @param {{ overrides?: { clientFid: string, storeCode: string }[] }} opts 平台库对照表的行
  * @returns {string}
  */
-export function buildFaceSql({ hasOverride }) {
+export function buildFaceSql({ overrides = [] }) {
+  const hasOverride = overrides.length > 0
+  if (hasOverride) {
+    for (const o of overrides) {
+      if (!OVERRIDE_VALUE_RE.test(o.clientFid) || !OVERRIDE_VALUE_RE.test(o.storeCode)) {
+        throw new Error(
+          `${SCRIPT_NAME}: 对照表的值不合法（只允许字母/数字/_/-，1–64 位）：client_fid=${JSON.stringify(o.clientFid)} store_code=${JSON.stringify(o.storeCode)} —— 取价面查询把对照表内联成字面量，过不了白名单的值不拼进 SQL`,
+        )
+      }
+    }
+  }
   const ovJoin = hasOverride
-    ? `left join (select unnest($1::text[]) as client_fid, unnest($2::text[]) as store_code) ov
+    ? `left join (values ${overrides.map((o) => `('${o.clientFid}', '${o.storeCode}')`).join(', ')}) as ov(client_fid, store_code)
              on ov.client_fid = w.client_fid`
     : `left join (select ''::text as client_fid, ''::text as store_code where false) ov
              on ov.client_fid = w.client_fid`
@@ -856,7 +877,8 @@ async function main() {
     // WO 的 store_code 解析序（spec §5）：override（平台库人工对照）→ 客户档案名 ↔ dim_branch
     //   名精确同名（多命中 order by system_book，同 009 口径①）。
     // ⚠️ override 表在平台库、staging 在 warehouse 库——跨库 join 不存在 ⇒ override 对从平台库
-    //    读出后以 unnest 数组注入 warehouse 查询（空数组天然无行）。
+    //    读出后**内联成字面量 VALUES** 注入 warehouse 查询（空数组走恒假 join）。
+    //    不能用绑定参数：pg_duckdb 拒绝（2026-12-18 run 92274，见 buildFaceSql 头注）。
     // ⚠️ **未映射的 WO 行不进面**，distinct client_fid 清单大声红（console.error）但**不 exit
     //    非零**——发布不阻断，消费端建单 PRICE_NOT_FOUND fail-closed 兜底（spec §5）。
     // ⚠️ 数据主路/守卫旁支的教训同 gen-client（#516）：本查询一次取全（含未映射行），拆分在
@@ -864,13 +886,12 @@ async function main() {
     const overrideRows = await platform.query(
       'select client_fid, store_code from data.client_store_override',
     )
-    const ovFids = overrideRows.rows.map((/** @type {{ client_fid: string }} */ r) => String(r.client_fid))
-    const ovCodes = overrideRows.rows.map((/** @type {{ store_code: string }} */ r) => String(r.store_code))
+    const overrides = overrideRows.rows.map((/** @type {{ client_fid: string, store_code: string }} */ r) => ({
+      clientFid: String(r.client_fid),
+      storeCode: String(r.store_code),
+    }))
     // SQL 构造与 union 列对齐说明见 buildFaceSql（#3022 事故：按列位置对齐，错位会撞主键）。
-    let faceRows = await warehouse.query(
-      buildFaceSql({ hasOverride: ovFids.length > 0 }),
-      ovFids.length > 0 ? [ovFids, ovCodes] : undefined,
-    )
+    let faceRows = await warehouse.query(buildFaceSql({ overrides }))
     /** @type {{ org: string, source: string, store_code: string | null, store_name: string | null, order_no: string, order_bizday: string, order_time: string | null, order_out_time: string | null, item_code: string, item_name: string | null, lot_no: string | null, item_unit: string | null, line_key: string, quantity: string | number | null, money: string | number | null, price_minor: string | number, client_fid: string | null }[]} */
     let faceRowsAll = faceRows.rows
     // 单趟分类（#3273）：旧的 3 次 filter + map 会为 125 万行造多个中间数组；顺带统计 MO/WO
