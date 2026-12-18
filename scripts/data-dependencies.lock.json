@@ -125,6 +125,10 @@
       "type": "text"
     },
     {
+      "name": "order_out_time",
+      "type": "text"
+    },
+    {
       "name": "order_time",
       "type": "text"
     },

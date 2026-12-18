@@ -308,4 +308,30 @@ describe('ProcessDialog', () => {
     await waitFor(() => expect(screen.getByText(/已被他人处理/)).toBeInTheDocument())
     expect(onConflict).toHaveBeenCalled()
   })
+
+  it('展示门店填的报损原因与出库时间（#3307）', async () => {
+    m.mockImplementation(async (url: string) => {
+      if (url.includes('/tickets/7')) {
+        return json({ ...detail, remark: '发霉', settlement_out_time: '2026-12-16 16:48:26' })
+      }
+      if (url.includes('/dictionaries')) return json(DICT)
+      if (url.includes('/rules')) return json(rules)
+      return json({ amountMinor: 0, damageAmountMinor: 900 })
+    })
+    open()
+    await screen.findByText('处理工单 AS-00000007')
+    // 报损原因 = 门店填的 remark（不是管理端售后意见）
+    expect(screen.getByText('报损原因')).toBeInTheDocument()
+    expect(screen.getByText('发霉')).toBeInTheDocument()
+    // 出库时间 = 服务端关联取价面带出的 settlement_out_time
+    expect(screen.getByText('出库时间')).toBeInTheDocument()
+    expect(screen.getByText('2026-12-16 16:48:26')).toBeInTheDocument()
+  })
+
+  it('出库时间 / 报损原因缺失时显示「—」占位（不留空白格）', async () => {
+    open()
+    await screen.findByText('处理工单 AS-00000007')
+    expect(screen.getByText('出库时间').closest('th')?.nextElementSibling?.textContent).toBe('—')
+    expect(screen.getByText('报损原因').nextElementSibling?.textContent).toBe('—')
+  })
 })

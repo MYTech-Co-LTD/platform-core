@@ -12,7 +12,7 @@ import { storageCandidatesFor, storageResolverFor, warnUnresolvedRef } from '../
 import { ticketsXlsx } from '../domain/xlsx'
 import type { XlsxRow } from '../domain/xlsx'
 import { EXPORT_FIELDS } from '../export-fields'
-import { parseTicketFilters, ticketWhere } from './ticket-query'
+import { parseTicketFilters, ticketWhere, RELATED_ORDER_SQL } from './ticket-query'
 import { listDict } from '../domain/dictionary'
 import type { TicketFilters } from './ticket-query'
 import type { ModuleHono, RouteCtx } from './context'
@@ -99,7 +99,8 @@ function rangeWhere(org: string, r: Extract<RangeParse, { ok: true }>): { sql: s
 }
 
 const TICKET_COLUMNS_SQL = `
-  select id, code, status, store_name, product_name, related_order,
+  select id, code, status, store_name, product_name,
+         ${RELATED_ORDER_SQL} as related_order,
          settlement_lot_no, submission_quality, loss_category_name,
          damage_quantity, basic_quantity,
          coalesce(settlement_price_minor, basic_unit_price_minor)::bigint as unit_price_minor,

@@ -381,6 +381,17 @@ duckle 的管线文件是**引擎格式的 JSON**，其结构（节点 id / `dat
    `rows` / `status`）⇒ spec §6 的「行数/页数/窗口/耗时」四项里，**「页数」与「耗时」从未进入
    `_ops` 行**（本条只证「该行键集里没有」，**不证代码里没有**）；
    引擎原生侧两项都有（`duration_ms` 逐 run、`duckle_run_last_duration_seconds`）。
+10. **「warehouse → 平台 PG」的面发布改走 duckle 管线** —— **未验（②档：引擎有，本环境没跑过）**
+    （2026-12-18，**只读取证 · 数据面机 `lemeng-console-3120` 容器** `duckle components schema --json`：
+    内建 **417 项**；`src.postgres` 有 `sql` / `pushdown`，`code.sql` 有 `sql` / `routineRef`，
+    `snk.postgres` 有 `mode` / `conflictColumns` / `schemaName` / `tableName`）。
+    **现状**：取价面 `data.dim_settlement_order_line` 等维面由脚本 `scripts/lemeng/publish-dims.mjs` 发布
+    （跨库：warehouse pg_duckdb → 平台 PG，客户→门店映射与主键查重在 JS 侧做），通道是 #500 spec 的既定决定。
+    **最小验证动作**（要迁之前先做）：在 console 工作区起一条 `src.postgres`（warehouse）→ `code.sql`
+    → `snk.postgres`（平台 PG）的小管线，只发一张小维面，验**跨库连接各走一个 `connectionRef`**、
+    幂等重发（`mode` 的覆盖语义）、127 万行取价面的耗时与内存。
+    **回头看条件**：维面数量多到逐个在脚本里手写 insert/unnest 成为负担，或需要给面发布挂引擎原生的
+    契约 / 血缘门禁时。在那之前**别把它写成 ③**（引擎不是没有，是我们没验）。
 
 ### 7.4.1 能力缺口登记（③档：判定「引擎结构上安放不下」的原生件）
 

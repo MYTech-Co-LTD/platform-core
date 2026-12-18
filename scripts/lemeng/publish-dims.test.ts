@@ -5,10 +5,14 @@
 //      `line_key` 会取到单位（如「个」）⇒ 同单同商品多行撞主键
 //      `dim_settlement_order_line_pkey (org, order_no, item_code, line_key)`；
 //   ② 发布前必须显式检查主键重复并按 source 归因（wholesale=源侧 staging 重复、
-//      transfer=MO 聚合失效、transfer+wholesale=单号空间相撞/列错位），**不静默去重**。
+//      transfer=MO 聚合失效、transfer+wholesale=单号空间相撞/列错位），**不静默去重**；
+//   ③ （#3307）写库 insert 的列清单 / select / unnest 别名 / 列数组四处同名同序——
+//      这条 SQL 只在发布真跑时才执行，错位没有第二道闸。
 import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
-import { assertFaceKeysUnique, buildFaceSql, findDuplicateFaceKeys } from './publish-dims.mjs'
+import {
+  assertFaceKeysUnique, buildFaceInsertSql, buildFaceSql, faceInsertArrays, findDuplicateFaceKeys,
+} from './publish-dims.mjs'
 
 /** @typedef {{ expr: string, name: string }} SelectEntry */
 type SelectEntry = { expr: string; name: string }
@@ -111,14 +115,15 @@ function unionBranchColumns(sql: string): { mo: SelectEntry[], wo: SelectEntry[]
   return { mo: selectEntries(cleaned, moSelect), wo: selectEntries(cleaned, woSelect) }
 }
 
-/** 期望列序（MO 分支输出名 / WO 分支输出名）。 */
+/** 期望列序（MO 分支输出名 / WO 分支输出名）。
+ *  2026-12-18（#3307）：`order_time` 之后多一列出库时间 `order_out_time`（= 源单审核时间）。 */
 const EXPECTED_MO = [
-  'org', 'source', 'store_code', 'store_name', 'order_no', 'order_bizday', 'order_time',
+  'org', 'source', 'store_code', 'store_name', 'order_no', 'order_bizday', 'order_time', 'order_out_time',
   'item_code', 'item_name', 'lot_no', 'item_unit', 'line_key', 'quantity', 'money',
   'price_minor', 'client_fid',
 ]
 const EXPECTED_WO = [
-  'org', 'source', 'store_code', 'store_name', 'order_no', 'bizday', 'create_time',
+  'org', 'source', 'store_code', 'store_name', 'order_no', 'bizday', 'create_time', 'order_out_time',
   'item_code', 'item_name', 'lot_no', 'item_unit', 'line_key', 'quantity', 'money',
   'price_minor', 'client_fid',
 ]
@@ -144,19 +149,36 @@ describe('publish-dims dim_settlement_order_line union 列对齐（#3022 回归�
     expect(unionAlignmentIssues(sql)).toEqual([])
     const { mo, wo } = unionBranchColumns(sql)
     // 事故根因位：lot_no / item_unit / line_key 三列的源列映射。
-    expect(wo[9]?.expr).toMatch(/m\.lot_number\s+as\s+lot_no/i)
-    expect(wo[10]?.expr).toMatch(/m\.item_unit/i)
-    expect(wo[11]?.expr).toMatch(/m\.order_detail_num::text\s+as\s+line_key/i)
-    expect(mo[11]?.expr).toMatch(/item_grade_num/i)
-    expect(mo[11]?.expr).toMatch(/as\s+line_key/i)
+    expect(wo[10]?.expr).toMatch(/m\.lot_number\s+as\s+lot_no/i)
+    expect(wo[11]?.expr).toMatch(/m\.item_unit/i)
+    expect(wo[12]?.expr).toMatch(/m\.order_detail_num::text\s+as\s+line_key/i)
+    expect(mo[12]?.expr).toMatch(/item_grade_num/i)
+    expect(mo[12]?.expr).toMatch(/as\s+line_key/i)
     // 2026-12-17：MO 按批次拆行（一行=一个批次）——lot_no 是单值（不再是「、」聚合），
     // 多批时 line_key 追加批次哈希；单批保持原 grade。
-    expect(mo[9]?.expr).not.toMatch(/string_agg/i)
-    expect(mo[9]?.expr).toMatch(/lot_number/i)
-    expect(mo[11]?.expr).toMatch(/md5\s*\(/i)
-    expect(mo[11]?.expr).toMatch(/lot_number/i)
-    expect(mo[11]?.expr).toMatch(/count\(\*\)\s+over\s*\(/i)
+    expect(mo[10]?.expr).not.toMatch(/string_agg/i)
+    expect(mo[10]?.expr).toMatch(/lot_number/i)
+    expect(mo[12]?.expr).toMatch(/md5\s*\(/i)
+    expect(mo[12]?.expr).toMatch(/lot_number/i)
+    expect(mo[12]?.expr).toMatch(/count\(\*\)\s+over\s*\(/i)
     expect(sql).toMatch(/group\s+by\s+t\.org,\s*t\.order_no,\s*t\.item_code,\s*coalesce\(t\.item_grade_num,\s*0\),\s*coalesce\(nullif\(t\.lot_number,\s*''\),\s*''\)/i)
+  })
+
+  it('★ 出库时间 = 源单审核时间（#3307）：MO 取 max(t.audit_time)、WO 取 w.audit_time，都排在 order_time 之后', () => {
+    const sql = buildFaceSql({ hasOverride: false })
+    const { mo, wo } = unionBranchColumns(sql)
+    expect(mo[6]?.name).toBe('order_time')
+    expect(mo[7]?.name).toBe('order_out_time')
+    // 与 order_time 同一聚合形态（一单内各行同值；max 只是取一个）
+    expect(mo[6]?.expr).toMatch(/max\(t\.create_time\)\s+as\s+order_time/i)
+    expect(mo[7]?.expr).toMatch(/max\(t\.audit_time\)\s+as\s+order_out_time/i)
+    expect(wo[6]?.name).toBe('create_time')
+    expect(wo[7]?.name).toBe('order_out_time')
+    expect(wo[7]?.expr).toMatch(/m\.audit_time\s+as\s+order_out_time/i)
+    // WO 的源列经 wo_mapped CTE 透出：CTE 必须把 audit_time 选出来
+    expect(sql).toMatch(/w\.create_time,\s*w\.audit_time/)
+    // 口径是人裁的「审核时间」——别顺手写回制单时间
+    expect(mo[7]?.expr).not.toMatch(/create_time/)
   })
 
   it('★ 重放 #3022 的 WO 错位分支（lot_no/item_unit 插在 line_key 之前）⇒ 判据必红', () => {
@@ -178,6 +200,68 @@ describe('publish-dims dim_settlement_order_line union 列对齐（#3022 回归�
     expect(withOv).toContain('unnest($2::text[])')
     expect(withoutOv).not.toContain('$1')
     expect(withoutOv).toContain('where false')
+  })
+})
+
+/** 拆出取价面 insert 的三处列名与参数序：列清单 / select / unnest 别名 / `$n`。 */
+function insertColumnLists(sql: string): { cols: string[]; select: string[]; alias: string[]; params: number[] } {
+  const cols = sql.slice(sql.indexOf('(') + 1, sql.indexOf(')')).split(',').map((s) => s.trim())
+  const select = sql
+    .slice(sql.indexOf('select') + 'select'.length, sql.indexOf('from unnest'))
+    .split(',')
+    .map((s) => s.trim().replace(/^t\./, ''))
+  const alias = sql.slice(sql.lastIndexOf('t(') + 2, sql.lastIndexOf(')')).split(',').map((s) => s.trim())
+  const params = [...sql.matchAll(/\$(\d+)::/g)].map((m) => Number(m[1]))
+  return { cols, select, alias, params }
+}
+
+/** AS-00000056 挂的那张调出单的行形状（审核 16:48:26，制单 16:26:13）。 */
+const FACE_ROW = {
+  org: 'shanhaiyiguo-org', source: 'transfer', store_code: 'S1', store_name: '测试门店',
+  order_no: 'MO3120992612160053', order_bizday: '2026-12-16', order_time: '2026-12-16 16:26:13',
+  order_out_time: '2026-12-16 16:48:26',
+  item_code: 'FT140059', item_name: '越南干尧榴莲-A级', lot_no: '2026121614白2带', item_unit: '公斤',
+  line_key: '0', quantity: '32', money: '116000', price_minor: '3625',
+}
+
+describe('publish-dims 取价面 insert 四处对齐（#3307）', () => {
+  it('列清单 / select / unnest 别名同名同序，$n 从 1 连续到列数', () => {
+    const { cols, select, alias, params } = insertColumnLists(buildFaceInsertSql())
+    expect(cols.length).toBeGreaterThan(0)
+    expect(select).toEqual(cols)
+    expect(alias).toEqual(cols)
+    expect(params).toEqual(cols.map((_, i) => i + 1))
+  })
+
+  it('列数组按 insert 列序一一对应（每列取到的就是行上同名字段的值）', () => {
+    const { cols } = insertColumnLists(buildFaceInsertSql())
+    const arrays = faceInsertArrays([FACE_ROW])
+    expect(arrays).toHaveLength(cols.length)
+    const byName = Object.fromEntries(cols.map((c, i) => [c, arrays[i]![0]]))
+    expect(byName).toEqual({
+      org: 'shanhaiyiguo-org', source: 'transfer', store_code: 'S1', store_name: '测试门店',
+      order_no: 'MO3120992612160053', order_bizday: '2026-12-16', order_time: '2026-12-16 16:26:13',
+      order_out_time: '2026-12-16 16:48:26',
+      item_code: 'FT140059', item_name: '越南干尧榴莲-A级', lot_no: '2026121614白2带', item_unit: '公斤',
+      line_key: '0', quantity: 32, money: 116000, price_minor: 3625,
+    })
+  })
+
+  it('★ 出库时间进 insert：order_out_time 紧跟 order_time，四处仍然同名同序', () => {
+    const { cols, select, alias, params } = insertColumnLists(buildFaceInsertSql())
+    expect(cols[6]).toBe('order_time')
+    expect(cols[7]).toBe('order_out_time')
+    expect(select).toEqual(cols)
+    expect(alias).toEqual(cols)
+    expect(params).toEqual(cols.map((_, i) => i + 1))
+  })
+
+  it('★ 列数组里出库时间取的是行上的 order_out_time（不是 order_time）', () => {
+    const { cols } = insertColumnLists(buildFaceInsertSql())
+    const arrays = faceInsertArrays([FACE_ROW, { ...FACE_ROW, order_out_time: null }])
+    expect(arrays).toHaveLength(cols.length)
+    expect(arrays[cols.indexOf('order_out_time')]).toEqual(['2026-12-16 16:48:26', null])
+    expect(arrays[cols.indexOf('order_time')]).toEqual(['2026-12-16 16:26:13', '2026-12-16 16:26:13'])
   })
 })
 
