@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.460.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.459.1...v0.460.0) - 2026-12-18
+- 【新增】aftersales: 管理端订单页——采集到的结算单列表与详情 ([#3318](https://github.com/MYTech-Co-LTD/platform-core/pull/3318), [efbefc7](https://github.com/MYTech-Co-LTD/platform-core/commit/efbefc7908f537cf150971c34a0ba1b627a23b17))
+
+
 ## [0.459.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.459.0...v0.459.1) - 2026-12-18
 - 【修复】data: publish-dims 取价面对照分支改字面量 VALUES——pg_duckdb 拒绝绑定参数 ([#3316](https://github.com/MYTech-Co-LTD/platform-core/pull/3316), [1743a20](https://github.com/MYTech-Co-LTD/platform-core/commit/1743a20f0f6b471495b22d046b36d57427fa4cd1))
 
