@@ -196,6 +196,51 @@ export interface SettlementOrder {
   }[]
 }
 
+/**
+ * `GET /settlement-orders` 的一行（#3317）：管理端「订单」页的结算单摘要（一单一行）。
+ * 取价面 `data.dim_settlement_order_line` 按 `order_no` 聚合——多行（商品 × 批次）合并为一张单。
+ */
+export interface SettlementOrderSummary {
+  orderNo: string
+  source: 'transfer' | 'wholesale'
+  storeCode: string
+  /** 显示用门店名：`data.v_aftersales_store.name` 优先（外部客户有登记名），缺失回落面里的 store_name 或编码 */
+  storeName: string
+  /** 业务日期 `YYYY-MM-DD` */
+  bizday: string
+  /** 制单时间（原单 create_time，本地时间文本） */
+  createTime: string | null
+  /** 出库时间（= 源单审核时间，面列 order_out_time） */
+  outTime: string | null
+  /** 明细行数（本单在取价面的行数：商品 × 批次） */
+  lineCount: number
+  /** 数量合计（各行 quantity 之和）；无数量 ⇒ null */
+  quantity: number | null
+  /** 金额合计（整数分 = round(sum(money) × 100)）；无金额 ⇒ null */
+  amountMinor: number | null
+}
+
+/** `GET /settlement-orders/:orderNo` 的一行明细（取价面的一行 = 商品 × 批次）。 */
+export interface SettlementOrderLine {
+  itemCode: string
+  itemName: string | null
+  /** 批次号；空串 = 源数据无批次 */
+  lotNo: string
+  lineKey: string
+  /** 基本单位 */
+  unitName: string | null
+  quantity: number | null
+  /** 基本单位分价（服务端发布的 price_minor） */
+  priceMinor: number
+  /** 行金额（整数分 = round(money × 100)） */
+  amountMinor: number | null
+}
+
+/** `GET /settlement-orders/:orderNo`：摘要 + 明细行（按 item_code, lot_no, line_key 排序）。 */
+export interface SettlementOrderDetail extends SettlementOrderSummary {
+  lines: SettlementOrderLine[]
+}
+
 export interface TicketAttachment {
   id: number
   objectKey: string

@@ -4,6 +4,7 @@ import { parse as parseYaml } from 'yaml'
 import { ManifestSchema, TENANT_STORAGE, defineModule } from '@platform/sdk'
 import type { Identity, TenantStorageConfig } from '@platform/sdk'
 import { registerTicketManage } from './routes/ticket-manage'
+import { registerSettlementOrders } from './routes/settlement-orders'
 import { registerTicketExport } from './routes/ticket-export'
 import { registerTicketDelete } from './routes/ticket-delete'
 import { registerTicketGuest } from './routes/ticket-guest'
@@ -38,6 +39,7 @@ export default defineModule({
     registerTicketManage(r, ctx)
     registerTicketDelete(r, ctx)
     registerTicketGuest(r, ctx)
+    registerSettlementOrders(r, ctx)
     registerRule(r, ctx)
     registerDictionary(r, ctx)
     registerMasterData(r, ctx)
