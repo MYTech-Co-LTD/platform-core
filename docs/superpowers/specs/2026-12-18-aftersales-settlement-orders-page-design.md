@@ -31,7 +31,7 @@ PC 管理端没有入口——排查「某单为什么关联不到」只能进�
 
 | 参数 | 说明 | 校验 |
 |---|---|---|
-| `q` | 关键字。形如 `MO`/`WO` + 数字（大小写不敏感）⇒ **单号前缀**（主键范围扫描：`order_no >= upper(q) and order_no < upper(q) \|\| '~'`）；否则 ⇒ 商品：`item_code` 前缀或 `item_name` 模糊（`ILIKE`，`%`/`_` 按字面量转义） | — |
+| `q` | 关键字。形如 `MO`/`WO` + 数字（大小写不敏感）⇒ **单号前缀**（`order_no LIKE upper(q) \|\| '%'`，只含字母数字、无通配符）；否则 ⇒ 商品：`item_code` 前缀或 `item_name` 模糊（`ILIKE`，`%`/`_` 按字面量转义） | — |
 | `source` | `''` / `transfer`（调出单）/ `wholesale`（批发单） | 非法 ⇒ 400 `INVALID_SOURCE` |
 | `storeCode` | 门店编码精确匹配（含外部客户 `X…`） | — |
 | `from` / `to` | 业务日期闭区间 `YYYY-MM-DD`；可只给一端 | 非法日期 ⇒ 400 `INVALID_DATE` |
@@ -62,7 +62,10 @@ select l.order_no,
   最后回落 `store_code`。
 - `total` = `count(*)` over `(select 1 ... where [filters] group by order_no)`；分页参数按 `Paged<SettlementOrderSummary>` 返回。
 - **性能**（2026-12-18 生产 `EXPLAIN` 实测）：
-  - 单号前缀走主键 `(org, order_no, item_code, line_key)` 范围扫描（`PREFIX_RANGE` 计划是 Index Only Scan + Index Cond 含 order_no；`LIKE` 前缀只进 Filter，所以用范围式）；
+  - 单号前缀：主键 `(org, order_no, item_code, line_key)` **Index Only Scan**（Index Cond = org，前缀条件在
+    Filter）——生产实测全史约 0.4s、≤30 天窗口毫秒级。⚠️ 试过写成 `order_no < q || '~'` 的范围条件
+    （本想走 Index Cond 精确范围），但库排序规则 `en_US.utf8` 下 `~` 的权重让上界失效（实测合法单号全被过滤掉），
+    已弃用改回 `LIKE`；
   - 日期范围走 `data_dim_settlement_order_line_org_day_idx (org, order_bizday)`；
   - 默认近 30 天约 3.7 万行 / 7,500 单，毫秒~几十毫秒级。全史（无日期过滤）靠索引只扫，速度可接受但不作默认。
 
