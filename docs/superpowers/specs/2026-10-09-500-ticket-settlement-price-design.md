@@ -141,6 +141,10 @@ create table data.client_store_override (
   days 默认 30、clamp 上限 90），按单分组返回 `{orderNo, source, bizday, lines:[{itemCode,
   itemName, lotNo, lineKey, quantity, priceMinor, unitName}]}`（`lotNo` 2026-12-17 补）。
   数据源 = 本面单表查询。
+  > **增补（2026-12-18，`2026-12-18-aftersales-settlement-orders-page-design.md`，#3317）**：管理端同源读面
+  > `GET /settlement-orders`（按单聚合列表：单号/类型/门店/业务日期/出库时间/行数/数量合计/金额合计；
+  > `q`/`source`/`storeCode`/`from`/`to`/分页）与 `GET /settlement-orders/:orderNo`（摘要 + 批次明细行），
+  > 挂 `aftersales:manage`，控制台「售后管理 → 订单」页消费。
 - 建单 `SubmitBody` 增（自然键化后形态）：`orderNo`（MO/WO 形状校验）、`itemCode`、`lineKey`
   **三者必填**（选单页是行级选择，天然无歧义）；`storeCode` 由可选转**必填**——选单流程先选店，
   且 §6.2 的串店校验需要它做基准。

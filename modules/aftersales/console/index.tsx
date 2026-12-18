@@ -16,6 +16,7 @@ import { useEffect } from 'react'
 import { Layout } from 'antd'
 import { useLocation, useNavigate } from 'react-router-dom'
 import TicketsPage from './tickets'
+import OrdersPage from './orders'
 import SettingsPage from './settings'
 import EmployeesPage from './employees'
 import ProductsPage from './products'
@@ -24,6 +25,7 @@ import ApprovalsPage from './approvals'
 
 const TABS = [
   { key: 'tickets', label: '工单' },
+  { key: 'orders', label: '订单' },
   { key: 'settings', label: '售后设置' },
   { key: 'employees', label: '人员' },
   { key: 'products', label: '商品' },
@@ -64,6 +66,7 @@ export default function AftersalesConsolePage() {
 
   const PAGES: Record<TabKey, () => React.JSX.Element> = {
     tickets: TicketsPage,
+    orders: OrdersPage,
     settings: SettingsPage,
     employees: EmployeesPage,
     products: ProductsPage,

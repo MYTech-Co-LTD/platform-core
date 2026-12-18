@@ -77,6 +77,8 @@ const MESSAGES: Record<string, string> = {
   IDENTITY_LINKS_UNAVAILABLE: '身份绑定服务未就绪，请联系管理员',
   // 2026-11-26 工单页对齐无极（#2884）
   INVALID_STATUS: '状态筛选不合法',
+  INVALID_SOURCE: '类型筛选不合法',
+  INVALID_ORDER_NO: '订单号不合法',
   INVALID_BRAND: '品牌筛选不合法',
   INVALID_DATE: '时间范围不合法',
   INVALID_RANGE: '导出范围不合法',
