@@ -209,6 +209,42 @@ DATABASE_URL=… WUJI_APPID=… WUJI_KEY_STORE_INFO=… WUJI_API_PATH=/api/publi
 - [ ] 通知：每日巡检「零收件人」（notify-preflight）。
 - [ ] 附件：`STORAGE_REF_UNRESOLVED` 目前只有 60s 去重的 warn——升级为可告警信号。
 
+### 6.1 外部客户（独立账套的客户）登记为售后提报主体（#3313）
+
+**什么时候用**：客户是独立账套的使用者——不是 3120/64188 的分支机构，只是 3120 的批发客户
+（客户类型多为「合作商家」）。它的门店在门店维里不存在 ⇒ 门店端搜不到、批发出库单也进不了取价面。
+数据都在（批发出库明细 / 客户档案 / 商品都已采集），**不需要新采集管线**，只需登记。
+设计：`docs/superpowers/specs/2026-12-18-aftersales-external-customer-store-design.md`。
+
+**怎么认出它**：发布日志里的「未映射批发客户」清单，或在数据面查客户档案
+（`staging.stg_lemeng_client`：`client_type = '合作商家'`）+ 近期有无批发出库（`stg_lemeng_wholesale_out`）。
+客户号 = `client_fid`。
+
+**登记**（平台 server 容器里跑，写 `platform.audit`，幂等可重跑）：
+
+```sh
+# 看已登记的 + 进面了没有（WO 行 = 0 表示还没发布）
+pnpm exec tsx scripts/aftersales-external-store.mjs list <org>
+# 登记：编码缺省 = X + 客户号
+pnpm exec tsx scripts/aftersales-external-store.mjs upsert <org> --client-fid <客户号> --name <登记名>
+# 山海的两家（2026-12-18 人裁）：
+#   upsert shanhaiyiguo-org --client-fid 003120990000250 --name 腾冲1店
+#   upsert shanhaiyiguo-org --client-fid 003120990000248 --name 芒市1店
+```
+
+**登记 ≠ 生效**，之后：
+
+1. 跑一轮 `data.publish_dims`（等下一轮定时，或平台调度器手动触发）——它的批发出库单才进取价面；
+   `list` 里 WO 行 > 0 即生效。
+2. 门店端照常登记：登记页按**登记名精确搜索**（如「腾冲1店」）→ 管理员审批 → 提单时选到自己的批发出库单。
+3. 后台「售后管理 → 门店」里它带「外部客户」标签，品牌/等级只读（外部客户没有门店画像）。
+
+**红线**：外部客户不进门店维 `data.dim_branch`、不计入门店数；别为了「让门店搜索能搜到」去改门店维。
+编码撞门店维的，是「普通对照」（客户挂到一家已有门店），不带名字，不归本工具管。
+
+**已知边界**：这两家在无极花名册里的员工（#3224 的 3 人，当时因门店在门店维里不存在被跳过）
+未随迁移导入——可让员工自助登记，或另议带映射重导。
+
 ## 7. 回迁通路（#151 挂起）
 
 迁移脚本骨架保留、默认 dry-run；#151 不关闭。**越晚越痛**，三条已知：

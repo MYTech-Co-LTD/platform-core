@@ -410,7 +410,20 @@ export default function StoresPage() {
         locale={{ emptyText: '还没有门店档案。数据面的门店维表发布后会出现在这里。' }}
         columns={[
           { title: '编码', dataIndex: 'code', width: 120 },
-          { title: '门店', dataIndex: 'name' },
+          {
+            title: '门店',
+            dataIndex: 'name',
+            // 外部客户（#3313）：独立账套的客户，登记后成了售后的提报主体，但它**不是门店**
+            // （不进门店维、不带门店画像）⇒ 标出来，别让运营把它当普通门店去打品牌/等级。
+            render: (v: string, r) => (
+              <span>
+                {v}
+                {r.kind === 'external' ? (
+                  <Tag color="purple" style={{ marginInlineStart: 8 }}>外部客户</Tag>
+                ) : null}
+              </span>
+            ),
+          },
           {
             title: '品牌', width: 130,
             render: (_, r) => (
@@ -421,7 +434,8 @@ export default function StoresPage() {
                 name={r.brandName ?? null}
                 color={tagColor(r.brandCode ?? null, 'brand')}
                 options={options?.brands ?? []}
-                canEdit={canEdit}
+                // 外部客户不在门店画像视图里：点了也存不上、存了也不生效 ⇒ 只读
+                canEdit={canEdit && r.kind !== 'external'}
                 onAssign={(code) => assignProfile(r, { brandCode: code })}
                 onCreate={createBrand}
                 onError={(m) => messageApi.error(m)}
@@ -438,7 +452,7 @@ export default function StoresPage() {
                 name={r.levelName ?? null}
                 color={tagColor(r.levelCode ?? null, 'level')}
                 options={options?.levels ?? []}
-                canEdit={canEdit}
+                canEdit={canEdit && r.kind !== 'external'}
                 onAssign={(code) => assignProfile(r, { levelCode: code })}
                 onCreate={createLevel}
                 onError={(m) => messageApi.error(m)}

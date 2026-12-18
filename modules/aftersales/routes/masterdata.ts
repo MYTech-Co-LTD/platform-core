@@ -45,15 +45,18 @@ function toStoreCodes(raw: readonly string[]): string[] {
 }
 
 /**
- * 门店必须在**本租户**的 `data.dim_branch`（#476）——跨租户编码落进去 = 跨租户外键。
+ * 门店必须在**本租户**的提报主体里（#476 → #3313）——跨租户编码落进去 = 跨租户外键。
  * 返回第一个不存在的编码；都在 ⇒ null。
+ *
+ * 读的是 `data.v_aftersales_store`（门店维 ∪ 登记过的外部客户，#3313），不再是裸门店维：
+ * 独立账套的客户不是 3120/64188 的分支机构，但它们的员工也要能挂到「自己这家」。
  */
 async function firstStoreMissingInOrg(
   client: PoolClient, org: string, codes: readonly string[],
 ): Promise<string | null> {
   if (codes.length === 0) return null
   const res = await client.query<{ code: string }>(
-    'select code from data.dim_branch where org = $1 and code = any($2::text[])', [org, [...codes]])
+    'select code from data.v_aftersales_store where org = $1 and code = any($2::text[])', [org, [...codes]])
   const found = new Set(res.rows.map((r) => r.code))
   return codes.find((c) => !found.has(c)) ?? null
 }
@@ -140,15 +143,17 @@ export function registerMasterData(r: ModuleHono, ctx: RouteCtx): void {
       params.push(`%${escapeLike(q)}%`)
       where += ` and name ilike $${params.length}`
     }
-    // #476：数据源 = `data.dim_branch`（发布快照，跨账套去重租户视图）——不再自持门店副本。
+    // #476：数据源 = 发布快照（跨账套去重租户视图）——不再自持门店副本。
+    // #3313：读的是 `data.v_aftersales_store`（门店维 ∪ 登记过的外部客户）——独立账套的客户
+    // 不是分支机构，但也是售后提报主体；它不带门店画像（画像只对门店）。
     // 只读引用经 manifest `dataDependencies` 声明放行（B1 按声明集判，宪法 §4）；**写仍然不许**
     // （发布表只许 owner 写）。列集契约：scripts/data-dependencies.lock.json + 判据 2 门禁。
     const totalRes = await ctx.pool.query<{ n: number }>(
-      `select count(*)::int as n from data.dim_branch where ${where}`,
+      `select count(*)::int as n from data.v_aftersales_store where ${where}`,
       params,
     )
-    const res = await ctx.pool.query(
-      `select code, name, enable, address, phone from data.dim_branch
+    const res = await ctx.pool.query<{ code: string; name: string; enable: boolean | null; address: string | null; phone: string | null; kind: string }>(
+      `select code, name, enable, address, phone, kind from data.v_aftersales_store
         where ${where} order by code limit $${params.length + 1} offset $${params.length + 2}`,
       [...params, size, (page - 1) * size],
     )
@@ -185,6 +190,7 @@ export function registerMasterData(r: ModuleHono, ctx: RouteCtx): void {
           brandName: p?.brand_name ?? null,
           levelCode: p?.level_code ?? null,
           levelName: p?.level_name ?? null,
+          kind: s.kind === 'external' ? 'external' : 'branch',
         }
       }),
       total: totalRes.rows[0]!.n,

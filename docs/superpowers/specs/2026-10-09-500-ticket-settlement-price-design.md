@@ -116,7 +116,12 @@ create table data.client_store_override (
 
 按序解析，**先override 后同名**：
 
-1. `client_store_override` 命中 ⇒ 用其 store_code（人工 curated，走 SQL/迁移种子维护，本期不做 UI）。
+1. `client_store_override` 命中 ⇒ 用其 store_code（人工 curated，本期不做 UI）。
+   > **订正（2026-12-18，`2026-12-18-aftersales-external-customer-store-design.md`，#3313）**：对照表
+   > 加 `store_name` / `enable` 两列后，一行有两种形态——store_code 是门店维既有编码 ⇒ 普通对照；
+   > store_code **不在门店维里**且带 `store_name` ⇒ 这一行定义一个**外部客户门店**（独立账套的客户，
+   > 不是分支机构）。它的 WO 行照常以该编码进面；售后读的是 `data.v_aftersales_store`
+   > （门店维 ∪ 这些行）。维护：普通对照仍走 SQL；外部客户走 `scripts/aftersales-external-store.mjs`。
 2. `stg_lemeng_client.client_name` **精确同名**匹配 `data.dim_branch.name`：
    命中 1 行 ⇒ 用之；命中多行 ⇒ 按现有 009 口径①（system_book 字典序小者）取一，与 dim_branch
    去重天然同源。
@@ -126,6 +131,7 @@ create table data.client_store_override (
 **单源分工铁律**：dim_branch 是门店唯一事实源（地址/电话/启停一律以它为准）；客户档案只消费
 `client_fid + client_name` 两列做键查找，行不进门店维、不进任何门店列表。改名漂移（一端改名）
 表现为映射率下跌告警 → 人工补 override，不会静默错。
+外部客户门店（#3313）同理**不进门店维**——只进售后的提报主体视图 `data.v_aftersales_store`。
 
 ## 6 售后模块改动（#500 本体）
 

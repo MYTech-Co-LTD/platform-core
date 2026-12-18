@@ -256,9 +256,11 @@ export interface EmployeeUpdateBody {
 }
 
 /**
- * `GET /stores` / `/guest/stores` 的一行——数据源 = `data.dim_branch` 发布快照
- * （#476 ADR 形状②：维表消费走 owner 发布的契约，不再自持副本）。
- * `code` 是自然键（ dim_branch.code，即源侧门店编号），提交侧（员工登记/工单）引用它。
+ * `GET /stores` / `/guest/stores` 的一行——数据源 = `data.v_aftersales_store`
+ * （#476 ADR 形状②：维表消费走 owner 发布的契约，不再自持副本；
+ *   #3313：门店维 ∪ 登记过的外部客户）。
+ * `code` 是自然键（门店 = dim_branch.code 即源侧门店编号；外部客户 = `X` + 客户号），
+ * 提交侧（员工登记/工单）引用它。
  */
 export interface StoreItem {
   code: string
@@ -272,6 +274,12 @@ export interface StoreItem {
   brandName?: string | null
   levelCode?: string | null
   levelName?: string | null
+  /**
+   * 提报主体种类（#3313，**仅管理端 `GET /stores` 返回**）：
+   * `branch` = 门店维里的分支机构；`external` = 登记过的外部客户（独立账套的客户，
+   * 不是门店，不带门店画像）。访客端不返回——门店侧不需要区分。
+   */
+  kind?: 'branch' | 'external'
 }
 
 /** `GET /stores/profile-options`：门店页签的编辑选项 + 覆盖率。 */

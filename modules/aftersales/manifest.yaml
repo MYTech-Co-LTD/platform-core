@@ -118,6 +118,9 @@ migrations: { dir: ./migrations }
 # 写侧无豁免（发布表只许 owner 写）。列集契约由 scripts/data-dependencies.lock.json 登记，
 # `scripts/check-data-dependencies.mjs` 门禁真库对账——提供方改列集 ⇒ gates 红，先显式登记。
 dataDependencies:
+  # 提报主体（#3313）：门店维 ∪ 登记过的外部客户（独立账套的客户不是分支机构，但也是报损主体）。
+  # 售后判「门店存不存在 / 列门店」一律读它；裸门店维只剩门店画像的门店计数在用。
+  - data.v_aftersales_store
   - data.dim_branch
   - data.dim_item
   - data.dim_settlement_order_line
