@@ -71,6 +71,29 @@ const SERVER_MAX_PAGE_SIZE = 100
 const MAX_PRODUCT_PAGES = 50
 
 /**
+ * 按编码批量取门店时**每批的编码数**（#3311）= 服务端单页上界：每批显式带 `size=100`，一批刚好全回。
+ *
+ * 为什么要分批：服务端 `GET /guest/stores?codes=…` 默认每页 **20** 条——一次请求、不带 size 时，
+ * 挂了 20 家以上门店的员工在手机上**只能选到前 20 家**（2026-12-18 生产实测：约 200 个编码的
+ * 请求 URL 4,965 字节、响应只有 1,067 字节 ≈ 20 家）。员工门店数上限取消后这条必须成立。
+ * 分批顺带给 URL 长度封了顶：中文编码 URL 编码后每家约 46 字节，100 家 ≈ 4.6KB，
+ * 远低于 Node 默认 16KB 的请求头上限（全租户 375 家一次发会撞 431）。
+ */
+const STORE_CODES_PER_REQUEST = SERVER_MAX_PAGE_SIZE
+
+/** 域侧行 → 源侧 snake_case 行（`store_info.query` 的统一出口形状）。 */
+function toStoreRow(s: StoreItem): StoreRow {
+  return {
+    // #476：`StoreItem.code` = `data.dim_branch.code` 自然键（= 源侧门店编号语义）——
+    // 旧实现「编号退化成 id 字符串」的那条**已知落差**随发布快照接入自然修复。
+    id: s.code,
+    store_name: s.name,
+    store_number: s.code,
+    is_enabled: s.enable === false ? '0' : '1',
+  }
+}
+
+/**
  * 认 `store_info.query` 的**两种已知 filter 形状**，认不出就**抛**。
  *
  * 为什么抛而不是回落：静默回落成「不过滤」= 把**全量门店**回给访客（本仓反复批的静默降级）。
@@ -123,30 +146,38 @@ function parseStoreFilter(filter: unknown): { kind: 'ids'; ids: string[] } | { k
 export const store_info = {
   async query(args: { filter?: unknown; sort?: string; pageSize?: number } = {}): Promise<StoreRow[]> {
     const f = parseStoreFilter(args.filter)
-    const params = new URLSearchParams()
     if (f.kind === 'ids') {
-      // 空集显式写成 `codes=`（服务端按空集处理），**不是**省略参数——省略等于「不过滤」。
       // ⚠️ 参数名是 `codes`（服务端 `registration-guest.ts` 收的名字）。曾误写成 `ids`：
       // 服务端不认识它 ⇒ **静默回全量门店**（2026-11-24 真机实测，等于把门店清单开了个口子）。
-      params.set('codes', f.ids.join(','))
-    } else if (f.text !== '') {
-      // 源侧 `store_name__eq`/`store_number__eq` 语义 = **精确等值**（__eq 后缀）——
-      // 翻译必须带 exact=1 恢复该语义（#2762：此前误译成 ilike 模糊，既改变源语义，
-      // 又给访客开了「品牌词枚举门店」的泄露面）。服务端 exact=1 时按等值比对。
-      params.set('q', f.text)
-      params.set('exact', '1')
+      if (f.ids.length === 0) {
+        // 空集显式写成 `codes=`（服务端按空集处理），**不是**省略参数——省略等于「不过滤」。
+        const body = await apiGet<{ items: StoreItem[] }>('/guest/stores?codes=')
+        return body.items.map(toStoreRow)
+      }
+      // 按编码取 = 闭集批量取回（调用方已经知道这些编码）：分批 + 每批 `size=100`，
+      // 全部拿齐、不截断（见 `STORE_CODES_PER_REQUEST`）。调用方给的 `pageSize` 在这条路上
+      // **不生效**——它的语义是「分页」，而这里要的是「全量」。
+      const batches: string[][] = []
+      for (let i = 0; i < f.ids.length; i += STORE_CODES_PER_REQUEST) {
+        batches.push(f.ids.slice(i, i + STORE_CODES_PER_REQUEST))
+      }
+      const pages = await Promise.all(batches.map(async (batch) => {
+        const qs = new URLSearchParams({ codes: batch.join(','), size: String(SERVER_MAX_PAGE_SIZE) })
+        return (await apiGet<{ items: StoreItem[] }>(`/guest/stores?${qs}`)).items
+      }))
+      return pages.flat().map(toStoreRow)
     }
+    // 登记页按名字搜（见 parseStoreFilter 的 search 分支）。
+    const params = new URLSearchParams()
+    // 源侧 `store_name__eq`/`store_number__eq` 语义 = **精确等值**（__eq 后缀）——
+    // 翻译必须带 exact=1 恢复该语义（#2762：此前误译成 ilike 模糊，既改变源语义，
+    // 又给访客开了「品牌词枚举门店」的泄露面）。服务端 exact=1 时按等值比对。
+    params.set('q', f.text)
+    params.set('exact', '1')
     if (args.pageSize) params.set('size', String(Math.min(args.pageSize, SERVER_MAX_PAGE_SIZE)))
     const qs = params.toString()
     const body = await apiGet<{ items: StoreItem[] }>(`/guest/stores${qs ? `?${qs}` : ''}`)
-    return body.items.map((s) => ({
-      // #476：`StoreItem.code` = `data.dim_branch.code` 自然键（= 源侧门店编号语义）——
-      // 旧实现「编号退化成 id 字符串」的那条**已知落差**随发布快照接入自然修复。
-      id: s.code,
-      store_name: s.name,
-      store_number: s.code,
-      is_enabled: s.enable === false ? '0' : '1',
-    }))
+    return body.items.map(toStoreRow)
   },
 }
 

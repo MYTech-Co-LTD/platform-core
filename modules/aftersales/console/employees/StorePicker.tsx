@@ -41,6 +41,13 @@ export function useAllStores(): { stores: StoreLite[]; failed: boolean } {
 }
 
 /**
+ * 多选框里最多铺开的标签数（#3311）。员工门店数上限取消后，一个区域经理可能挂上百家店——
+ * 不折叠的话每个标签独占一行，弹窗被撑到一屏多高，姓名/手机号得翻上去才看得见。
+ * 只是**显示**折叠：`value` 仍是全量，提交体不受影响。
+ */
+export const MAX_VISIBLE_STORE_TAGS = 8
+
+/**
  * 受控多选（可直接放进 `Form.Item`：Form 注入的 `value` / `onChange` 原样接住）。
  * 编码不在 `stores` 里时按编码原样显示——不让「已选但解析不到名字」变成空白。
  */
@@ -59,6 +66,10 @@ export function StorePicker(props: {
       onChange={(v: string[]) => props.onChange?.(v)}
       options={props.stores.map((s) => ({ value: s.code, label: `${s.name}（${s.code}）` }))}
       placeholder={props.placeholder ?? '搜索门店名称或编码'}
+      // 用固定条数而不是 'responsive'：后者靠量宽度决定折几个，测试环境（happy-dom）量出来
+      // 恒为 0 ⇒ 标签全部折没，断言不到；固定条数在各环境下表现一致。
+      maxTagCount={MAX_VISIBLE_STORE_TAGS}
+      maxTagPlaceholder={(omitted) => `+ ${omitted.length} 家`}
       style={{ width: '100%' }}
     />
   )

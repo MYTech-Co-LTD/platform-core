@@ -16,9 +16,9 @@ const TargetBody = z.object({
   name: z.string().min(1).max(200),
   phone: z.string().max(50),
   // 门店引用 = `data.dim_branch.code` 自然键（#476：消费源已切发布快照）。长度/字符集与
-  // dim_branch.code 的发布契约对齐（源侧门店编号，十进制数字串为主）——宽松校验留给
-  // 提交时的存在性校验（STORE_NOT_FOUND），这里只挡明显乱形。
-  storeCodes: z.array(z.string().min(1).max(64)).max(50),
+  // dim_branch.code 的发布契约对齐（源侧门店编号，十进制数字串为主）——这里只挡明显乱形；
+  // 门店数不设上限（#3311），存在性由提交处理里的 `STORE_NOT_FOUND` 校验兜住。
+  storeCodes: z.array(z.string().min(1).max(64)),
 })
 
 /**
@@ -92,6 +92,18 @@ export function registerRegistrationGuest(r: ModuleHono, ctx: RouteCtx): void {
     const parsed = TargetBody.safeParse(await c.req.json().catch(() => null))
     if (!parsed.success) return c.json({ error: 'INVALID_BODY' }, 400)
     const target = parsed.data
+
+    // 门店必须在**本租户**的门店档案里（#3311）：审批通过时是按 `new_info.storeCodes` **原样**
+    // 落 `employee_store` 的（registration-manage 不再校验）⇒ 这里是挡「任意编码灌进门店链」
+    // 的唯一一道闸。门店数上限取消后它更是必须的；与后台新建/编辑的 `firstStoreMissingInOrg`
+    // 同口径：混进一家不存在的就整单拒绝（fail-closed），不静默丢。
+    const wanted = [...new Set(target.storeCodes)]
+    if (wanted.length > 0) {
+      const found = await ctx.pool.query<{ code: string }>(
+        'select code from data.dim_branch where org = $1 and code = any($2::text[])', [org, wanted])
+      const have = new Set(found.rows.map((r) => r.code))
+      if (wanted.some((c) => !have.has(c))) return c.json({ error: 'STORE_NOT_FOUND' }, 400)
+    }
 
     // 读旧档案按绑定集合（同 GET 侧）；下面的写入 open_id 仍 = 登录 openid（红线：只动读侧）
     const snap = await readMySnapshot(ctx, org, guestIdentityIds(c.get('identity')))

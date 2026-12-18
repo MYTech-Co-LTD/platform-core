@@ -30,9 +30,12 @@
 **接口** `PUT /employees/:id`，scope `aftersales:manage`（与新建、审批同一档的写操作）。
 
 ```
-body: { name: string(1..200), phone?: string(≤50), storeCodes: string[](1..50 项，每项 1..64) }
+body: { name: string(1..200), phone?: string(≤50), storeCodes: string[](至少 1 项，每项 1..64；项数不设上限) }
 200:  { id }        400: INVALID_BODY | STORE_NOT_FOUND        404: NOT_FOUND
 ```
+
+> **订正（2026-12-18，`2026-12-18-employee-store-count-unlimited-design.md`，#3311）**：`storeCodes`
+> 的「1..50 项」上限取消——实际上限 = 本租户门店档案数（存在性逐个校验）。
 
 - `phone` **省略 ⇒ 不改**，给值 ⇒ 覆盖（含空串）。`name`、`storeCodes` 每次都给全量。
 - `storeCodes` **至少一家**：门店一个都没有的员工，在移动端是「已登记却哪家店都不能提单」

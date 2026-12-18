@@ -217,6 +217,29 @@ describe('POST /guest/employee-approvals', () => {
     expect((await submit(app(), { name: '张三', phone: '138', storeCodes: ['x'.repeat(65)] })).status).toBe(400)
   })
 
+  it('★ 门店数不设上限（#3311）：60 家（旧上限 50）照常 201，new_info.storeCodes 全量落库', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => `S${String(i + 1).padStart(3, '0')}`)
+    await pool.query(
+      `insert into data.dim_branch(org, code, name, enable, address, phone, source_book, snapshot)
+       select $1, c, '门店' || c, true, '', '', '3120', current_date from unnest($2::text[]) as c`,
+      [ORG, many],
+    )
+    const res = await submit(app(), { name: '张三', phone: '138', storeCodes: many })
+    expect(res.status).toBe(201)
+    const row = await pool.query<{ new_info: { storeCodes: string[] } }>(
+      'select new_info from aftersales.employee_approval where org = $1 and open_id = $2', [ORG, OPENID])
+    expect(row.rows[0]!.new_info.storeCodes).toEqual(many)
+  })
+
+  it('★ 提交的门店必须都在本租户门店档案里（#3311）：混进不存在的编码 ⇒ 400 STORE_NOT_FOUND，不落申请', async () => {
+    const [c1] = await storeCodes()
+    const res = await submit(app(), { name: '张三', phone: '138', storeCodes: [c1!, 'NOPE'] })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'STORE_NOT_FOUND' })
+    const rows = await pool.query('select 1 from aftersales.employee_approval where org = $1', [ORG])
+    expect(rows.rowCount).toBe(0)
+  })
+
   it('★ 变更：old/new 只含变了的字段', async () => {
     const [c1] = await storeCodes()
     await seedMe([c1!])

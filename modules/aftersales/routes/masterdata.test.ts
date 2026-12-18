@@ -451,6 +451,34 @@ describePg('主数据域', () => {
     expect(await storesOf(legacyId)).toEqual(['101'])
   })
 
+  it('★ 门店数不设上限（#3311）：新建 / 编辑带 60 家（旧上限 50）都成功，employee_store 落全量', async () => {
+    const many = Array.from({ length: 60 }, (_, i) => `S${String(i + 1).padStart(3, '0')}`)
+    await pool.query(
+      `insert into data.dim_branch(org, code, name, enable, address, phone, source_book, snapshot)
+       select $1, c, '门店' || c, true, '', '', '3120', current_date from unnest($2::text[]) as c`,
+      [ORG, many],
+    )
+    try {
+      const created = await app.request('/employees', json({ name: '多家店', storeCodes: many }))
+      expect(created.status).toBe(201)
+      const newId = Number((await created.json() as { id: number }).id)
+      expect(await storesOf(newId)).toEqual([...many].sort())
+
+      const id = await seedRegistered()
+      const edited = await app.request(`/employees/${id}`, put({ name: '新名', storeCodes: many }))
+      expect(edited.status).toBe(200)
+      expect(await storesOf(id)).toHaveLength(60)
+      expect((await auditsOf('employee.update', id))[0]!.detail).toMatchObject({ after: { storeCodes: many } })
+
+      // 上限没了，存在性校验还在：混进一家不存在的 ⇒ 整单 400，门店链不动
+      const bad = await app.request(`/employees/${id}`, put({ name: '又改名', storeCodes: [...many, 'NOPE'] }))
+      expect(bad.status).toBe(400)
+      expect(await storesOf(id)).toHaveLength(60)
+    } finally {
+      await pool.query(`delete from data.dim_branch where org = $1 and code like 'S___'`, [ORG])
+    }
+  })
+
   it('GET /employees 每行带 storeCodes（employee_store 全集）；没有门店链的行回空数组', async () => {
     const id = await seedRegistered({ openId: 'o-edit-7' })
     const bare = await pool.query<{ id: string }>(

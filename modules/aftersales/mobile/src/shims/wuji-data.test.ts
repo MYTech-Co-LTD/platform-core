@@ -30,10 +30,48 @@ describe('store_info.query', () => {
     expect(rows[0]).toMatchObject({ id: '107', store_number: '107', store_name: '城东店', is_enabled: '1' })
   })
 
-  it('提交页形状（OR 里是 id）⇒ 转成 ids（不是「不过滤」）', async () => {
-    get.mockResolvedValue({ items: [], total: 0, page: 1, size: 20 })
+  it('提交页形状（OR 里是 id）⇒ 转成 codes，并显式带 size=100（服务端默认每页 20，不带就截断）', async () => {
+    get.mockResolvedValue({ items: [], total: 0, page: 1, size: 100 })
     await store_info.query({ filter: { is_enabled__eq: '1', OR: [{ id__eq: '103' }, { id__eq: '105' }] } })
-    expect(get).toHaveBeenCalledWith('/guest/stores?codes=103%2C105')
+    expect(get).toHaveBeenCalledWith('/guest/stores?codes=103%2C105&size=100')
+  })
+
+  it('★ 按编码取门店不截断（#3311）：250 个编码 ⇒ 分 3 批、每批 ≤100 且带 size=100，250 行全回来', async () => {
+    const ids = Array.from({ length: 250 }, (_, i) => `S${String(i + 1).padStart(3, '0')}`)
+    // 替身按**服务端真实语义**工作：只回 `codes` 里要的那几家，最多 `size` 条
+    get.mockImplementation(async (url: string) => {
+      const q = new URLSearchParams(url.slice(url.indexOf('?') + 1))
+      const codes = (q.get('codes') ?? '').split(',').filter(Boolean)
+      const size = Number(q.get('size') ?? 20)
+      return {
+        items: codes.slice(0, size).map((code) => ({ code, name: `门店${code}`, enable: true, address: '', phone: '' })),
+        total: codes.length, page: 1, size,
+      }
+    })
+    const rows = await store_info.query({ filter: { OR: ids.map((id) => ({ id__eq: id })) } })
+
+    expect(get).toHaveBeenCalledTimes(3)
+    const sizes = get.mock.calls.map((call) => {
+      const q = new URLSearchParams(call[0].slice(call[0].indexOf('?') + 1))
+      expect(q.get('size')).toBe('100')
+      return (q.get('codes') ?? '').split(',').length
+    })
+    // 100 + 100 + 50：每批都不超过服务端的单页上界
+    expect(sizes).toEqual([100, 100, 50])
+    expect(rows.map((r) => r.id)).toEqual(ids)
+  })
+
+  it('★ 回归对照：不显式带 size 时服务端只回前 20 条（上面那条用例防的就是这个）', async () => {
+    get.mockImplementation(async (url: string) => {
+      const q = new URLSearchParams(url.slice(url.indexOf('?') + 1))
+      const codes = (q.get('codes') ?? '').split(',').filter(Boolean)
+      const size = Number(q.get('size') ?? 20)
+      return { items: codes.slice(0, size).map((code) => ({ code, name: code, enable: true, address: '', phone: '' })), total: codes.length, page: 1, size }
+    })
+    // 25 个编码：旧实现（一次请求、不带 size）只会拿到 20 家
+    const ids = Array.from({ length: 25 }, (_, i) => `S${String(i + 1).padStart(3, '0')}`)
+    const rows = await store_info.query({ filter: { OR: ids.map((id) => ({ id__eq: id })) } })
+    expect(rows).toHaveLength(25)
   })
 
   it('OR 为空数组（集合为空的真实形态）⇒ 仍然走 codes=，绝不回落成「查全部」', async () => {
