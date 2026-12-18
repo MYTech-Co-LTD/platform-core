@@ -168,6 +168,36 @@ describe('人员页', () => {
     expect(calls.filter((c) => c.method === undefined && c.url.includes('/employees')).length).toBeGreaterThanOrEqual(2)
   })
 
+  it('★ 门店多选框：已选很多家时标签折叠成「+N 家」（#3311），保存体仍是全量', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => `S${i + 1}`)
+    m.mockImplementation(async (url: string, init?: RequestInit) => {
+      calls.push({ url, method: init?.method, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+      if (init?.method === 'PUT') return json({ id: 1 })
+      if (url.includes('/identity-links')) return json({ items: [] })
+      if (url.includes('/employees')) return json({ items: [{ ...EMP, storeCodes: many }], total: 1, page: 1, size: 100 })
+      if (url.includes('/stores')) {
+        return json({
+          items: many.map((code) => ({ code, name: `门店${code}`, enable: true, address: '', phone: '' })),
+          total: many.length, page: 1, size: 100,
+        })
+      }
+      return json({ error: 'NOT_FOUND' }, 404)
+    })
+    render(<EmployeesPage />)
+    await waitFor(() => expect(screen.getByText('张三')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: /编\s*辑/ }))
+    const dialog = await screen.findByRole('dialog')
+    // 12 家：只铺前 8 个标签，其余 4 家折成一个占位——选再多也不把弹窗撑高
+    await waitFor(() => expect(within(dialog).getByText('+ 4 家')).toBeInTheDocument())
+    expect(within(dialog).getByText('门店S1（S1）')).toBeInTheDocument()
+    expect(within(dialog).getByText('门店S8（S8）')).toBeInTheDocument()
+    expect(within(dialog).queryByText('门店S9（S9）')).not.toBeInTheDocument()
+    // 折叠只是显示：保存体仍是全量 12 家
+    fireEvent.click(within(dialog).getByRole('button', { name: /保\s*存/ }))
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true))
+    expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ name: '张三', phone: '13800000000', storeCodes: many })
+  })
+
   it('★ 删除：二次确认写清后果，确认后打 DELETE /employees/:id 并刷新', async () => {
     renderPage(['aftersales:manage', 'aftersales:delete'])
     await waitFor(() => expect(screen.getByText('张三')).toBeInTheDocument())

@@ -17,8 +17,12 @@ const EmployeeBody = z.object({
   storeCode: z.string().min(1).max(64).optional(),
   /** 微信 openid，移动端身份锚（spec §1.2）。console 侧注册时可留空，随迁时由 M2b 补。 */
   openId: z.string().max(200).optional(),
-  /** 多门店（2026-12-17）：给了就落 `employee_store`。单值 storeCode 保留兼容，两者都落链。 */
-  storeCodes: z.array(z.string().min(1).max(64)).max(50).optional(),
+  /**
+   * 多门店（2026-12-17）：给了就落 `employee_store`。单值 storeCode 保留兼容，两者都落链。
+   * 门店数**不设上限**（#3311，2026-12-18 人裁）：实际上限 = 本租户门店档案数——下面的
+   * `firstStoreMissingInOrg` 逐个校验存在性，不存在的编码整单拒绝。
+   */
+  storeCodes: z.array(z.string().min(1).max(64)).optional(),
 })
 
 const ApproveBody = z.object({ approveStatus: z.enum(['approved', 'rejected']) })
@@ -27,11 +31,12 @@ const ApproveBody = z.object({ approveStatus: z.enum(['approved', 'rejected']) }
  * 后台直接编辑员工档案（2026-12-17）。
  * `phone` 省略 ⇒ 不改；`name` / `storeCodes` 每次给全量。
  * `storeCodes` 至少一家：没有门店的已登记员工，在移动端是「登记已通过却哪家店都不能提单」。
+ * 上限不设（#3311）：实际上限 = 本租户门店档案数（存在性逐个校验）。
  */
 const EmployeeUpdateBody = z.object({
   name: z.string().trim().min(1).max(200),
   phone: z.string().max(50).optional(),
-  storeCodes: z.array(z.string().min(1).max(64)).min(1).max(50),
+  storeCodes: z.array(z.string().min(1).max(64)).min(1),
 })
 
 /** 去重保序：第一个 = 主门店，顺序有意义。 */
