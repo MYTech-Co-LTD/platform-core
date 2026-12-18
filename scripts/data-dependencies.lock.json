@@ -157,6 +157,40 @@
       "type": "text"
     }
   ],
+  "data.v_aftersales_store": [
+    {
+      "name": "address",
+      "type": "text"
+    },
+    {
+      "name": "code",
+      "type": "text"
+    },
+    {
+      "name": "enable",
+      "type": "boolean"
+    },
+    {
+      "name": "kind",
+      "type": "text"
+    },
+    {
+      "name": "name",
+      "type": "text"
+    },
+    {
+      "name": "org",
+      "type": "text"
+    },
+    {
+      "name": "phone",
+      "type": "text"
+    },
+    {
+      "name": "source_book",
+      "type": "text"
+    }
+  ],
   "data.v_brand_assignment": [
     {
       "name": "brand_code",

@@ -66,6 +66,46 @@ describe('门店页（只读）', () => {
     expect(document.querySelector('.ant-pagination')).not.toBeNull()
   })
 
+  it('★ 外部客户行（kind=external）：带「外部客户」标签；即使有 data:store，品牌/等级标签也不可点（#3313）', async () => {
+    const writes: string[] = []
+    m.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method) writes.push(`${init.method} ${url}`)
+      if (url.includes('/stores/profile-options')) {
+        return json({
+          brands: [{ code: 'xiongmao', name: '熊喵', enabled: true, sort: 1 }],
+          levels: [{ code: 'A', name: '一级', enabled: true, sort: 1 }],
+          coverage: { stores: 1, brandTagged: 1, levelTagged: 1 },
+          degraded: false,
+        })
+      }
+      return json({
+        items: [
+          { code: 'S01', name: '一号店', enable: true, address: null, phone: null, kind: 'branch' },
+          // 独立账套的客户：不是门店，没有门店画像
+          { code: 'XCFID-1', name: '腾冲1店', enable: true, address: null, phone: null, kind: 'external' },
+        ],
+        total: 2, page: 1, size: 20,
+      })
+    })
+    renderEditable()
+    await waitFor(() => expect(screen.getByText('腾冲1店')).toBeInTheDocument())
+
+    expect(screen.getAllByText('外部客户')).toHaveLength(1)
+    const extRow = screen.getByText('腾冲1店').closest('tr')!
+    const extTags = [...extRow.querySelectorAll('.ant-tag')]
+    expect(extTags.map((t) => t.textContent)).toEqual(['外部客户', '未标记', '未分级'])
+    // 点它的品牌/等级标签：不弹编辑器、不发写请求（画像视图里没有它，存了也不生效）
+    const combosBefore = screen.getAllByRole('combobox').length // 页面自带的筛选下拉
+    fireEvent.click(extTags[1]!)
+    fireEvent.click(extTags[2]!)
+    expect(screen.getAllByRole('combobox')).toHaveLength(combosBefore)
+    expect(writes).toEqual([])
+    // 对照：同一页里普通门店的标签照常可点
+    const branchTags = [...screen.getByText('一号店').closest('tr')!.querySelectorAll<HTMLElement>('.ant-tag')]
+    expect(branchTags).toHaveLength(2)
+    for (const t of branchTags) expect(t.style.cursor).toBe('pointer')
+  })
+
   it('★ 有 data:store：点标签 → 内联新建品牌 → 创建后赋值给该门店（#2930）', async () => {
     const calls: Array<{ url: string; method?: string; body?: unknown }> = []
     m.mockImplementation(async (url: string, init?: RequestInit) => {

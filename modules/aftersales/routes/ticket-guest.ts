@@ -272,10 +272,12 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
         return c.json({ id: Number(dup.rows[0].id), duplicated: true }, 200)
       }
 
-      // ② 引用校验（自然键，#476 同源）：门店 = dim_branch.code；商品 = dim_item.item_code（在售）。
+      // ② 引用校验（自然键，#476 同源）：门店 = 提报主体编码；商品 = dim_item.item_code（在售）。
       //    消费源 = 发布快照——不再是本地 product/store 副本（#500：那两份副本已断写）。
+      //    #3313：门店读 `data.v_aftersales_store`（门店维 ∪ 登记过的外部客户）——独立账套的
+      //    客户不是分支机构，但它就是这张单的报损主体，票面记它的登记名。
       const st = await client.query<{ code: string; name: string }>(
-        'select code, name from data.dim_branch where org = $1 and code = $2',
+        'select code, name from data.v_aftersales_store where org = $1 and code = $2',
         [org, body.storeCode],
       )
       if (!st.rows[0]) {

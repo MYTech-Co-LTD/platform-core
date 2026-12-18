@@ -93,14 +93,16 @@ export function registerRegistrationGuest(r: ModuleHono, ctx: RouteCtx): void {
     if (!parsed.success) return c.json({ error: 'INVALID_BODY' }, 400)
     const target = parsed.data
 
-    // 门店必须在**本租户**的门店档案里（#3311）：审批通过时是按 `new_info.storeCodes` **原样**
+    // 门店必须在**本租户**的提报主体里（#3311）：审批通过时是按 `new_info.storeCodes` **原样**
     // 落 `employee_store` 的（registration-manage 不再校验）⇒ 这里是挡「任意编码灌进门店链」
     // 的唯一一道闸。门店数上限取消后它更是必须的；与后台新建/编辑的 `firstStoreMissingInOrg`
     // 同口径：混进一家不存在的就整单拒绝（fail-closed），不静默丢。
+    // 提报主体 = `data.v_aftersales_store`（门店维 ∪ 登记过的外部客户，#3313）——独立账套的
+    // 客户不是分支机构，但它的员工就登记在这家「门店」上。
     const wanted = [...new Set(target.storeCodes)]
     if (wanted.length > 0) {
       const found = await ctx.pool.query<{ code: string }>(
-        'select code from data.dim_branch where org = $1 and code = any($2::text[])', [org, wanted])
+        'select code from data.v_aftersales_store where org = $1 and code = any($2::text[])', [org, wanted])
       const have = new Set(found.rows.map((r) => r.code))
       if (wanted.some((c) => !have.has(c))) return c.json({ error: 'STORE_NOT_FOUND' }, 400)
     }
@@ -359,13 +361,15 @@ export function registerRegistrationGuest(r: ModuleHono, ctx: RouteCtx): void {
       where += ` and code = any($${params.length}::text[])`
     }
 
-    // #476：数据源 = `data.dim_branch`（发布快照）。与 /guest/products 同构：回 total ⇒ 可真分页
+    // #476：数据源 = 发布快照。与 /guest/products 同构：回 total ⇒ 可真分页。
+    // #3313：读 `data.v_aftersales_store`（门店维 ∪ 登记过的外部客户）——独立账套的客户
+    // 按登记名精确搜索也能命中，它的员工才登记得了。保密口径不变（仍只许按名/编码取）。
     const totalRes = await ctx.pool.query<{ n: number }>(
-      `select count(*)::int as n from data.dim_branch where ${where}`,
+      `select count(*)::int as n from data.v_aftersales_store where ${where}`,
       params,
     )
     const listRes = await ctx.pool.query(
-      `select code, name, enable, address, phone from data.dim_branch
+      `select code, name, enable, address, phone from data.v_aftersales_store
         where ${where} order by code limit $${params.length + 1} offset $${params.length + 2}`,
       [...params, size, (page - 1) * size],
     )

@@ -14,6 +14,16 @@ import type { Paged, StoreItem } from '../../api-types'
 export interface StoreLite {
   code: string
   name: string
+  /**
+   * 提报主体种类（#3313）：`external` = 登记过的外部客户（独立账套的客户，不是门店）。
+   * 老服务端不回该字段 ⇒ undefined ⇒ 按普通门店展示。
+   */
+  kind?: 'branch' | 'external'
+}
+
+/** 选项标签：`名称（编码）`；外部客户再带一个认得出的尾巴，别被当成普通门店误选。 */
+export function storeOptionLabel(s: StoreLite): string {
+  return `${s.name}（${s.code}）${s.kind === 'external' ? '· 外部客户' : ''}`
 }
 
 /** 一次性拉全量门店；失败 ⇒ 空数组（调用方按编码兜底显示）。 */
@@ -26,7 +36,7 @@ export function useAllStores(): { stores: StoreLite[]; failed: boolean } {
         const all: StoreLite[] = []
         for (let page = 1; page <= 100; page++) {
           const paged = await apiGet<Paged<StoreItem>>(`/stores?page=${page}&size=100`)
-          all.push(...paged.items.map((s) => ({ code: s.code, name: s.name })))
+          all.push(...paged.items.map((s) => ({ code: s.code, name: s.name, kind: s.kind })))
           if (all.length >= paged.total || paged.items.length === 0) break
         }
         if (alive) setState({ stores: all, failed: false })
@@ -64,7 +74,7 @@ export function StorePicker(props: {
       optionFilterProp="label"
       value={props.value ?? []}
       onChange={(v: string[]) => props.onChange?.(v)}
-      options={props.stores.map((s) => ({ value: s.code, label: `${s.name}（${s.code}）` }))}
+      options={props.stores.map((s) => ({ value: s.code, label: storeOptionLabel(s) }))}
       placeholder={props.placeholder ?? '搜索门店名称或编码'}
       // 用固定条数而不是 'responsive'：后者靠量宽度决定折几个，测试环境（happy-dom）量出来
       // 恒为 0 ⇒ 标签全部折没，断言不到；固定条数在各环境下表现一致。
