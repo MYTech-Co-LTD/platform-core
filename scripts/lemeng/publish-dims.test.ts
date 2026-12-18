@@ -145,7 +145,7 @@ function unionAlignmentIssues(sql: string): string[] {
 
 describe('publish-dims dim_settlement_order_line union 列对齐（#3022 回归）', () => {
   it('★ MO / WO 两分支列序逐位一致，且 WO line_key 取 order_detail_num（不是单位）', () => {
-    const sql = buildFaceSql({ hasOverride: false })
+    const sql = buildFaceSql({ overrides: [] })
     expect(unionAlignmentIssues(sql)).toEqual([])
     const { mo, wo } = unionBranchColumns(sql)
     // 事故根因位：lot_no / item_unit / line_key 三列的源列映射。
@@ -165,7 +165,7 @@ describe('publish-dims dim_settlement_order_line union 列对齐（#3022 回归�
   })
 
   it('★ 出库时间 = 源单审核时间（#3307）：MO 取 max(t.audit_time)、WO 取 w.audit_time，都排在 order_time 之后', () => {
-    const sql = buildFaceSql({ hasOverride: false })
+    const sql = buildFaceSql({ overrides: [] })
     const { mo, wo } = unionBranchColumns(sql)
     expect(mo[6]?.name).toBe('order_time')
     expect(mo[7]?.name).toBe('order_out_time')
@@ -182,7 +182,7 @@ describe('publish-dims dim_settlement_order_line union 列对齐（#3022 回归�
   })
 
   it('★ 重放 #3022 的 WO 错位分支（lot_no/item_unit 插在 line_key 之前）⇒ 判据必红', () => {
-    const fixed = buildFaceSql({ hasOverride: false })
+    const fixed = buildFaceSql({ overrides: [] })
     const buggy = fixed.replace(
       /m\.item_code,\s*m\.item_name,\s*m\.lot_number\s+as\s+lot_no,\s*m\.item_unit,\s*m\.order_detail_num::text\s+as\s+line_key,/,
       'm.item_code, m.item_name, m.order_detail_num::text as line_key, m.lot_number as lot_no, m.item_unit,',
@@ -193,13 +193,37 @@ describe('publish-dims dim_settlement_order_line union 列对齐（#3022 回归�
     expect(issues.join('\n')).toContain('WO 分支列序不符')
   })
 
-  it('override 参数化：有 override 时带 $1/$2 unnest，无 override 时恒假 join 且不引用参数', () => {
-    const withOv = buildFaceSql({ hasOverride: true })
-    const withoutOv = buildFaceSql({ hasOverride: false })
-    expect(withOv).toContain('unnest($1::text[])')
-    expect(withOv).toContain('unnest($2::text[])')
-    expect(withoutOv).not.toContain('$1')
+  it('★ override 走字面量 VALUES，整条 SQL 不带任何绑定参数（pg_duckdb 拒绝带参数的查询）', () => {
+    // 2026-12-18 生产实测（run 92274）：对照表第一次有了行 ⇒ 旧实现走 `unnest($1::text[], $2::text[])`
+    // + 绑定参数 ⇒ `(PGDuckDB/CreatePlan) Not implemented Error: Could not convert DuckDB type:
+    // UNKNOWN to Postgres type` ⇒ 取价面整步失败。对照表此前恒空，这条分支从未在生产跑通过。
+    const withOv = buildFaceSql({
+      overrides: [
+        { clientFid: '003120990000250', storeCode: 'X003120990000250' },
+        { clientFid: 'CF-2', storeCode: '凤庆01' },
+      ],
+    })
+    expect(withOv).toContain(
+      `(values ('003120990000250', 'X003120990000250'), ('CF-2', '凤庆01')) as ov(client_fid, store_code)`)
+    expect(withOv).toContain('on ov.client_fid = w.client_fid')
+    expect(withOv).not.toMatch(/\$\d+/)
+    // 对照 join 的改动不许牵动 union 的列对齐
+    expect(unionAlignmentIssues(withOv)).toEqual([])
+
+    // 空对照：恒假 join，同样不带参数
+    const withoutOv = buildFaceSql({ overrides: [] })
     expect(withoutOv).toContain('where false')
+    expect(withoutOv).not.toMatch(/\$\d+/)
+    expect(unionAlignmentIssues(withoutOv)).toEqual([])
+  })
+
+  it('★ 对照表的值过不了白名单 ⇒ 抛（不拼进 SQL、不静默丢）：这条 SQL 内联字面量，白名单就是注入面', () => {
+    for (const bad of ["a'b", 'a\\b', 'a b', 'a;b', '', 'x'.repeat(65), 'a,b']) {
+      expect(() => buildFaceSql({ overrides: [{ clientFid: 'CF', storeCode: bad }] }), `store_code=${JSON.stringify(bad)}`)
+        .toThrow(/对照表的值不合法/)
+      expect(() => buildFaceSql({ overrides: [{ clientFid: bad, storeCode: 'X1' }] }), `client_fid=${JSON.stringify(bad)}`)
+        .toThrow(/对照表的值不合法/)
+    }
   })
 })
 

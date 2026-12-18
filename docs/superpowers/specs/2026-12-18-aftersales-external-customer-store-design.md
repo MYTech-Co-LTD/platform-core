@@ -73,10 +73,20 @@ select o.org, o.store_code, o.store_name, o.enable, null, null, 'external'::text
   `GET /stores/profile-options` 的门店计数仍读门店维（门店画像只对门店）。
 - manifest `dataDependencies` 登记 `data.v_aftersales_store`，`scripts/data-dependencies.lock.json` 同步。
 
-### 2.4 出库单挂接：发布脚本不改
+### 2.4 出库单挂接：发布脚本的对照分支（订正：2026-12-18 生产实测后必须修一处）
 
 `publish-dims.mjs` 的 WO 分支本来就**先查对照表**。登记后这两家的 WO 行以 `X…` 为门店编码进取价面
-（`store_name` 在面里为空，无消费方）。下一轮 `data.publish_dims` 生效，未映射清单少两家。
+（`store_name` 在面里为空，无消费方）。
+
+> **订正（#3315）**：本稿初版写的是「发布脚本不改」，**上线当晚被证伪**。第一次登记后手动跑发布
+> （run 92274）死在取价面这一步：`(PGDuckDB/CreatePlan) Not implemented Error: Could not convert
+> DuckDB type: UNKNOWN to Postgres type`。原因是对照表非空时脚本走 `unnest($1::text[], $2::text[])`
+> + **绑定参数**，而 pg_duckdb 的规划器不吃带参数的查询（#2491/#2494/#2497 早有同款结论，这条分支漏改）。
+> 对照表自 #500 起一直是空的，这条分支从未在生产跑通过；CI 的库是普通 PG，测不出跨引擎计划问题。
+> 修复：对照表一律**内联成字面量 `VALUES`**，整条取价面 SQL 不带任何绑定参数；对照值过白名单
+> （字母/数字/_/-，1–64 位）才拼，否则抛。真库对照：旧 SQL 带参数复现同一报错，新 SQL 正常出数。
+> **教训**：改了「只在某个表非空/某个开关打开时才走」的分支，合并前必须在**真引擎**上把那个分支
+> 真的走一遍——CI 绿对它没有任何证据力。下一轮 `data.publish_dims` 生效，未映射清单少两家。
 
 ### 2.5 品牌 / 等级 / 归属
 
@@ -145,6 +155,6 @@ pnpm exec tsx scripts/aftersales-external-store.mjs upsert <org> --client-fid <f
 
 - 管理界面（第三个客户出现、需要自助时再做）。
 - 外部客户的品牌 / 等级门店画像。
-- `publish-dims` 改动（面里外部行的 `store_name` 留空）。
+- 面里外部行的 `store_name`（发布脚本只修了对照分支的绑定参数这一处，见 §2.4 订正；`store_name` 仍留空）。
 - 自动把「客户类型 = 合作商家」全部登记为外部客户。
 - 这两家在无极花名册里的员工导入（#3224 的 3 人）：登记后可自助登记，或另议带映射重导。
