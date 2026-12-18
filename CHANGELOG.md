@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.457.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.456.1...v0.457.0) - 2026-12-18
+- 【新增】aftersales: 处理弹窗补报损原因与出库时间，修关联订单读侧派生 ([#3308](https://github.com/MYTech-Co-LTD/platform-core/pull/3308), [93feed2](https://github.com/MYTech-Co-LTD/platform-core/commit/93feed2d49b6d1c31181d5a099a601e7ea4f041e))
+
+
 ## [0.456.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.456.0...v0.456.1) - 2026-12-17
 - 【修复】auth: notify-inbox-role-sync 平台源下角色已存在不再重复 createRole ([#3306](https://github.com/MYTech-Co-LTD/platform-core/pull/3306), [a245e8e](https://github.com/MYTech-Co-LTD/platform-core/commit/a245e8e4a0741d0a9fbb0169168b8dc31ec91f62))
 
