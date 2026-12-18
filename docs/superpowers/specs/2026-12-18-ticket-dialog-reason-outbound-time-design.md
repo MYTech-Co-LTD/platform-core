@@ -27,18 +27,18 @@
 
 ## 3. 设计
 
-### 3.1 关联订单：读侧派生，不动存量数据
+### 3.1 关联订单：读侧直接取冻结单号，不动存量数据
 
-统一口径 `coalesce(nullif(settlement_order_no, ''), related_order)`，输出键仍是 `related_order`：
+统一口径 `settlement_order_no`（#3307；**#3309 订正**：不再回退已停写的旧列 `related_order`——无极下线，
+生产 39 张工单旧列全空，回退从未走到），输出键仍是 `related_order`：
 
 | 位置 | 改法 |
 |---|---|
-| 管理端列表 `GET /tickets`、详情 `GET /tickets/:id`、导出 `GET /tickets/export` | SELECT 里 `related_order` 换成派生表达式 |
-| 「关联订单号」搜索（`ticketWhere`） | 对派生表达式 `ilike` |
-| 访客列表 `GET /guest/tickets`、详情 `GET /guest/tickets/:id` | 同上（列表补选 `settlement_order_no`） |
+| 管理端列表 `GET /tickets`、详情 `GET /tickets/:id`、导出 `GET /tickets/export` | SELECT 里 `related_order` 换成 `${RELATED_ORDER_SQL} as related_order`（= `settlement_order_no`） |
+| 「关联订单号」搜索（`ticketWhere`） | 对 `RELATED_ORDER_SQL` `ilike` |
+| 访客列表 `GET /guest/tickets`、详情 `GET /guest/tickets/:id` | 同上 |
 
-- 前端六处展示零改动即恢复。单一事实源仍是 `settlement_order_no`；`related_order` 只在
-  无极导入的历史行（`migration/import.ts`）上还有值，派生式保留它。
+- 前端六处展示零改动即恢复。单一事实源是 `settlement_order_no`；旧列 `related_order` 不再被读到。
 - **不回填** `related_order` 列：不在生产写数据，也不制造两份同值。
 
 ### 3.2 报损原因：处理弹窗渲染 `remark`
@@ -87,7 +87,8 @@
 ## 5. 验收
 
 - 路由（真库）：提单后管理端列表 / 详情 / 导出、访客列表 / 详情的 `related_order` = 结算单号；
-  按 `relatedOrder=<单号>` 搜得到；无极导入形态（`settlement_order_no` 空、`related_order` 有值）原值保留；
+  按 `relatedOrder=<单号>` 搜得到；旧列 `related_order` 有值但 `settlement_order_no` 空的行**不再**
+  被读出或被搜到（#3309）；
   详情 `settlement_out_time` = 面里的值，面里没有该行 ⇒ `null`。
 - 发布脚本：`union all` 两分支列序对齐用例覆盖新列。
 - 真库预验：新聚合 SQL 在 pg_duckdb 上能跑（合并前在数据面容器里只读执行一次）。

@@ -156,9 +156,9 @@ settlement_item_code / settlement_line_key / settlement_price_minor / settlement
 - **出库时间**：管理端 `GET /tickets/:id` 按冻结自然键 (org, settlement_order_no, settlement_item_code,
   settlement_line_key) 左联取价面，带出 `settlement_out_time` = 面列 `order_out_time`；联不到行 ⇒ `null`
   （弹窗显示「—」）。读侧关联让存量工单免回填，也不引入「面列未发布就建单」的部署先后序。
-- **关联订单**：#500 起单号在 `settlement_order_no`、`related_order` 不再写入 ⇒ 读侧一律
-  `coalesce(nullif(settlement_order_no, ''), related_order)`（列表 / 详情 / 导出 / 搜索 / 访客两端），
-  `related_order` 只为无极导入的历史行保值。
+- **关联订单**：#500 起单号在 `settlement_order_no`、`related_order` 不再写入 ⇒ 读侧输出
+  `related_order` 直接取 `settlement_order_no`（列表 / 详情 / 导出 / 搜索 / 访客两端）。#3309 起
+  不再回退旧列 `related_order`（旧列已停写、无极下线）。
 
 ### 6.3 与 #500 原范围的关系
 

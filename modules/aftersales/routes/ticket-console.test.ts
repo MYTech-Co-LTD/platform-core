@@ -325,10 +325,11 @@ describePg('工单页对齐无极（#2884）', () => {
     }
   })
 
-  it('「关联订单」读侧派生（#3307）：搜索 / 列表 / 导出取 settlement_order_no，旧 related_order 历史值保值', async () => {
+  it('「关联订单」读侧只认 settlement_order_no（#3309）：搜索 / 列表 / 导出不再回退 old related_order 列', async () => {
     const derived = await createTicket({
       code: 'AS-90000111', settlement_order_no: 'MO3120992612160053', related_order: '',
     })
+    // 旧列有值、冻结单号为空（历史/导入形态）：不再被读到
     const legacy = await createTicket({
       code: 'AS-90000112', settlement_order_no: '', related_order: 'GB20260731001',
     })
@@ -341,8 +342,11 @@ describePg('工单页对齐无极（#2884）', () => {
     expect(byOrder.items.map((i) => i.id)).toEqual([derived])
     expect(byOrder.items[0]!.related_order).toBe('MO3120992612160053')
     const byLegacy = await search('GB20260731001')
-    expect(byLegacy.items.map((i) => i.id)).toEqual([legacy])
-    expect(byLegacy.items[0]!.related_order).toBe('GB20260731001')
+    expect(byLegacy.items.map((i) => i.id)).toEqual([])
+    const legacyRow = ((await (await appManage.request('/tickets?code=AS-90000112')).json()) as {
+      items: Array<{ id: number; related_order: string }>
+    }).items.find((i) => i.id === legacy)
+    expect(legacyRow?.related_order).toBe('')
 
     const res = await appManage.request('/tickets/export?range=filtered&code=AS-90000111&columns=code,relatedOrder')
     expect(res.status).toBe(200)

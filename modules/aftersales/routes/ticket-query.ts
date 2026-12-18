@@ -13,12 +13,12 @@ import type { TicketStatus } from '../domain/ticket'
 export const UNCLASSIFIED_BRAND = '__unclassified__'
 
 /**
- * 「关联订单」的读侧派生式（#3307）：#500 挂原单后单号冻结在 `settlement_order_no`，
- * `related_order` 不再写入（只剩无极导入的历史行）⇒ 读侧一律优先取冻结单号，空值才回落旧列。
+ * 「关联订单」读侧的取数表达式（#3307 / #3309）：#500 挂原单后单号冻结在 `settlement_order_no`，
+ * 读侧**只认这一列**——不再回退已停写的旧列 `related_order`（无极下线，#3309）。
  * 输出键仍是 `related_order`（前端零改动）。SQL 片段不带表别名——列表 / 导出 / 搜索共用，
  * 调用方在 `from aftersales.ticket [t]` 的单表或同名列上下文里拼。
  */
-export const RELATED_ORDER_SQL = "coalesce(nullif(settlement_order_no, ''), related_order)"
+export const RELATED_ORDER_SQL = 'settlement_order_no'
 const BRAND_CODE_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/
 /** 未分级的保留查询值；不是等级 code（store_level_registry.code 不允许 `__` 开头）。 */
 export const UNLEVELED_LEVEL = '__unleveled__'
