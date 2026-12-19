@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.460.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.460.0...v0.460.1) - 2026-12-19
+- 【修复】aftersales: 移动端兼容旧版 iOS 微信——UUID 生成走 getRandomValues 兜底，上传与提交不再失败 ([#3320](https://github.com/MYTech-Co-LTD/platform-core/pull/3320), [54d5b04](https://github.com/MYTech-Co-LTD/platform-core/commit/54d5b04ace8bd2a84bb72b47fa4ef767b4f79334))
+
+
 ## [0.460.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.459.1...v0.460.0) - 2026-12-18
 - 【新增】aftersales: 管理端订单页——采集到的结算单列表与详情 ([#3318](https://github.com/MYTech-Co-LTD/platform-core/pull/3318), [efbefc7](https://github.com/MYTech-Co-LTD/platform-core/commit/efbefc7908f537cf150971c34a0ba1b627a23b17))
 
