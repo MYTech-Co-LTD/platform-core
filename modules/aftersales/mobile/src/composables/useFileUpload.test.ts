@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { restoreCryptoRandomUuid, UUID_V4_RE, withoutCryptoRandomUuid } from '@/test-utils/old-webview'
 import { uploadFile, uploadImage } from '@/shims/wuji-upload'
 import { useFileUpload } from './useFileUpload'
 
@@ -125,5 +126,41 @@ describe('useFileUpload', () => {
     f.clearAttachments()
     expect(list(f)).toEqual([])
     expect(globalThis.URL.revokeObjectURL).toHaveBeenCalledWith('blob:local-preview')
+  })
+})
+
+// ── 旧 WebView 兼容（#3319）────────────────────────────────────────────────────
+// 2026-12-19 生产：iPhone iOS 15.2.1 的微信里选图即报「上传失败」，服务端一条预签名请求都没收到。
+// `crypto.randomUUID` 是 Safari 15.4 才有的，`addAttachment` 第一行就在它上面抛。上面「失败」
+// 那条用例证明不了这件事（它红在上传函数被调之后），所以单独拿掉它再走一遍。
+describe('useFileUpload · 没有 crypto.randomUUID 的旧 WebView（iOS < 15.4）', () => {
+  afterEach(() => restoreCryptoRandomUuid())
+
+  it('上传照常完成：上传函数被调、占位行变 completed、localId 是 v4', async () => {
+    withoutCryptoRandomUuid()
+    const f = mount()
+    await f.addAttachment(file('a.jpg'))
+    expect(up).toHaveBeenCalledTimes(1)
+    expect(list(f)).toHaveLength(1)
+    expect(list(f)[0]).toMatchObject({ attachmentId: 42, uploadStatus: 'completed', uploadProgress: 100 })
+    expect(list(f)[0].localId).toMatch(UUID_V4_RE)
+  })
+
+  it('回写仍按 localId 定位：上传中删掉前面的行，完成态落到同一个附件上（兜底键不影响 F1）', async () => {
+    withoutCryptoRandomUuid()
+    const f = mount()
+    await f.addAttachment(file('a.jpg'))
+
+    const d = deferredUpload()
+    up.mockReturnValue(d.promise)
+    const pending = f.addAttachment(file('b.jpg'))
+    f.removeAttachment(0)
+    d.resolve({ id: 43, objectKey: 'k2' })
+    await pending
+
+    const l = list(f)
+    expect(l.map((a) => a.name)).toEqual(['b.jpg'])
+    expect(l[0]).toMatchObject({ uploadStatus: 'completed', attachmentId: 43 })
+    expect(l[0].localId).toMatch(UUID_V4_RE)
   })
 })

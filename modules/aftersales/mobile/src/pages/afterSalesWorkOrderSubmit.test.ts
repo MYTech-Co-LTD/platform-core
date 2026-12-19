@@ -1,18 +1,20 @@
 // @vitest-environment happy-dom
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TDesign, { Select } from 'tdesign-vue-next'
+import { restoreCryptoRandomUuid, withoutCryptoRandomUuid } from '@/test-utils/old-webview'
 
 /**
  * ⚠️ `vi.mock` 的工厂会被提升到文件顶部 ⇒ 工厂里引用的外部变量**必须**一起 `vi.hoisted`，
  * 否则报 `Cannot access 'X' before initialization`。计划 Task 6 的订正表第 5 条已实证过这一点，
  * 而 Task 8 的测试初稿同样缺这一步 —— 这里按订正执行。
  */
-const { replace, back, success, warning, woCreate, empQuery, storeQuery, productQuery, settlementOrdersQuery, dictQuery } = vi.hoisted(() => ({
+const { replace, back, success, warning, error, woCreate, empQuery, storeQuery, productQuery, settlementOrdersQuery, dictQuery } = vi.hoisted(() => ({
   replace: vi.fn(),
   back: vi.fn(),
   success: vi.fn(),
   warning: vi.fn(),
+  error: vi.fn(),
   woCreate: vi.fn(),
   empQuery: vi.fn(),
   storeQuery: vi.fn(),
@@ -37,7 +39,7 @@ vi.mock('@/shims/wuji-data', () => ({
 // 换成可控替身——其余用例不碰上传，不受影响。
 vi.mock('@/shims/wuji-upload', () => ({ uploadImage: vi.fn(), uploadFile: vi.fn() }))
 vi.mock('@wujibase/wuji', () => ({
-  Message: { success, warning, error: vi.fn(), info: vi.fn() },
+  Message: { success, warning, error, info: vi.fn() },
   Confirm: vi.fn(() => ({ hide: vi.fn() })),
 }))
 
@@ -78,6 +80,7 @@ beforeEach(() => {
   back.mockClear()
   success.mockClear()
   warning.mockClear()
+  error.mockClear()
   woCreate.mockReset().mockResolvedValue({ id: 1 })
   // `uploadImage` 的解析值是 `UploadResult = { id, objectKey }`（wuji-upload.ts）——**没有**
   // `uploadUrl` / `expiresIn`：那两个是**预签名响应**（`PresignResponse`）的键，属于 shim 内部
@@ -91,6 +94,13 @@ beforeEach(() => {
   storeQuery.mockReset().mockResolvedValue([STORE])
   settlementOrdersQuery.mockReset().mockResolvedValue([ORDER])
   ;(globalThis as unknown as { defineWujiPageMeta?: unknown }).defineWujiPageMeta = vi.fn()
+  // F2 与「留痕」两条用例会**真**走一次上传失败，页面/composable 按设计往 console.error 写日志——
+  // 那是预期内的噪声，静音掉保持输出干净；要断言日志的那条用例直接读这个 spy。
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+})
+afterEach(() => {
+  restoreCryptoRandomUuid()
+  vi.restoreAllMocks()
 })
 
 describe('afterSalesWorkOrderSubmit 页面', () => {
@@ -233,6 +243,52 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     // 一眼能分辨「闸门没拦住」与「某个前置校验提前拦下」这两种红）。
     expect(woCreate).not.toHaveBeenCalled()
     expect(warning).toHaveBeenCalledWith('请至少上传一个附件')
+  })
+
+  // ── 旧 WebView 兼容（#3319）────────────────────────────────────────────────────
+  // 2026-12-19 生产：iPhone iOS 15.2.1 的微信里选图即弹「文件 X 上传失败」、附件区一直是空的，
+  // 而服务端一条预签名请求都没收到——`addAttachment` 第一行的 `crypto.randomUUID`（Safari 15.4
+  // 才有）调用即抛。这里把生产的那一步原样走一遍：真页面 + 真 composable，只换掉网络 shim。
+  it('旧 WebView（没有 crypto.randomUUID，iOS < 15.4 的微信）：选图 ⇒ 上传成功、缩略图入列、不弹「上传失败」', async () => {
+    withoutCryptoRandomUuid()
+    empQuery.mockResolvedValue([REGISTERED])
+    const w = mount(Submit, { global })
+    await flushPromises()
+
+    const input = w.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [new File([new Uint8Array([1])], '2E9B2CAD.jpeg', { type: 'image/jpeg' })],
+      configurable: true,
+    })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(up).toHaveBeenCalledTimes(1)
+    expect(w.find('.upload-wrapper img').attributes('src')).toBe('blob:local-preview')
+    expect(w.text()).not.toContain('上传失败')
+    expect(error).not.toHaveBeenCalled()
+  })
+
+  it('上传抛错 ⇒ 把文件名和**真实异常对象**写到 console.error（不再只剩一句「上传失败」）', async () => {
+    empQuery.mockResolvedValue([REGISTERED])
+    const w = mount(Submit, { global })
+    await flushPromises()
+    const err = vi.mocked(console.error)
+    err.mockClear()
+
+    up.mockRejectedValue(new Error('boom-原因'))
+    const input = w.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' })],
+      configurable: true,
+    })
+    await input.trigger('change')
+    await flushPromises()
+
+    expect(error).toHaveBeenCalledWith('文件 a.jpg 上传失败')
+    const logged = err.mock.calls.filter((args) => args.includes('a.jpg'))
+    expect(logged.length).toBeGreaterThan(0)
+    expect(logged.some((args) => args.some((a) => a instanceof Error && a.message === 'boom-原因'))).toBe(true)
   })
 
   it('源码里没有旧商品选择 / 订单明细 / 前端 OAuth / 附件的死 url 残留', async () => {

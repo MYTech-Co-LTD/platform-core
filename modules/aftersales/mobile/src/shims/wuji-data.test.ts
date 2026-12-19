@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { restoreCryptoRandomUuid, UUID_V4_RE, withoutCryptoRandomUuid } from '@/test-utils/old-webview'
 // ApiError 也从被 mock 的模块里取（下面的工厂把它换成了一个最小实现）——测试断言的是
 // 「409 APPROVAL_PENDING 被翻成中文文案」这个行为，不是 ApiError 的实现。
 import { ApiError, apiGet, apiSend } from './http'
@@ -19,6 +20,7 @@ beforeEach(() => {
   get.mockReset()
   send.mockReset()
 })
+afterEach(() => restoreCryptoRandomUuid())
 
 describe('store_info.query', () => {
   it('登记页形状（OR 里是名字）⇒ 转成 q+exact=1 精确搜索，行翻成源侧 snake_case', async () => {
@@ -262,5 +264,18 @@ describe('after_sales_work_order.create', () => {
     sessionStorage.clear()
     send.mockResolvedValue({ id: 9, duplicated: true })
     await expect(after_sales_work_order.create({ store_code: 'S01', item_code: 'I001', order_no: 'MO1', line_key: '0', damage_quantity: 1 })).resolves.toMatchObject({ duplicated: true })
+  })
+
+  // #3319：造幂等键的 `crypto.randomUUID` 在 Safari / iOS 15.4 才有 ⇒ 旧微信里**提交也发不出去**
+  // （与上传同一个坑，所以钉两条：上传在 wuji-upload.test.ts，提交在这里）。
+  it('没有 crypto.randomUUID（iOS < 15.4 的微信）⇒ 提交照发，幂等键是兜底出来的 v4', async () => {
+    withoutCryptoRandomUuid()
+    sessionStorage.clear()
+    send.mockResolvedValue({ id: 9, duplicated: false })
+    await after_sales_work_order.create({ store_code: 'S01', item_code: 'I001', order_no: 'MO1', line_key: '0', damage_quantity: 1 })
+    expect(send).toHaveBeenCalledTimes(1)
+    const body = send.mock.calls[0]![2] as Record<string, unknown>
+    expect(body.clientRequestId).toMatch(UUID_V4_RE)
+    expect(body.clientRequestId).toBe(sessionStorage.getItem('aftersales.clientRequestId'))
   })
 })

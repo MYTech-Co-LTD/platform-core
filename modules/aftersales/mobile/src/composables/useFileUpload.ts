@@ -15,6 +15,7 @@
 import { ref } from 'vue'
 import { Message } from '@wujibase/wuji'
 import { compressImage, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from '@/utils/compress-image'
+import { randomUuid } from '@/utils/random-uuid'
 import { uploadFile, uploadImage } from '@wujibase/wuji-upload'
 import dayjs from 'dayjs'
 import type { IAttachment } from '@/types/afterSalesWorkOrder'
@@ -176,7 +177,9 @@ export function useFileUpload() {
    *     一条 completed。
    */
   const addAttachment = async (file: File, index?: number): Promise<LocalAttachment> => {
-    const localId = crypto.randomUUID()
+    // 走 randomUuid() 而不是裸调 crypto.randomUUID：后者 Safari / iOS 15.4 才有，旧微信里这一行
+    // 就会把上传打断在「占位行入列之前」（#3319）。
+    const localId = randomUuid()
 
     // 先创建一个占位附件，显示上传中状态（类型判定与 uploadSingleFile 同源）
     const fileType = classifyFile(file)
