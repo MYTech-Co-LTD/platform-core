@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { restoreCryptoRandomUuid, UUID_V4_RE, withoutCryptoRandomUuid } from '@/test-utils/old-webview'
 import { uploadFile, uploadImage } from './wuji-upload'
 
 const calls: Array<{ url: string; init?: RequestInit }> = []
@@ -19,7 +20,10 @@ beforeEach(() => {
     return new Response(null, { status: 200 }) // 直传 PUT
   }) as unknown as typeof fetch
 })
-afterEach(() => { globalThis.fetch = origFetch })
+afterEach(() => {
+  globalThis.fetch = origFetch
+  restoreCryptoRandomUuid()
+})
 
 describe('shims/wuji-upload', () => {
   it('uploadImage：先拿预签名，再直传字节，回 {id, objectKey}', async () => {
@@ -75,5 +79,17 @@ describe('shims/wuji-upload', () => {
       return new Response('nope', { status: 403 })
     }) as unknown as typeof fetch
     await expect(uploadImage(new File([], 'a.jpg', { type: 'image/jpeg' }), 'p')).rejects.toMatchObject({ status: 403 })
+  })
+
+  // #3319：2026-12-19 生产上 iOS 15.2.1 的微信里选图即报「上传失败」，而这里**一条预签名请求都没发出去**
+  // ——造幂等键的 `crypto.randomUUID` 在 Safari 15.4 才有。钉住「没有它请求照发」。
+  it('没有 crypto.randomUUID（iOS < 15.4 的微信）⇒ 预签名与直传照发，幂等键是兜底出来的 v4', async () => {
+    withoutCryptoRandomUuid()
+    const r = await uploadImage(new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' }), 'p')
+    expect(r).toEqual({ id: 42, objectKey: 'org/ref/a.jpg' })
+    expect(calls.map((c) => c.init?.method ?? 'GET')).toEqual(['POST', 'PUT'])
+    const presign = JSON.parse(String(calls[0]!.init?.body))
+    expect(presign.clientRequestId).toMatch(UUID_V4_RE)
+    expect(presign.clientRequestId).toBe(sessionStorage.getItem('aftersales.clientRequestId'))
   })
 })

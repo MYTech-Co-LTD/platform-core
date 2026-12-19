@@ -724,6 +724,9 @@ const handleFileInputChange = async (event: Event) => {
       try {
         await addAttachment(file)
       } catch (error) {
+        // 真实原因必须留痕。2026-12-19（#3319）：旧 iOS 微信里没有 crypto.randomUUID，异常在这里
+        // 被丢掉后用户只看到「上传失败」、服务端又零请求 ⇒ 排障时一度被当成网络/对象存储问题。
+        console.error('[附件上传] 失败:', file.name, error)
         Message.error(`文件 ${file.name} 上传失败`)
       }
     }

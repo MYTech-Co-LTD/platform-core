@@ -1,5 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { restoreCryptoRandomUuid, UUID_V4_RE, withoutCryptoRandomUuid } from '@/test-utils/old-webview'
 import { currentClientRequestId, rotateClientRequestId } from './client-request-id'
+
+afterEach(() => restoreCryptoRandomUuid())
 
 describe('clientRequestId 三条语义（spec §3.2）', () => {
   beforeEach(() => sessionStorage.clear())
@@ -30,5 +33,18 @@ describe('clientRequestId 三条语义（spec §3.2）', () => {
   it('sessionStorage 里是空串 ⇒ 当作没有（不当成一个合法的空键）', () => {
     sessionStorage.setItem('aftersales.clientRequestId', '')
     expect(currentClientRequestId()).not.toBe('')
+  })
+
+  // #3319：`crypto.randomUUID` 是 Safari / iOS 15.4 才有的；旧微信里造不出键 ⇒ 预签名与提交都发不出去。
+  it('没有 crypto.randomUUID（iOS < 15.4 的微信）⇒ 仍能造出 v4 键，三条语义不变', () => {
+    withoutCryptoRandomUuid()
+    const a = currentClientRequestId()
+    expect(a).toMatch(UUID_V4_RE)
+    expect(currentClientRequestId()).toBe(a)
+    expect(sessionStorage.getItem('aftersales.clientRequestId')).toBe(a)
+    rotateClientRequestId()
+    const b = currentClientRequestId()
+    expect(b).toMatch(UUID_V4_RE)
+    expect(b).not.toBe(a)
   })
 })

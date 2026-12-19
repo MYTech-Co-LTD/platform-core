@@ -7,13 +7,17 @@
 //      而前端显示「提交成功」：用户以为提交了新工单，落库的却是旧的那笔。
 //
 // 上传与提交**共用**这个键（附件就是挂在它下面的），所以它只有一处读写面。
+import { randomUuid } from '@/utils/random-uuid'
+
 const KEY = 'aftersales.clientRequestId'
 
 /** 取当前会话的键；没有就现造一个（语义①②：只有这里造键，所有调用方读同一个）。 */
 export function currentClientRequestId(): string {
   const existing = sessionStorage.getItem(KEY)
   if (existing !== null && existing !== '') return existing
-  const fresh = crypto.randomUUID()
+  // 走 randomUuid() 而不是裸调 crypto.randomUUID：后者 Safari / iOS 15.4 才有，旧微信里预签名
+  // 与提交都会在这一行抛掉（#3319）。
+  const fresh = randomUuid()
   sessionStorage.setItem(KEY, fresh)
   return fresh
 }
