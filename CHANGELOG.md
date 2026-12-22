@@ -11,6 +11,11 @@
 
 ## [Unreleased]
 
+## [0.461.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.0...v0.461.1) - 2026-12-22
+- 【修复】data: a2a 审计红不再判 scheduler 不健康 + 64188 11-01~04 出库 mart 补数 ([#3332](https://github.com/MYTech-Co-LTD/platform-core/pull/3332), [5be59d3](https://github.com/MYTech-Co-LTD/platform-core/commit/5be59d309d69425fba670885e1efd12269882d51))
+- 【修复】aftersales: 转码任务探测改走预签名 URL、候选新到旧、每轮批量 6→20（开闸前） ([#3330](https://github.com/MYTech-Co-LTD/platform-core/pull/3330), [a185d23](https://github.com/MYTech-Co-LTD/platform-core/commit/a185d23369d4616aae36df4922aa2ecb81c62a88))
+
+
 ## [0.461.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.460.3...v0.461.0) - 2026-12-22
 - 【新增】aftersales: 服务端把非 H.264 视频转 H.264 预览版，管理后台可直接播放（HEVC 兼容） ([#3326](https://github.com/MYTech-Co-LTD/platform-core/pull/3326), [10f182c](https://github.com/MYTech-Co-LTD/platform-core/commit/10f182c964dde7502f054ef8f7f940c2b34751d6))
 
