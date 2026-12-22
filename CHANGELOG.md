@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.460.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.460.1...v0.460.2) - 2026-12-22
+- 【修复】data: 门店维按账套唯一键发布，修复跨账套编码撞名丢门店 ([#3322](https://github.com/MYTech-Co-LTD/platform-core/pull/3322), [c1a3c14](https://github.com/MYTech-Co-LTD/platform-core/commit/c1a3c14d7e32559113d849b4bd9e409e4386ea32))
+
+
 ## [0.460.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.460.0...v0.460.1) - 2026-12-19
 - 【修复】aftersales: 移动端兼容旧版 iOS 微信——UUID 生成走 getRandomValues 兜底，上传与提交不再失败 ([#3320](https://github.com/MYTech-Co-LTD/platform-core/pull/3320), [54d5b04](https://github.com/MYTech-Co-LTD/platform-core/commit/54d5b04ace8bd2a84bb72b47fa4ef767b4f79334))
 
