@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.461.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.460.3...v0.461.0) - 2026-12-22
+- 【新增】aftersales: 服务端把非 H.264 视频转 H.264 预览版，管理后台可直接播放（HEVC 兼容） ([#3326](https://github.com/MYTech-Co-LTD/platform-core/pull/3326), [10f182c](https://github.com/MYTech-Co-LTD/platform-core/commit/10f182c964dde7502f054ef8f7f940c2b34751d6))
+
+
 ## [0.460.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.460.2...v0.460.3) - 2026-12-22
 - 【修复】aftersales: 管理端视频预览失败兜底——明确提示 HEVC 并给下载入口 ([#3325](https://github.com/MYTech-Co-LTD/platform-core/pull/3325), [997a2bd](https://github.com/MYTech-Co-LTD/platform-core/commit/997a2bd88e391911c17c0ac917b0ea29cb98c180))
 
