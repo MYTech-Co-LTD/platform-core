@@ -713,6 +713,9 @@ describe('registry · 子进程参数（W6-P4b）', () => {
       ['goal.period_report', '脚本默认 dry-run，排班必须 --apply'],
       // D9：封版收敛器默认 dry-run（安全缺省），排班必须 --apply 才真写冻结表/台账。
       ['data.goal_period_freeze', '脚本默认 dry-run，排班必须 --apply'],
+      // #3331：紧急补 64188 2026-11-01~04 出库增量 mart 缺行，需立即手动触发（不等夜间窗口）；
+      // 规则补完即 done 空转；下次变更 rule 时顺手撤此参数。
+      ['data.mart_restate', '--allow-daytime：一次性紧急补数（#3331），补完规则 done 后空转'],
     ])
     for (const d of JOB_REGISTRY) {
       if (allow.has(d.key)) continue

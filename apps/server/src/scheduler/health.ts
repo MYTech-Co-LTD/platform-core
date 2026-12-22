@@ -10,6 +10,9 @@
 //      直接按 updated_at 判会让「刚启用」立刻变红，按最后一次任何状态的运行判则等到重试机会耗尽才红。
 //      注意 `coalesce` 的**顺序即语义**：曾成功过的排班即使最近刚失败过一次，只要最后一次 ok 已超窗
 //      仍然要红（那不是「从未成功过」，不给宽限）。
+//      ⚠️ **`data.dbt*` 例外（#2463 口径补齐）**：数据面 dbt 作业 exit 1 是数据/对账问题，不是
+//      调度故障（会连续几天红）；起点改用「最后一次运行（任何状态）」——只要它还在按 cron 被调度执行，
+//      就不算「该跑没跑」；真停了（最后活动也超窗）仍会按 cron-aware 判红。③ 另整族排除连败。
 //      ⚠️ 时点必须由 **cron 算**（`nextRunAt(cron, timezone, ref)`），不能按墙钟 2×interval 判：
 //      cron 有窗口（如 `data.dbt_tick` = UTC 1-15 点，避开北京时间 00:01–09:00 的空热 glob 窗口），
 //      墙钟判法会把窗口外误判成漏跑 ⇒ worker 每天夜间恒 503 ⇒ openship 部署收尾被阻塞（#2417）。
@@ -82,7 +85,8 @@ export async function jobHealth(pool: Pool, now: Date, scope: JobHealthScope = {
       `select s.key, s.cron, s.timezone, s.expected_interval_secs,
               coalesce(
                 (select max(r.started_at) from platform.job_run r
-                  where r.schedule_id = s.id and r.status = 'ok'),
+                  where r.schedule_id = s.id and r.status = 'ok'
+                    and s.key not like 'data.dbt%'),
                 (select max(r.started_at) from platform.job_run r
                   where r.schedule_id = s.id),
                 s.updated_at
