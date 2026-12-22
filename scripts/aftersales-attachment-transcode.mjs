@@ -114,11 +114,12 @@ function runFile(bin, args, timeoutMs) {
 }
 
 /**
- * 探测视频轨编码（第一条视频轨的 codec_name）。
- * @param {string} filePath @returns {Promise<string>}
+ * 探测视频轨编码（第一条视频轨的 codec_name）。source 可以是本地文件路径，也可以是 HTTP(S)
+ * 预签名 URL——ffprobe 用 Range 只取 moov 等元数据，不下载整段（本地实测两次小请求即得 codec）。
+ * @param {string} source @returns {Promise<string>}
  */
-export async function probeCodec(filePath) {
-  const out = await runFile(FFPROBE_BIN, ffprobeArgs(filePath), PROBE_TIMEOUT_MS)
+export async function probeCodec(source) {
+  const out = await runFile(FFPROBE_BIN, ffprobeArgs(source), PROBE_TIMEOUT_MS)
   return String(out).trim().split(/\r?\n/)[0]?.trim() ?? ''
 }
 
@@ -131,7 +132,8 @@ export async function transcodeToH264(srcPath, dstPath) {
 }
 
 /**
- * 造一个 `convert(cand, previewKey)`：下载 → probe → （非 h264）转码 → 上传预览版。
+ * 造一个 `convert(cand, previewKey)`：**预签名 URL 直接 probe** → （仅非 h264）下载 → 转码 → 上传预览版。
+ * H.264 只探不下载（ffprobe Range 取 moov；省掉整段下载，轮次才消化得动历史积压）。
  * 临时文件落在同目录的 mkdtemp 下，结束（含失败）即删。
  * @param {(ref: string) => import('../modules/aftersales/storage.ts').ZosStorage | null} resolve
  */
@@ -144,13 +146,16 @@ export function makeConverter(resolve) {
     const storage = resolve(cand.storageRef)
     if (!storage) throw new StorageUnresolvedError(cand.storageRef)
 
+    // 探测走预签名 GET URL（TTL 10 分钟，够 probe）；只有要转码才把原对象落到本地
+    const probeUrl = await storage.presignGet(cand.objectKey)
+    const codec = await probeCodec(probeUrl)
+    if (!needsTranscode(codec)) return { status: /** @type {const} */ ('not_needed'), codec }
+
     const dir = await mkdtemp(path.join(os.tmpdir(), 'aftersales-transcode-'))
     try {
       const src = path.join(dir, 'src')
       const dst = path.join(dir, 'preview.mp4')
       await storage.downloadToFile(cand.objectKey, src)
-      const codec = await probeCodec(src)
-      if (!needsTranscode(codec)) return { status: /** @type {const} */ ('not_needed'), codec }
       await transcodeToH264(src, dst)
       await storage.putFile(previewKey, dst, PREVIEW_CONTENT_TYPE)
       return { status: /** @type {const} */ ('ready'), codec }

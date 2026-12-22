@@ -122,7 +122,7 @@ describePg('视频转码编排（需要 DATABASE_URL）', () => {
     return r.rows[0]
   }
 
-  it('selectTranscodeCandidates：只挑「已认领 + 视频 + 待处理 + 未超重试上限」，按 id 升序', async () => {
+  it('selectTranscodeCandidates：只挑「已认领 + 视频 + 待处理 + 未超重试上限」，按 id **降序**（新上传优先）', async () => {
     const ok1 = await seedAttachment(pool, 'ok-1')
     const ok2 = await seedAttachment(pool, 'ok-2', { contentType: 'video/quicktime' })
     await seedAttachment(pool, 'img', { contentType: 'image/jpeg' })
@@ -132,10 +132,11 @@ describePg('视频转码编排（需要 DATABASE_URL）', () => {
     await seedAttachment(pool, 'failed', { status: 'failed' })
     await seedAttachment(pool, 'maxed', { attempts: TRANSCODE_MAX_ATTEMPTS })
     const cands = await selectTranscodeCandidates(pool, ORG, 10)
-    expect(cands.map((c) => c.id)).toEqual([ok1.id, ok2.id])
-    expect(cands[0]).toMatchObject({ objectKey: ok1.objectKey, storageRef: REF, contentType: 'video/mp4' })
-    // limit 生效
-    expect((await selectTranscodeCandidates(pool, ORG, 1)).map((c) => c.id)).toEqual([ok1.id])
+    // 新上传（id 大）排在前面——新视频不用等历史积压
+    expect(cands.map((c) => c.id)).toEqual([ok2.id, ok1.id])
+    expect(cands[0]).toMatchObject({ objectKey: ok2.objectKey, storageRef: REF, contentType: 'video/quicktime' })
+    // limit 生效：取 1 条 = 最新的那条
+    expect((await selectTranscodeCandidates(pool, ORG, 1)).map((c) => c.id)).toEqual([ok2.id])
   })
 
   it('dryRun：只报告候选，不调用 convert、不动库', async () => {
