@@ -219,6 +219,34 @@ describePg('附件域（已配置 ZOS）', () => {
     expect(cross.status).toBe(404)
   })
 
+  it('GET /attachments/:id：有预览版 ⇒ 回 previewUrl（指向 <key>.preview.mp4）与 videoCodec（#3324）', async () => {
+    const id = await insertAttachment(ORG, TENANT_REF)
+    const k = await pool.query<{ object_key: string }>(
+      'select object_key from aftersales.ticket_attachment where org = $1 and id = $2', [ORG, id])
+    const objectKey = k.rows[0]!.object_key
+    const previewKey = `${objectKey}.preview.mp4`
+    await pool.query(
+      `update aftersales.ticket_attachment
+          set content_type = 'video/mp4', preview_status = 'ready', preview_object_key = $2, video_codec = 'hevc'
+        where org = $1 and id = $3`, [ORG, previewKey, id])
+
+    const res = await manage.request(`/attachments/${id}`)
+    expect(res.status).toBe(200)
+    const body = (await res.json()) as { url: string; previewUrl: string | null; videoCodec: string }
+    expect(body.videoCodec).toBe('hevc')
+    expect(body.previewUrl).toContain(previewKey)
+    expect(body.url).toContain(objectKey)
+    expect(body.url).not.toContain('.preview.mp4')
+  })
+
+  it('GET /attachments/:id：没有预览版 ⇒ previewUrl 为 null、videoCodec 为空串', async () => {
+    const id = await insertAttachment(ORG, TENANT_REF)
+    const res = await manage.request(`/attachments/${id}`)
+    const body = (await res.json()) as { previewUrl: string | null; videoCodec: string }
+    expect(body.previewUrl).toBeNull()
+    expect(body.videoCodec).toBe('')
+  })
+
   // ── M3c 步 4：读侧按**行上的 `storage_ref`** 选配置 ──
   // 判据统一是「url 指向哪个 host/bucket」——url 是 SigV4 的**纯本地计算**产物
   // ⇒ 本地就能断言「用了哪套配置」，**不需要真桶**（这条是本组用例能在 CI 跑的原因）。

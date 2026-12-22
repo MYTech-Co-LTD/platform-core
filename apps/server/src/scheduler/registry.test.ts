@@ -707,6 +707,8 @@ describe('registry · 子进程参数（W6-P4b）', () => {
       // spec §5 #12：脚本默认 dry-run（安全缺省），系统排班必须 --apply 才真删；
       // 缺了它 = 每天跑一轮只打报告、孤儿行与对象永不清理（= 现状的静默失败）。
       ['aftersales.attachment_gc', '脚本默认 dry-run，排班必须 --apply'],
+      // #3324：转码脚本同样默认 dry-run（只列候选），排班必须 --apply 才真转码/写预览对象。
+      ['aftersales.attachment_transcode', '脚本默认 dry-run，排班必须 --apply'],
       // F1.2：期报表生成默认 dry-run（安全缺省），排班必须 --apply 才真写 data.reports。
       ['goal.period_report', '脚本默认 dry-run，排班必须 --apply'],
       // D9：封版收敛器默认 dry-run（安全缺省），排班必须 --apply 才真写冻结表/台账。

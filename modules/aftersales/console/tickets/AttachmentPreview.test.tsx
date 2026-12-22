@@ -82,6 +82,29 @@ describe('AttachmentPreview', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('有 H.264 预览版时优先播 previewUrl（#3324）', async () => {
+    const item = { ...att(5, 'video/mp4'), previewUrl: 'https://x/preview-5' }
+    render(<AttachmentPreview items={[item]} index={0} open onClose={() => {}} />)
+    await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
+    expect(document.querySelector('video')?.getAttribute('src')).toBe('https://x/preview-5')
+  })
+
+  it('重试刷新回来出现了预览版 ⇒ 换到 previewUrl 再试（打开时还没转码的窗口）', async () => {
+    apiGetMock.mockResolvedValue({
+      url: 'https://x/fresh-6',
+      previewUrl: 'https://x/preview-6',
+      downloadUrl: 'https://x/dl/6',
+      contentType: 'video/mp4',
+      videoCodec: 'hevc',
+    })
+    const { } = render(<AttachmentPreview items={[att(6, 'video/mp4')]} index={0} open onClose={() => {}} />)
+    await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
+    expect(document.querySelector('video')?.getAttribute('src')).toBe('https://x/6')
+
+    fireEvent.error(document.querySelector('video')!)
+    await waitFor(() => expect(document.querySelector('video')?.getAttribute('src')).toBe('https://x/preview-6'))
+  })
+
   it('视频重试后仍失败 ⇒ 明确提示 H.265/HEVC 并给下载入口（#3323）', async () => {
     apiGetMock.mockResolvedValue({
       url: 'https://x/fresh-3',

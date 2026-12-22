@@ -119,7 +119,8 @@ export function registerAttachmentManage(r: ModuleHono, ctx: RouteCtx): void {
     if (id === null) return c.json({ error: 'NOT_FOUND' }, 404)
 
     const res = await ctx.pool.query(
-      `select id, ticket_id, object_key, content_type, size_bytes, uploader_openid, created_at, storage_ref
+      `select id, ticket_id, object_key, content_type, size_bytes, uploader_openid, created_at, storage_ref,
+              preview_object_key, video_codec
          from aftersales.ticket_attachment where org = $1 and id = $2`,
       [org, id],
     )
@@ -141,6 +142,7 @@ export function registerAttachmentManage(r: ModuleHono, ctx: RouteCtx): void {
     }
 
     const objectKey = row.object_key as string
+    const previewKey = (row.preview_object_key as string) || ''
     // #3323：预览失败（如 HEVC）时给下载出口。downloadUrl = 原对象预签名 + 固定文件名
     // （ResponseContentDisposition 进签名、ZOS 按它改写响应头）；url 语义不变。
     const downloadName = `attachment-${Number(row.id)}.${downloadExtension(row.content_type as string)}`
@@ -154,6 +156,9 @@ export function registerAttachmentManage(r: ModuleHono, ctx: RouteCtx): void {
       uploaderOpenid: row.uploader_openid,
       createdAt: row.created_at,
       url: await storage.presignGet(objectKey),
+      // #3324：H.264 预览版（有才签）；videoCodec 是 ffprobe 探测的编码（未探测为空串）
+      previewUrl: previewKey ? await storage.presignGet(previewKey) : null,
+      videoCodec: (row.video_codec as string) ?? '',
       downloadUrl: await storage.presignGet(objectKey, undefined, {
         responseContentDisposition: `attachment; filename="${downloadName}"`,
       }),

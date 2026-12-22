@@ -53,8 +53,8 @@ export function registerTicketDelete(r: ModuleHono, ctx: RouteCtx): void {
         continue
       }
 
-      const att = await ctx.pool.query<{ object_key: string; storage_ref: string }>(
-        `select object_key, storage_ref from aftersales.ticket_attachment
+      const att = await ctx.pool.query<{ object_key: string; preview_object_key: string; storage_ref: string }>(
+        `select object_key, preview_object_key, storage_ref from aftersales.ticket_attachment
           where org = $1 and ticket_id = $2 order by id`,
         [org, id],
       )
@@ -67,6 +67,8 @@ export function registerTicketDelete(r: ModuleHono, ctx: RouteCtx): void {
           break
         }
         objects.push({ key: a.object_key, storage })
+        // #3324：预览版对象（H.264）也是这单的附件产物，随原对象一并删
+        if (a.preview_object_key) objects.push({ key: a.preview_object_key, storage })
       }
       if (unresolvedRef !== null) {
         warnUnresolvedRef(org, unresolvedRef)
@@ -95,7 +97,8 @@ export function registerTicketDelete(r: ModuleHono, ctx: RouteCtx): void {
           action: 'ticket.delete',
           target: ticket.code,
           // 金额摘要保留：工单行没了，至少审计里还能回答「删掉的是多少钱的单」。
-          detail: { status: ticket.status, amountMinor: Number(ticket.amount_minor), attachments: objects.length },
+          // attachments 计附件行数（= att.rows.length；预览对象不算第二条附件）。
+          detail: { status: ticket.status, amountMinor: Number(ticket.amount_minor), attachments: att.rows.length },
         })
         await client.query('commit')
       } catch (err) {

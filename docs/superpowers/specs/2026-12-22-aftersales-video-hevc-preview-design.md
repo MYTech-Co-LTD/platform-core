@@ -108,7 +108,7 @@
 - 不做客户端转码、不做实时转码（macOS Safari 在场时不转也本来能播的情况会照常转出一份，简单一致优先）。
 - 本次只覆盖售后模块视频附件；其他模块不涉及。
 
-## 4. 实测依据（2026-12-22，生产只读）
+## 4. 实测依据（2026-12-22，生产只读 + 本地真跑）
 
 - 附件 1058 / 1080：`ftyp` = `isom`（brands `isom/iso2/mp41`），视频轨 `hvc1`、音频 `mp4a`；对象 `HeadObject` 正常。
 - ZOS 预签名 GET 支持 `Range`（206，`Accept-Ranges: bytes`）与 `response-content-disposition` /
@@ -116,3 +116,10 @@
 - 应用单元 `notify-worker` 容器现有 env 含 `AFTERSALES_ZOS_*`、`DATABASE_URL`、`SCHEDULER_ENABLED`、
   `SCHEDULER_JOB_GROUPS`；无 `ffmpeg`（本次加）。`platform.job_schedule` 里 `aftersales.attachment_gc` 已
   `enabled=true`，证明 platform 域调度真实在跑。
+- **SDK 流式上传的坑**（本地实测）：`@aws-sdk/client-s3` v3 默认（WHEN_SUPPORTED）给流式 `PutObject` 自动加校验和，
+  把 Body 包成 aws-chunked 编码（1000 字节文件到桶里变成 1043 字节）。ZOS 是否支持该编码未验证 ⇒ `putFile`
+  单独用一个 `requestChecksumCalculation: 'WHEN_REQUIRED'` 的 client（流式 Body 原样发），上传后 `HeadObject`
+  核对字节数；预签名路径仍用原 client（行为不变）。
+- 本地端到端（真 ffmpeg + 假 S3 桩 + dev-stack）：HEVC 样本 → `ffprobe hevc` → 转出 `h264 640x360` 预览对象
+  字节数一致 → `GET /attachments/:id` 回 `previewUrl`/`videoCodec` → Edge 打开预览播的是 `.preview.mp4`
+  （readyState=4）；H.264 样本走 `not_needed`（不生成预览版）、仍播原对象。

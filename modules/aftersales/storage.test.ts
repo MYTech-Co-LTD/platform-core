@@ -1,5 +1,9 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { Readable } from 'node:stream'
 import { describe, expect, it } from 'vitest'
-import type { S3Client } from '@aws-sdk/client-s3'
+import { HeadObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3'
 import { platformStorageFromEnv } from '@platform/sdk'
 import {
   UPLOAD_URL_TTL_SECONDS,
@@ -129,5 +133,74 @@ describe('deleteObject —— GC 的对象删除（spec §5 #12）', () => {
     const cmd = sends[0] as { input: { Bucket: string; Key: string } }
     expect(cmd.input.Bucket).toBe('aftersales-test')
     expect(cmd.input.Key).toBe('aftersales/acme/req-1/u')
+  })
+})
+
+describe('预览版文件流转（#3324）：downloadToFile / putFile', () => {
+  const config: TenantStorageConfig = {
+    kind: 's3', endpoint: 'https://zos.xinan1.ctyun.cn', region: 'xinan1',
+    bucket: 'aftersales-test', accessKeyId: 'AKIATEST', secretAccessKey: 'secret-test',
+  }
+
+  it('downloadToFile：把 GetObject 的响应流写到本地文件', async () => {
+    const sends: unknown[] = []
+    const fakeClient = {
+      send: async (cmd: unknown) => {
+        sends.push(cmd)
+        return { Body: Readable.from([Buffer.from('abc'), Buffer.from('def')]) }
+      },
+    } as unknown as S3Client
+    const storage = new ZosStorage(config, fakeClient)
+    const dir = mkdtempSync(path.join(tmpdir(), 'aftersales-storage-'))
+    try {
+      const dest = path.join(dir, 'src')
+      await storage.downloadToFile('aftersales/acme/req/u', dest)
+      expect(readFileSync(dest, 'utf8')).toBe('abcdef')
+      expect((sends[0] as { input: { Bucket: string; Key: string } }).input)
+        .toMatchObject({ Bucket: 'aftersales-test', Key: 'aftersales/acme/req/u' })
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('putFile：PutObject 带 ContentType/ContentLength 流式上传，并用 HeadObject 校验字节数一致', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'aftersales-storage-'))
+    try {
+      const src = path.join(dir, 'preview.mp4')
+      writeFileSync(src, Buffer.alloc(1234, 7))
+      const sends: unknown[] = []
+      const fakeClient = {
+        send: async (cmd: unknown) => {
+          sends.push(cmd)
+          // 替身要消费完 Body 流（读完关闭），否则测试删临时目录后流才打开 → ENOENT 噪声
+          if (cmd instanceof PutObjectCommand) { for await (const _ of cmd.input.Body as AsyncIterable<unknown>) { /* drain */ } }
+          if (cmd instanceof HeadObjectCommand) return { ContentLength: 1234 }
+          return {}
+        },
+      } as unknown as S3Client
+      const storage = new ZosStorage(config, fakeClient)
+      await storage.putFile('k/1.preview.mp4', src, 'video/mp4')
+      expect(sends).toHaveLength(2)
+      expect(sends[0]).toBeInstanceOf(PutObjectCommand)
+      expect(sends[1]).toBeInstanceOf(HeadObjectCommand)
+      const put = (sends[0] as PutObjectCommand).input as { Bucket: string; Key: string; ContentType: string; ContentLength: number; Body: unknown }
+      expect(put).toMatchObject({ Bucket: 'aftersales-test', Key: 'k/1.preview.mp4', ContentType: 'video/mp4', ContentLength: 1234 })
+      expect(put.Body).toBeTruthy()
+      expect((sends[1] as HeadObjectCommand).input).toMatchObject({ Bucket: 'aftersales-test', Key: 'k/1.preview.mp4' })
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
+  it('putFile：桶里字节数与本地不一致 ⇒ 抛（上传被截断不能静默成功）', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'aftersales-storage-'))
+    try {
+      const src = path.join(dir, 'preview.mp4')
+      writeFileSync(src, Buffer.alloc(100, 1))
+      const fakeClient = {
+        send: async (cmd: unknown) => {
+          if (cmd instanceof PutObjectCommand) { for await (const _ of cmd.input.Body as AsyncIterable<unknown>) { /* drain */ } }
+          return cmd instanceof HeadObjectCommand ? { ContentLength: 99 } : {}
+        },
+      } as unknown as S3Client
+      const storage = new ZosStorage(config, fakeClient)
+      await expect(storage.putFile('k/1.preview.mp4', src, 'video/mp4')).rejects.toThrow(/上传校验失败/)
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 })
