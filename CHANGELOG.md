@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.461.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.2...v0.461.3) - 2026-12-22
+- 【修复】ops: 登记 OO 告警 ontod_*（对账 job 每 30 分钟红） ([#3328](https://github.com/MYTech-Co-LTD/platform-core/pull/3328), [b34875d](https://github.com/MYTech-Co-LTD/platform-core/commit/b34875dede8021ed9ad00ad83b2cacc98e9c7d14))
+
+
 ## [0.461.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.1...v0.461.2) - 2026-12-22
 - 【修复】data: 回填成功后自动重述受影响增量 mart ([#3334](https://github.com/MYTech-Co-LTD/platform-core/pull/3334), [ad30acb](https://github.com/MYTech-Co-LTD/platform-core/commit/ad30acb9cf7d272e5dc277f17c4047bd8e10a5d5))
 
