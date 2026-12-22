@@ -72,6 +72,66 @@ DATASETS: dict[str, tuple[str, str]] = {
 }
 
 
+# 回填成功后要立即重述的增量 mart（#3331：64188 11-01~04 出库行后到，10 天增量窗够不到）。
+# 值 = dbt 模型名（空格并集传给 materialize.sh backfill 档）；只列增量/滚动 mart；
+# table 类下游（fct_contribution 等）由每日 data.dbt_tables 02:30 全量重建自然吸收。
+MART_RESTATE_MODELS: dict[str, tuple[str, ...]] = {
+    "inventory_snapshot": ("fct_inventory_snapshot",),
+    "branch_expense": ("fct_branch_expense",),
+    "loss_adjustment": ("fct_loss_adjustment",),
+    "request_order": ("fct_request_fulfillment",),
+    "item_purchase": ("fct_purchase",),
+    "transfer_in": ("fct_request_fulfillment",),
+    "transfer_out": ("fct_hq_outbound", "fct_transfer_item", "fct_outbound_region"),
+    "wholesale_out": ("fct_hq_outbound", "fct_outbound_region"),
+    "client_expense": ("fct_client_expense",),
+    "member_summary": ("fct_member_summary",),
+    "branch_indicator": ("fct_branch_indicator",),
+}
+
+
+def restate_marts_after_day(dataset: str, book: str, day: str) -> bool:
+    """回填一天成功后，把依赖它的增量 mart 也重述同一天（#3331 自动防线）。
+
+    必须走 materialize.sh 的 backfill 档（单日有界 bf_from=day / bf_to=day+1，delete+insert 幂等）；
+    不能等 10 天 lookback——回填多为旧日期，增量窗永远够不到。失败重试一次；仍失败则返回 False
+    交给调用方把本轮判失败（不静默）。
+    """
+    models = MART_RESTATE_MODELS.get(dataset)
+    if not models:
+        return True
+    root = os.path.abspath(os.path.join(HERE, "..", ".."))
+    script = os.path.join(root, "scripts", "lemeng", "materialize.sh")
+    if not os.path.exists(script):
+        print(f"BF_MART_RESTATE_FAILED dataset={dataset} book={book} day={day} reason=missing_materialize_sh")
+        return False
+    nxt = (datetime.strptime(day, "%Y-%m-%d").date() + timedelta(days=1)).isoformat()
+    env = os.environ.copy()
+    env.update({
+        "MATERIALIZE_SCOPE": "backfill",
+        "MATERIALIZE_SELECT": " ".join(models),
+        "MATERIALIZE_DBT_VARS": json.dumps({"bf_from": day, "bf_to": nxt}),
+        "MATERIALIZE_REPO_DIR": root,
+        "DATA_PLANE_DOMAINS": env.get("DATA_PLANE_DOMAINS") or "lemeng",
+        "MATERIALIZE_MODE": env.get("MATERIALIZE_MODE") or ("host" if _docker_ok() else "container"),
+    })
+    last = ""
+    for attempt in (1, 2):
+        try:
+            p = subprocess.run(["sh", script], env=env, capture_output=True, text=True, timeout=600, check=False)
+            out = f"{p.stdout or ''}\n{p.stderr or ''}"
+            ok = p.returncode == 0 and "MATERIALIZE_OK" in out and "MATERIALIZE_FAILED" not in out
+            last = out.strip().split("\n")[-1] if out.strip() else f"rc={p.returncode}"
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            last = str(e)[:200]
+        if ok:
+            print(f"BF_MART_RESTATE_OK dataset={dataset} book={book} day={day} models={' '.join(models)} attempt={attempt}")
+            return True
+    print(f"BF_MART_RESTATE_FAILED dataset={dataset} book={book} day={day} models={' '.join(models)} tail={last[:240]}")
+    return False
+
+
 def arg(name: str, default: str = "") -> str:
     if name in sys.argv:
         i = sys.argv.index(name)
@@ -275,7 +335,7 @@ def main() -> int:
         days = days[:max_days]
 
     os.makedirs(LEDGER_DIR, exist_ok=True)
-    ok = empty = failed = 0
+    ok = empty = failed = restate_failed = 0
     for b in books:
         pipeline = tpl.format(book=b)
         ledger = open(f"{LEDGER_DIR}/{ds}-{b}.jsonl", "a")
@@ -324,8 +384,13 @@ def main() -> int:
                 break
             print(f"BF_DAY_OK day={day} book={b} rows={rows} secs={secs:.0f}")
             ok += 1
+            # #3331：旧日期回填后立即重述映射的增量 mart（避免 10 天 lookback 漏掉、审计连红）
+            if not restate_marts_after_day(ds, b, day):
+                restate_failed += 1
     print(f"BF_DONE ok={ok} empty={empty} failed={failed}")
-    return 0 if failed == 0 and empty == 0 else 1
+    if restate_failed:
+        print(f"BF_MART_RESTATE_SUMMARY failed={restate_failed}")
+    return 0 if failed == 0 and empty == 0 and restate_failed == 0 else 1
 
 
 if __name__ == "__main__":
