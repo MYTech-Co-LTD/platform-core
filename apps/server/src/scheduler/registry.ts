@@ -260,9 +260,9 @@ export const JOB_REGISTRY: JobDef[] = [
   // 排班故意多排几次、窗口外的轮次空转 —— 15:50 那一轮抢在 CST 00:05 的回填切片之前，少抢一个并发槽。
   // **触发方式 = 改 MART_RESTATE_RULE（带日期的新名字）并走 PR**；没有新名字就是空转，不自动侦测。
   // 2026-12-22（#3331）：一次性补 64188 2026-11-01～11-04 出库域增量 mart 缺行（64188 transfer 在湖里
-  // 后到，增量 10 天窗够不到）——三模型同窗一起回填；args 的 --allow-daytime 只为这次紧急补数立即触发，
-  // 完成后规则行全 done 自动空转（下次触发仍需再改 MART_RESTATE_RULE）。
-  { key: 'data.mart_restate', scope: 'data', requiresEnv: ['DATA_WAREHOUSE_URL','LEMENG_ZOS_BUCKET','LEMENG_ZOS_REGION','LEMENG_ZOS_ENDPOINT'], script: 'scripts/lemeng/mart-restate.mjs', args: ['--allow-daytime'], env: { MART_RESTATE_RULE: 'transfer_out_64188_20261101', MART_RESTATE_MODEL: 'fct_hq_outbound fct_transfer_item fct_outbound_region', MART_RESTATE_FROM: '2026-11-01', MART_RESTATE_UNTIL: '2026-11-05', DATA_PLANE_DOMAINS: 'lemeng', MATERIALIZE_MODE: 'container', LEMENG_ZOS_BUCKET: 'shanhai-data', LEMENG_ZOS_REGION: 'xinan1', LEMENG_ZOS_ENDPOINT: 'xinan-1-internal.zos.ctyun.cn' }, cron: '5,25,45,50 15-17 * * *', timezone: 'UTC', timeoutMs: 1080000, maxAttempts: 1, expectedIntervalSecs: 1200, description: '增量 mart 历史重述（按月分块 + 下游整表重建；进度入库 data.mart_restate_step；排班 UTC 15:05–17:50，脚本自己只认夜间窗口 15:50–17:55，窗口外空转；触发=改 MART_RESTATE_RULE 走 PR）' },
+  // 后到，增量 10 天窗够不到）——三模型同窗一起回填；规则行已全 done 自动空转（下次触发仍需再改
+  // MART_RESTATE_RULE）。紧急补数用的临时 `--allow-daytime` 已撤，恢复只认夜间窗口。
+  { key: 'data.mart_restate', scope: 'data', requiresEnv: ['DATA_WAREHOUSE_URL','LEMENG_ZOS_BUCKET','LEMENG_ZOS_REGION','LEMENG_ZOS_ENDPOINT'], script: 'scripts/lemeng/mart-restate.mjs', env: { MART_RESTATE_RULE: 'transfer_out_64188_20261101', MART_RESTATE_MODEL: 'fct_hq_outbound fct_transfer_item fct_outbound_region', MART_RESTATE_FROM: '2026-11-01', MART_RESTATE_UNTIL: '2026-11-05', DATA_PLANE_DOMAINS: 'lemeng', MATERIALIZE_MODE: 'container', LEMENG_ZOS_BUCKET: 'shanhai-data', LEMENG_ZOS_REGION: 'xinan1', LEMENG_ZOS_ENDPOINT: 'xinan-1-internal.zos.ctyun.cn' }, cron: '5,25,45,50 15-17 * * *', timezone: 'UTC', timeoutMs: 1080000, maxAttempts: 1, expectedIntervalSecs: 1200, description: '增量 mart 历史重述（按月分块 + 下游整表重建；进度入库 data.mart_restate_step；排班 UTC 15:05–17:50，脚本自己只认夜间窗口 15:50–17:55，窗口外空转；触发=改 MART_RESTATE_RULE 走 PR）' },
   // 对账「缺整天」自愈（#2742 第②刀）：窗口内**没进 recon_break** 且平台侧有营业的日子 ⇒ 逐日重触发
   // console 回填（源快照没落是 gap 的唯一成因，无需 diagnose）；随后 04:30 的台账闸重建 dbt ⇒ 闭环。
   // 判据与宿主 restate 的 `kind=gap` 同源；`diff` 那一半（要逐小时判别，依赖 diagnose.sh 32KB）
