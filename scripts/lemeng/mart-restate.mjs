@@ -154,11 +154,20 @@ export function readConfig(env, now = new Date()) {
   if (rule === '') return null
   const model = String(env.MART_RESTATE_MODEL ?? '').trim()
   const from = String(env.MART_RESTATE_FROM ?? '').trim()
+  const untilRaw = String(env.MART_RESTATE_UNTIL ?? '').trim()
   const refresh = String(env.MART_RESTATE_REFRESH ?? '').trim()
   if (!NAME_RE.test(rule)) throw new Error(`MART_RESTATE_RULE 非法：${rule}`)
-  if (!NAME_RE.test(model)) throw new Error(`MART_RESTATE_MODEL 非法（要单个模型名）：${model}`)
+  // 允许空格分隔的多个模型名（dbt --select 并集；一次有界回填可补多个同窗增量 mart）。
+  // 仍逐 token 校验 NAME_RE：不许选择器修饰符（+/*）——防止误把分块回填做成全史。
+  const modelTokens = model.split(/\s+/).filter(Boolean)
+  if (modelTokens.length === 0 || modelTokens.length > 8 || modelTokens.some((m) => !NAME_RE.test(m))) {
+    throw new Error(`MART_RESTATE_MODEL 非法（单个或多个空格分隔的模型名）：${model}`)
+  }
   if (!DAY_RE.test(from)) throw new Error(`MART_RESTATE_FROM 非法（YYYY-MM-DD）：${from}`)
+  if (untilRaw !== '' && !DAY_RE.test(untilRaw)) throw new Error(`MART_RESTATE_UNTIL 非法（YYYY-MM-DD）：${untilRaw}`)
   if (refresh !== '' && !NAME_RE.test(refresh)) throw new Error(`MART_RESTATE_REFRESH 非法（要单个模型名）：${refresh}`)
+  const until = untilRaw !== '' ? untilRaw : shiftDay(shanghaiDaysAgo(0, now), 1)
+  if (from >= until) throw new Error(`MART_RESTATE 日期区间为空：${from} >= ${until}`)
   const num = (/** @type {string|undefined} */ v, /** @type {number} */ d) => {
     const n = v === undefined || v === '' ? d : Number(v)
     if (!Number.isInteger(n) || n <= 0) throw new Error(`非法数值参数：${v}`)
@@ -166,8 +175,8 @@ export function readConfig(env, now = new Date()) {
   }
   return {
     rule, model, from, refresh,
-    // 上界 = 明天（东八区），不含：今天还在被写。
-    until: shiftDay(shanghaiDaysAgo(0, now), 1),
+    // 缺省上界 = 明天（东八区），不含：今天还在被写；显式 MART_RESTATE_UNTIL 用于有界补数。
+    until,
     budgetMs: num(env.MART_RESTATE_BUDGET_MS, DEFAULT_BUDGET_MS),
     stepTimeoutMs: num(env.MART_RESTATE_STEP_TIMEOUT_MS, DEFAULT_STEP_TIMEOUT_MS),
     maxAttempts: num(env.MART_RESTATE_MAX_ATTEMPTS, DEFAULT_MAX_ATTEMPTS),

@@ -97,13 +97,30 @@ describe('mart-restate · 参数', () => {
   it('配了但形状不对 ⇒ 响亮失败（模型名不许带选择器符号，防对多模型做 full-refresh）', () => {
     const base = { MART_RESTATE_RULE: 'r1', MART_RESTATE_MODEL: 'fct_x', MART_RESTATE_FROM: '2024-11-01' }
     expect(() => readConfig({ ...base, MART_RESTATE_MODEL: 'fct_x+' })).toThrow(/MART_RESTATE_MODEL/)
+    expect(() => readConfig({ ...base, MART_RESTATE_MODEL: 'fct_x fct_y+' })).toThrow(/MART_RESTATE_MODEL/)
     expect(() => readConfig({ ...base, MART_RESTATE_REFRESH: 'a b' })).toThrow(/MART_RESTATE_REFRESH/)
     expect(() => readConfig({ ...base, MART_RESTATE_FROM: '2024/11/01' })).toThrow(/MART_RESTATE_FROM/)
+    expect(() => readConfig({ ...base, MART_RESTATE_UNTIL: '2024/11/05' })).toThrow(/MART_RESTATE_UNTIL/)
+    expect(() => readConfig({ ...base, MART_RESTATE_UNTIL: '2024-11-01' })).toThrow(/日期区间为空/)
     expect(() => readConfig({ ...base, MART_RESTATE_RULE: 'Rule With Spaces' })).toThrow(/MART_RESTATE_RULE/)
   })
   it('上界 = 东八区的明天（不含）：UTC 17:30 已是 CST 次日 01:30', () => {
     const c = readConfig({ MART_RESTATE_RULE: 'r1', MART_RESTATE_MODEL: 'fct_x', MART_RESTATE_FROM: '2024-11-01' }, at('2026-12-02T17:30:00Z'))
     expect(c?.until).toBe('2026-12-04')
+  })
+  it('★ 有界补数：MART_RESTATE_UNTIL 显式上界；多个空格分隔模型名可同时回填（#3331）', () => {
+    const c = readConfig({
+      MART_RESTATE_RULE: 'transfer_out_64188_20261101',
+      MART_RESTATE_MODEL: 'fct_hq_outbound fct_transfer_item fct_outbound_region',
+      MART_RESTATE_FROM: '2026-11-01',
+      MART_RESTATE_UNTIL: '2026-11-05',
+    }, at('2026-12-22T08:00:00Z'))
+    expect(c).toMatchObject({
+      model: 'fct_hq_outbound fct_transfer_item fct_outbound_region',
+      from: '2026-11-01',
+      until: '2026-11-05',
+    })
+    expect(monthChunks(c!.from, c!.until)).toEqual([{ from: '2026-11-01', to: '2026-11-05' }])
   })
 })
 

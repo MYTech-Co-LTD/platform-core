@@ -218,6 +218,57 @@ describePg('jobHealth', () => {
     expect(prefixReasons(h).join()).toContain('cron 算不出下一次触发')
   })
 
+  it('★ 数据面 dbt 排班（data.dbt*）持续失败但仍在调度 ⇒ 判据②不判红（活动起点=最后运行）', async () => {
+    const key = 'data.dbt_audit_healthtest'
+    try {
+      const { rows } = await pool.query<{ id: string }>(
+        `insert into platform.job_schedule
+           (key,cron,timezone,source,enabled,next_run_at,timeout_ms,max_attempts,
+            expected_interval_secs,updated_at)
+         values ($1,'*/5 * * * *','UTC','system',true,now(),1000,1,300,now())
+         returning id`,
+        [key],
+      )
+      const id = Number(rows[0].id)
+      await insertRun(id, key, 'ok', minutesAgo(180))
+      await insertRun(id, key, 'failed', minutesAgo(1))
+      const h = await jobHealth(pool, new Date())
+      expect(h.reasons.filter((r) => r.includes(key))).toEqual([])
+    } finally {
+      await pool.query(
+        'delete from platform.job_run where schedule_id in (select id from platform.job_schedule where key=$1)',
+        [key],
+      )
+      await pool.query('delete from platform.job_schedule where key=$1', [key])
+    }
+  })
+
+  it('★ 数据面 dbt 排班（data.dbt*）真停了（最后活动也超窗）仍判红：cron-aware 没放松', async () => {
+    const key = 'data.dbt_audit_healthtest_stale'
+    try {
+      const { rows } = await pool.query<{ id: string }>(
+        `insert into platform.job_schedule
+           (key,cron,timezone,source,enabled,next_run_at,timeout_ms,max_attempts,
+            expected_interval_secs,updated_at)
+         values ($1,'*/5 * * * *','UTC','system',true,now(),1000,1,300,now())
+         returning id`,
+        [key],
+      )
+      const id = Number(rows[0].id)
+      await insertRun(id, key, 'ok', minutesAgo(240))
+      await insertRun(id, key, 'failed', minutesAgo(60))
+      const h = await jobHealth(pool, new Date())
+      expect(h.reasons.join()).toContain(key)
+      expect(h.reasons.join()).toContain('没有成功运行')
+    } finally {
+      await pool.query(
+        'delete from platform.job_run where schedule_id in (select id from platform.job_schedule where key=$1)',
+        [key],
+      )
+      await pool.query('delete from platform.job_schedule where key=$1', [key])
+    }
+  })
+
   it('★ 数据面 dbt 排班（data.dbt*）连续失败不计入健康：exit 1 是数据问题，不是调度故障', async () => {
     // 2026-11-18（#2484）：曾只排除 data.dbt_audit*。hourly 因 worker 崩溃被收成 timeout 后，
     // 连续 3 次把 worker 判 503 ⇒ 容器 unhealthy ⇒ 重启 ⇒ 长任务再被杀 = 死循环。
