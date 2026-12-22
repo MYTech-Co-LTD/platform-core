@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { parse as parseYaml } from 'yaml'
 import { ManifestSchema } from '@platform/sdk'
 import mod from './index'
-import { applyMigrations, rawMigrationSqls } from './test-util'
+import { applyMigrations, ensureDimTables, rawMigrationSqls } from './test-util'
 
 const dbUrl = process.env.DATABASE_URL
 const describePg = dbUrl ? describe : describe.skip
@@ -68,6 +68,42 @@ describePg('迁移（需要 DATABASE_URL）', () => {
     for (const sql of sqls) {
       await pool.query(sql)
       await pool.query(sql)
+    }
+  })
+
+  it('017：旧裸 store_code 按 data.dim_branch 映射到 canonical key，重跑幂等（事务内回滚）', async () => {
+    await applyMigrations(pool)
+    await ensureDimTables(pool)
+    const sql = readFileSync(new URL('./migrations/017_branch_book_key.sql', import.meta.url), 'utf8')
+    const org = `org-mig017-${Math.random().toString(36).slice(2, 8)}`
+    const client = await pool.connect()
+    try {
+      await client.query('begin')
+      await client.query(
+        `insert into data.dim_branch(org, code, branch_code, name, enable, source_book, snapshot)
+         values ($1, '3120:永仁01', '永仁01', '熊喵楚雄永仁1店', true, '3120', current_date)`, [org])
+      const emp = await client.query<{ id: string }>(
+        `insert into aftersales.employee(org, name, store_code) values ($1, 'A', '永仁01') returning id`, [org])
+      await client.query(
+        `insert into aftersales.employee_store(org, employee_id, store_code) values ($1, $2, '永仁01')`,
+        [org, Number(emp.rows[0]!.id)])
+      await client.query(
+        `insert into aftersales.ticket(org, store_name, store_code) values ($1, '熊喵楚雄永仁1店', '永仁01')`, [org])
+
+      await client.query(sql)
+      const e = await client.query(`select store_code from aftersales.employee where org = $1`, [org])
+      const es = await client.query(`select store_code from aftersales.employee_store where org = $1`, [org])
+      const t = await client.query(`select store_code from aftersales.ticket where org = $1`, [org])
+      expect(e.rows).toEqual([{ store_code: '3120:永仁01' }])
+      expect(es.rows).toEqual([{ store_code: '3120:永仁01' }])
+      expect(t.rows).toEqual([{ store_code: '3120:永仁01' }])
+
+      await client.query(sql)
+      expect((await client.query(`select store_code from aftersales.employee where org = $1`, [org])).rows)
+        .toEqual([{ store_code: '3120:永仁01' }])
+    } finally {
+      await client.query('rollback').catch(() => {})
+      client.release()
     }
   })
 

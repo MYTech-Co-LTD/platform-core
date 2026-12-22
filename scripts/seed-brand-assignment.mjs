@@ -126,10 +126,32 @@ async function fetchWujiRows() {
   return rows
 }
 
-async function buildFromWuji() {
+async function buildFromWuji(pool) {
   const brandMap = await loadJson(arg('brand-map'), 'brand-map')
   const prefixMap = arg('prefix-map') ? await loadJson(arg('prefix-map'), 'prefix-map') : null
   const rows = await fetchWujiRows()
+  // #3321：dim_branch.code 是 canonical（账套:源编码），wuji 源 store_code 是裸编码 ⇒
+  // 通过 branch_code 匹配；跨账套撞码时按精确店名消歧，无法唯一解析的计入 skipped（不猜）。
+  const dims = (await pool.query(
+    'select code, branch_code, name from data.dim_branch where org = $1', [org],
+  )).rows
+  const byRawCode = new Map()
+  for (const d of dims) {
+    const raw = String(d.branch_code ?? '')
+    if (raw === '') continue
+    const list = byRawCode.get(raw) ?? []
+    list.push({ code: String(d.code), name: String(d.name ?? '') })
+    byRawCode.set(raw, list)
+  }
+  const resolveStoreCode = (rawCode, rawName) => {
+    const hits = byRawCode.get(rawCode) ?? []
+    if (hits.length === 1) return hits[0].code
+    if (hits.length > 1) {
+      const exact = hits.filter((h) => h.name === rawName)
+      if (exact.length === 1) return exact[0].code
+    }
+    return null
+  }
   const brands = []
   const seenBrands = new Set()
   for (const [key, v] of Object.entries(brandMap)) {
@@ -142,8 +164,10 @@ async function buildFromWuji() {
   const assignments = []
   let skipped = 0
   for (const r of rows) {
-    const code = String(r?.store_code ?? '')
+    const rawCode = String(r?.store_code ?? '')
     const name = String(r?.store_name ?? '')
+    if (!rawCode) { skipped++; continue }
+    const code = resolveStoreCode(rawCode, name)
     if (!code) { skipped++; continue }
     let brand = brandMap[String(r?.brand_relation ?? '')]
     let source = 'source_field'
@@ -187,7 +211,7 @@ async function buildFromDimBranch(pool) {
 
 async function main() {
   const input = has('from-wuji')
-    ? await buildFromWuji()
+    ? await buildFromWuji(pool)
     : has('from-dim-branch')
       ? await buildFromDimBranch(pool)
       : normalizeInput(await loadJson(arg('input'), 'input'))

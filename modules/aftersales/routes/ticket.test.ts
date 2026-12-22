@@ -246,6 +246,47 @@ describePg('工单域', () => {
     await pool.query('delete from aftersales.employee_store where org = $1 and store_code = $2', [ORG, CN_STORE])
   })
 
+  it('★ #3321 门店 canonical 键（账套:源编码）可提单，键与店名按账套落库', async () => {
+    const KEY = '64188:永仁01'
+    const ORDER = 'MO3120992607050087'
+    await pool.query(
+      `insert into data.dim_branch(org, code, branch_code, name, enable, source_book, snapshot)
+       values ($1, $2, '永仁01', '品品甜楚雄永仁1店', true, '64188', current_date)`,
+      [ORG, KEY],
+    )
+    await pool.query(
+      `insert into data.dim_settlement_order_line(
+         org, source, store_code, store_name, order_no, order_bizday, order_time,
+         item_code, item_name, line_key, quantity, money, price_minor)
+       values ($1,'transfer',$2,'品品甜楚雄永仁1店',$3,current_date - 1,'2026-10-07 11:07:31',
+               'I001','测试商品','0',10,1500,500)`,
+      [ORG, KEY, ORDER],
+    )
+    await pool.query(
+      `insert into aftersales.employee_store(org, employee_id, store_code)
+       select $1, id, $2 from aftersales.employee where org = $1 and open_id = 'openid-alice'`,
+      [ORG, KEY],
+    )
+    try {
+      const res = await submit(appGuest, {
+        ...validBody('req-canonical-key'),
+        storeCode: KEY,
+        orderNo: ORDER,
+      })
+      const payload = (await res.json()) as { id?: number; error?: string }
+      expect({ status: res.status, payload }, `canonical 键提交被拒：${JSON.stringify(payload)}`).toMatchObject({ status: 201 })
+      const row = await pool.query<{ store_code: string; store_name: string }>(
+        'select store_code, store_name from aftersales.ticket where org = $1 and id = $2',
+        [ORG, payload.id],
+      )
+      expect(row.rows[0]).toEqual({ store_code: KEY, store_name: '品品甜楚雄永仁1店' })
+    } finally {
+      await pool.query('delete from data.dim_settlement_order_line where org = $1 and store_code = $2', [ORG, KEY])
+      await pool.query('delete from data.dim_branch where org = $1 and code = $2', [ORG, KEY])
+      await pool.query('delete from aftersales.employee_store where org = $1 and store_code = $2', [ORG, KEY])
+    }
+  })
+
   it('【2026-11-25 归属执法】只能提自己有资格的门店：未注册 ⇒ 403；别人的店 ⇒ 403；本店 ⇒ 201', async () => {
     const affilOf = async (res: Response) => {
       const { id } = (await res.json()) as { id: number }

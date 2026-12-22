@@ -8,18 +8,17 @@
 //   问数链可用性；46 万商品搜索查本地发布表远优于跨模块分页；零新机制——不需要模块服务身份）。
 //   消费方对发布表**只读**（lint B1 白名单 `data.dim_` 只开 from/join）。
 //
-// ⚠️ 发布的是**跨账套去重的租户视图**（口径①方案 C）：两账套门店**不是包含关系**
-//   （3120=271 / 64188=129 / 交集仅 40，2026-10-07 实测）⇒ 去重规则收在 owner 侧
-//   （本脚本的 SQL `distinct on`），消费方无感。规则：
-//   · 键 = org + 自然键；启用/在售标记 = 任一账套为真即真（OR）；
-//   · 其余属性取「在售行」优先，同状态取 system_book 字典序小者（3120 优先，确定性）；
-//   · source_book 记录该行取自哪个账套（排障用）。
-//   ⚠️ branch 与 item 的 snapshot **各自独立**（两个 dim 批次节奏不同，首跑实测踩过：
-//   UNION 合并 scope 会让 item 恒 0 行）——两表各自取各自的 max(snapshot)。
+// ⚠️ 门店维（#3321，2026-12-22）：两账套门店**互不重合**，但各自编码会撞名（如 `永仁01`
+//   同时属于 3120 与 64188 的两家不同门店）。旧口径「跨账套按 code 去重」会折叠 64188 门店
+//   ⇒ 发布键改为 `source_book || ':' || 源编码`（稳定、跨账套唯一），`branch_code` 保留源编码；
+//   两账套全量发布，不再跨账套 distinct。取价面/价目表的 store_code 同用该键。
+//   商品维（dim_item）仍按 code 跨账套去重（本次不涉及）；branch 与 item 的 snapshot
+//   **各自独立**（两个 dim 批次节奏不同，首跑实测踩过：UNION 合并 scope 会让 item 恒 0 行）
+//   ——两表各自取各自的 max(snapshot)。
 //
 // 事实源与流向：
 //   `DATA_WAREHOUSE_URL`（pg_duckdb staging，stg_lemeng_branch / stg_lemeng_item / stg_lemeng_item_price / stg_lemeng_transfer_out / stg_lemeng_wholesale_out / stg_lemeng_client）
-//     → 裁剪（列集 = data 模块定的发布契约，见 009/011 迁移）+ 跨账套去重
+//     → 裁剪（列集 = data 模块定的发布契约，见 009/011/064 迁移）；门店维按账套内编码造唯一键
 //     → `DATABASE_URL`（平台 PG data.dim_branch / data.dim_item / data.dim_item_price / data.dim_transfer_out / data.dim_wholesale_out / data.dim_settlement_order_line，事务内整批替换）。
 //
 // 幂等（job 每天重跑）：每张表按 org **delete 后整批 insert**——重跑同一份 staging ⇒
@@ -118,11 +117,29 @@ function monthBoundSql(alias, month) {
 }
 
 /**
- * 对照表值的白名单（与门店/客户编码的发布契约同形：字母/数字/_/-，1–64 位，中文合法）。
+ * 对照表值的白名单（与门店/客户编码的发布契约同形：字母/数字/_/-/:，1–64 位，中文合法）。
+ * 门店维发布键是 `账套:源编码`（#3321），普通对照的 store_code 可以是这种键，故允许 `:`。
  * 取价面查询把对照表**内联成 SQL 字面量**（见 `buildFaceSql` 头注：pg_duckdb 不吃绑定参数）
  * ⇒ 这条白名单就是注入面：用白名单而不是转义，过不了的值让发布停下来，不静默丢。
  */
-const OVERRIDE_VALUE_RE = /^[\p{L}\p{N}_-]{1,64}$/u
+const OVERRIDE_VALUE_RE = /^[\p{L}\p{N}_:-]{1,64}$/u
+
+/**
+ * 门店维发布查询（#3321）：两账套门店全量发布，**不再按裸 code 跨账套去重**。
+ * `code` = `system_book || ':' || 源编码`（跨账套唯一），`branch_code` = 源编码。
+ * 同账套内按 code 去重只为幂等兜底（enable 优先），不跨账套折叠。
+ * @returns {string}
+ */
+export function buildBranchPublishSql() {
+  return `select distinct on (org, system_book, code)
+                org,
+                system_book || ':' || code as code,
+                code as branch_code,
+                name, enable, address, phone, region_id, province, city, district, system_book
+           from staging.stg_lemeng_branch
+          where snapshot = $1::date
+          order by org, system_book, code, enable desc nulls last`
+}
 
 /**
  * 构造 dim_settlement_order_line 的取价面查询（一次取全含未映射行，拆分在 JS 侧做）。
@@ -148,7 +165,7 @@ export function buildFaceSql({ overrides = [] }) {
     for (const o of overrides) {
       if (!OVERRIDE_VALUE_RE.test(o.clientFid) || !OVERRIDE_VALUE_RE.test(o.storeCode)) {
         throw new Error(
-          `${SCRIPT_NAME}: 对照表的值不合法（只允许字母/数字/_/-，1–64 位）：client_fid=${JSON.stringify(o.clientFid)} store_code=${JSON.stringify(o.storeCode)} —— 取价面查询把对照表内联成字面量，过不了白名单的值不拼进 SQL`,
+          `${SCRIPT_NAME}: 对照表的值不合法（只允许字母/数字/_/-/:，1–64 位）：client_fid=${JSON.stringify(o.clientFid)} store_code=${JSON.stringify(o.storeCode)} —— 取价面查询把对照表内联成字面量，过不了白名单的值不拼进 SQL`,
         )
       }
     }
@@ -162,7 +179,7 @@ export function buildFaceSql({ overrides = [] }) {
          select w.org,
                 w.client_fid,
                 coalesce(ov.store_code,
-                  (select b.code from staging.stg_lemeng_client c
+                  (select b.system_book || ':' || b.code from staging.stg_lemeng_client c
                      join staging.stg_lemeng_branch b
                        on b.name = c.client_name
                       and b.snapshot = (select max(snapshot) from staging.stg_lemeng_branch)
@@ -187,7 +204,7 @@ export function buildFaceSql({ overrides = [] }) {
        )
        select t.org,
               'transfer' as source,
-              max(b.code) as store_code,
+              max(b.system_book || ':' || b.code) as store_code,
               max(t.branch_name) as store_name,
               t.order_no,
               min(t.bizday)::text as order_bizday,
@@ -464,30 +481,21 @@ async function main() {
   await platform.connect()
 
   try {
-    // ── dim_branch：跨账套去重的租户视图 ──
-    // distinct on (code)：每门店一行。排序键 = 启用行优先（enable desc），同状态取
-    // system_book 字典序小者（3120 优先于 64188，确定性，别改成别的隐式顺序）。
+    // ── dim_branch：两账套全量门店，键 = 账套:源编码（#3321）──
     const branchMax = await warehouse.query(
       `select coalesce(max(snapshot)::text,'') as s from staging.stg_lemeng_branch`,
     )
     const branchSnapshot = branchMax.rows[0].s
     if (branchSnapshot !== '') {
-      const branches = await warehouse.query(
-        `select distinct on (org, code)
-                org, code, name, enable, address, phone, region_id, province, city, district, system_book
-           from staging.stg_lemeng_branch
-          where snapshot = $1::date
-          order by org, code, enable desc nulls last, system_book asc`,
-        [branchSnapshot],
-      )
+      const branches = await warehouse.query(buildBranchPublishSql(), [branchSnapshot])
       await platform.query('begin')
       try {
         await platform.query('delete from data.dim_branch')
         for (const b of branches.rows) {
           await platform.query(
-            `insert into data.dim_branch (org, code, name, enable, address, phone, region_id, province, city, district, source_book, snapshot)
-             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::date)`,
-            [b.org, String(b.code), b.name, b.enable, b.address, b.phone, b.region_id, b.province, b.city, b.district, b.system_book, branchSnapshot],
+            `insert into data.dim_branch (org, code, branch_code, name, enable, address, phone, region_id, province, city, district, source_book, snapshot)
+             values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::date)`,
+            [b.org, String(b.code), String(b.branch_code), b.name, b.enable, b.address, b.phone, b.region_id, b.province, b.city, b.district, b.system_book, branchSnapshot],
           )
         }
         await platform.query('commit')
@@ -495,7 +503,7 @@ async function main() {
         await platform.query('rollback')
         throw err
       }
-      console.log(`${SCRIPT_NAME}: dim_branch snapshot=${branchSnapshot} —— ${branches.rows.length} 行（跨账套去重后）`)
+      console.log(`${SCRIPT_NAME}: dim_branch snapshot=${branchSnapshot} —— ${branches.rows.length} 行（两账套全量，键=账套:源编码）`)
     } else {
       console.log(`${SCRIPT_NAME}: staging 无门店维行，dim_branch 发布 0 行（上游未物化？看探活 ④）`)
     }
@@ -558,18 +566,18 @@ async function main() {
     // 过滤：regular_real_price 0/空行不发（源侧未单独设置，无诚实价；全量实测 1.07%）。
     // store_code 解析：branch_num → stg_lemeng_branch（branch_num 账套内唯一；join 取
     // 门店 staging 的最新快照——门店清单变更由它自愈）。
-    // 去重（同 009 口径①）：两账套交集门店 distinct on 取 system_book 字典序小者（3120 优先）。
+    // 门店键同门店维（#3321）：账套:源编码，两账套价格各自保留（同账套内按最新编辑去重）。
     const priceMax = await warehouse.query(
       `select coalesce(max(bizday)::text,'') as s from staging.stg_lemeng_item_price`,
     )
     const priceSnapshot = priceMax.rows[0].s
     if (priceSnapshot !== '') {
       // R1 增量模型：staging = 变更事件流 ⇒ 现价 = 每 key 取 last_edit_time 最新（口径单一来源；
-      // 并列时取 bizday 新者）。之后再走 0/空价过滤与跨账套去重（口径同 009：3120 优先）。
+      // 并列时取 bizday 新者）。之后再走 0/空价过滤；store_code = 账套:源编码（#3321）。
       const prices = await warehouse.query(
-        `select distinct on (p.org, b.code, p.item_code, coalesce(p.item_grade_num, 0))
+        `select distinct on (p.org, b.system_book, b.code, p.item_code, coalesce(p.item_grade_num, 0))
                 p.org,
-                b.code as store_code,
+                b.system_book || ':' || b.code as store_code,
                 p.item_code,
                 coalesce(p.item_grade_num, 0) as grade_item_num,
                 round(p.regular_real_price * 100 / coalesce(nullif(p.spec_rate, 0), 1))::bigint as price_minor,
@@ -586,7 +594,7 @@ async function main() {
             and b.snapshot = (select max(snapshot) from staging.stg_lemeng_branch)
           where p.rn = 1
             and p.regular_real_price is not null and p.regular_real_price > 0
-          order by p.org, b.code, p.item_code, coalesce(p.item_grade_num, 0), p.system_book asc`,
+          order by p.org, b.system_book, b.code, p.item_code, coalesce(p.item_grade_num, 0)`,
       )
       await platform.query('begin')
       try {
@@ -617,7 +625,7 @@ async function main() {
         await platform.query('rollback')
         throw err
       }
-      console.log(`${SCRIPT_NAME}: dim_item_price snapshot=${priceSnapshot} —— ${prices.rows.length} 行（0/空价已滤、跨账套去重后）`)
+      console.log(`${SCRIPT_NAME}: dim_item_price snapshot=${priceSnapshot} —— ${prices.rows.length} 行（0/空价已滤；门店键=账套:源编码）`)
     } else {
       console.log(`${SCRIPT_NAME}: staging 无价格行，dim_item_price 发布 0 行（上游未物化？看探活 ④）`)
     }
@@ -639,7 +647,7 @@ async function main() {
         `select
            t.org, t.order_no, max(t.order_type) as order_type, max(t.state_code) as state_code,
            max(t.business_date) as business_date, max(t.create_time) as create_time,
-           max(t.audit_time) as audit_time, max(b.code) as branch_code,
+           max(t.audit_time) as audit_time, max(b.system_book || ':' || b.code) as branch_code,
            max(t.branch_name) as branch_name, max(t.out_branch_name) as out_branch_name,
            t.item_code, coalesce(t.item_grade_num, 0) as grade_item_num, max(t.item_name) as item_name,
            sum(t.quantity) as quantity, sum(t.out_money) as out_money, min(t.bizday)::text as bizday
@@ -663,7 +671,7 @@ async function main() {
       const selectSql = (/** @type {string} */ bound) => `select
            t.org, t.order_no, max(t.order_type) as order_type, max(t.state_code) as state_code,
            max(t.business_date) as business_date, max(t.create_time) as create_time,
-           max(t.audit_time) as audit_time, max(b.code) as branch_code,
+           max(t.audit_time) as audit_time, max(b.system_book || ':' || b.code) as branch_code,
            max(t.branch_name) as branch_name, max(t.out_branch_name) as out_branch_name,
            t.item_code, coalesce(t.item_grade_num, 0) as grade_item_num, max(t.item_name) as item_name,
            sum(t.quantity) as quantity, sum(t.out_money) as out_money, cast(min(t.bizday) as varchar) as bizday

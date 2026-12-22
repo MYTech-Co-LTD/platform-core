@@ -5,6 +5,10 @@
       "type": "text"
     },
     {
+      "name": "branch_code",
+      "type": "text"
+    },
+    {
       "name": "city",
       "type": "text"
     },
@@ -160,6 +164,10 @@
   "data.v_aftersales_store": [
     {
       "name": "address",
+      "type": "text"
+    },
+    {
+      "name": "branch_code",
       "type": "text"
     },
     {

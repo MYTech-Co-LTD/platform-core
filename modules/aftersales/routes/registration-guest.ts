@@ -15,8 +15,8 @@ import { myStoreCodes, readMySnapshot } from './affiliation'
 const TargetBody = z.object({
   name: z.string().min(1).max(200),
   phone: z.string().max(50),
-  // 门店引用 = `data.dim_branch.code` 自然键（#476：消费源已切发布快照）。长度/字符集与
-  // dim_branch.code 的发布契约对齐（源侧门店编号，十进制数字串为主）——这里只挡明显乱形；
+  // 门店引用 = `data.dim_branch.code` 自然键（#476；#3321 起 canonical = `账套:源编码`）。
+  // 长度/字符集与 dim_branch.code 的发布契约对齐——这里只挡明显乱形；
   // 门店数不设上限（#3311），存在性由提交处理里的 `STORE_NOT_FOUND` 校验兜住。
   storeCodes: z.array(z.string().min(1).max(64)),
 })
@@ -332,10 +332,11 @@ export function registerRegistrationGuest(r: ModuleHono, ctx: RouteCtx): void {
         // 员工两种输法都能命中；而部分关键词（「凤庆」「品品甜」）依然搜不出 ⇒ 枚举防住。
         const variants = [q, q.replace(/^(品品甜|熊喵)/, '')].filter((v) => v !== '')
         params.push(variants)
-        where += ` and (name = any($${params.length}::text[]) or code = any($${params.length}::text[]))`
+        // 同时匹配源侧裸编码 branch_code（#3321）：用户常直接输入「永仁01」，两账套撞码时两行都回。
+        where += ` and (name = any($${params.length}::text[]) or code = any($${params.length}::text[]) or branch_code = any($${params.length}::text[]))`
       } else {
         params.push(`%${escapeLike(q)}%`)
-        where += ` and name ilike $${params.length}`
+        where += ` and (name ilike $${params.length} or code ilike $${params.length} or branch_code ilike $${params.length})`
       }
     }
     // 保密口径（#2772 / 2026-11-24 ADR）：访客侧**只许按关键词或已登记 code 取门店**，
@@ -350,9 +351,9 @@ export function registerRegistrationGuest(r: ModuleHono, ctx: RouteCtx): void {
       const parts = codesRaw === '' ? [] : codesRaw.split(',')
       // 只认 dim_branch.code 的发布契约形状（非空、限长、无通配/注入面字符）：坏值一律 400，
       // **不静默丢弃**——少几个门店比报错难查得多。
-      // ⚠️ 字符集必须允许中文：乐檬的门店编码是「凤庆01」「万科学府」（生产 364/374 含非 ASCII）。
+      // ⚠️ 字符集必须允许中文与 `:`：乐檬源编码含中文，canonical 键带账套前缀（#3321）。
       // 旧的 `[A-Za-z0-9_-]` 白名单会让这些 code 直接 400（#2795 同一根因）。
-      const codes = parts.map((t) => (/^[\p{L}\p{N}_-]{1,64}$/u.test(t) ? t : null))
+      const codes = parts.map((t) => (/^[\p{L}\p{N}_:-]{1,64}$/u.test(t) ? t : null))
       if (codes.some((v) => v === null)) {
         return c.json({ error: 'INVALID_CODES' }, 400)
       }

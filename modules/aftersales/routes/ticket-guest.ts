@@ -19,16 +19,14 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, (m) => `\\${m}`)
 const SubmitBody = z.object({
   // 客户端幂等键（spec §2.2）；同时是附件 object key 里的 {ticket_ref}（spec §2.3）
   clientRequestId: z.string().min(1).max(128),
-  // 自然键（#500/#476）：门店 = data.dim_branch.code；商品 = data.dim_item.item_code（在售）。
+  // 自然键（#500/#476/#3321）：门店 = data.dim_branch.code（canonical = `账套:源编码`，
+  // 如 `64188:永仁01`）；商品 = data.dim_item.item_code（在售）。
   //
-  // ⚠️ 字符集必须允许**中文**：乐檬的门店编码是「凤庆01」「万科学府」「下关02」这类中文串。
-  // 生产实测（2026-11-24，shanhaiyiguo-org）：374 家门店里 **364 家（97%）** code 含非 ASCII，
-  // 商品 31 个含非 ASCII。此前的 `[0-9A-Za-z_-]` 白名单 ⇒ **97% 的门店提单恒 400 INVALID_BODY**
-  // （测试夹具全用 'S01'/'101' 这类 ASCII，所以从没拦住——#2795）。
-  //
-  // 现在的口径：Unicode 字母/数字 + `_` + `-`，**挡空格/点/控制字符**（无通配面），
+  // ⚠️ 字符集必须允许**中文**与 `:`：乐檬源门店编码是「凤庆01」「万科学府」这类中文串，发布键
+  // 带账套前缀（#3321）后含 `:`。生产实测（2026-11-24）：旧 ASCII 白名单会让 97% 门店提单恒 400
+  // （#2795）；此处放 Unicode 字母/数字 + `_` + `-` + `:`，**挡空格/点/控制字符**（无通配面），
   // 长度上限与发布契约对齐；存在性由后面的 dim_branch / dim_item 查询兜底（STORE_NOT_FOUND）。
-  storeCode: z.string().regex(/^[\p{L}\p{N}_-]{1,64}$/u),
+  storeCode: z.string().regex(/^[\p{L}\p{N}_:-]{1,64}$/u),
   itemCode: z.string().regex(/^[\p{L}\p{N}_-]{1,64}$/u),
   // 挂原单取价（spec §6.2）：MO…/WO… 单号 + 单内商品行键。
   // 2026-12-17 起 MO 按批次拆行：单批行 line_key=grade；同单同商品跨多批时 line_key=grade-<批次md5前12位>；

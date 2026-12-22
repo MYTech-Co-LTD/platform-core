@@ -60,6 +60,51 @@ describePg('迁移（需要 DATABASE_URL）', () => {
     }
   })
 
+  it('064：旧裸门店编码按原发布账套映射到 canonical key，重复执行幂等（事务内回滚）', async () => {
+    await applyMigrations(pool)
+    const sql = readFileSync(new URL('./migrations/064_branch_book_key.sql', import.meta.url), 'utf8')
+    const org = `org-mig064-${Math.random().toString(36).slice(2, 8)}`
+    const client = await pool.connect()
+    try {
+      await client.query('begin')
+      await client.query(
+        `insert into data.dim_branch(org, code, branch_code, name, enable, source_book, snapshot)
+         values ($1, '永仁01', '', '旧发布门店', true, '3120', current_date)`, [org])
+      await client.query(
+        `insert into data.brand_registry(org, code, name) values ($1, 'xiongmao', '熊喵')`, [org])
+      await client.query(
+        `insert into data.store_profile(org, store_code, brand_code, brand_source)
+         values ($1, '永仁01', 'xiongmao', 'manual')`, [org])
+      await client.query(
+        `insert into data.client_store_override(org, client_fid, store_code)
+         values ($1, 'CF-PLAIN', '永仁01')`, [org])
+
+      await client.query(sql)
+      const branch = await client.query(
+        `select code, branch_code from data.dim_branch where org = $1`, [org])
+      expect(branch.rows).toEqual([{ code: '3120:永仁01', branch_code: '永仁01' }])
+      const profile = await client.query(
+        `select store_code from data.store_profile where org = $1`, [org])
+      expect(profile.rows).toEqual([{ store_code: '3120:永仁01' }])
+      const ov = await client.query(
+        `select store_code from data.client_store_override where org = $1`, [org])
+      expect(ov.rows).toEqual([{ store_code: '3120:永仁01' }])
+
+      // 再跑一遍：canonical 行不再被改写
+      await client.query(sql)
+      const again = await client.query(
+        `select code, branch_code from data.dim_branch where org = $1`, [org])
+      expect(again.rows).toEqual([{ code: '3120:永仁01', branch_code: '永仁01' }])
+      const cols = await client.query(
+        `select column_name, is_nullable from information_schema.columns
+          where table_schema = 'data' and table_name = 'dim_branch' and column_name = 'branch_code'`)
+      expect(cols.rows).toEqual([{ column_name: 'branch_code', is_nullable: 'NO' }])
+    } finally {
+      await client.query('rollback').catch(() => {})
+      client.release()
+    }
+  })
+
   it('三十八张表建成（001 三张 + 002 报表登记 + 009 三张发布维 + 010 口径审计 + 011 价格批 + 012 调出单 + 013 批发单 + 014 取价面 + 015 客户对照 + 022 报表版本 + 023 AI 文本缓存 + 026 资产 ACL/审计 + 032 已验证问答 + 034 测度候选 + 036 需求台账 + 042 数据范围 + 046 变更单 + 047 概念表 + 048 叙事运行台账 + 050 报表访问台账 + 053 业务监控两张 + 054 报表版式一张 + 055 报表事件一张 + 056 品牌维度三张 + 057 门店画像三张），且 data.query_keys.token_hash 唯一', async () => {
     await applyMigrations(pool)
     const t = await pool.query(
@@ -127,11 +172,11 @@ describePg('迁移（需要 DATABASE_URL）', () => {
     }
   })
 
-  it('009：发布维表（dim_branch/dim_item）= 跨账套去重租户视图，键列/版本列/来源列在位（#476）', async () => {
+  it('009/064：发布维表（dim_branch/dim_item）键列/版本列/来源列在位；dim_branch 带 branch_code（#476/#3321）', async () => {
     await applyMigrations(pool)
     // 判据面：两张发布表的自然键（org+code/item_code）、版本列 snapshot、来源列 source_book
-    // （各 not null）与名称列。009 起**不再有 system_book**（口径①方案 C：跨账套去重收进
-    // owner，账套粒度留在数据面 staging）。消费方（售后）与 lint 白名单都押在这张形状上。
+    // （各 not null）与名称列。009 起没有 system_book（跨账套去重收进 owner）；#3321 起
+    // dim_branch.code = 账套:源编码，branch_code 保留源侧编码。消费方与 lint 白名单都押在这张形状上。
     const cols = await pool.query(
       `select table_name, column_name, is_nullable from information_schema.columns
         where table_schema = 'data' and table_name in ('dim_branch', 'dim_item')

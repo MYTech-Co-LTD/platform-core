@@ -33,8 +33,8 @@ describePg('063 外部客户门店：对照表两列 + v_aftersales_store', () =
   })
 
   const rows = async () =>
-    (await pool.query<{ code: string; name: string; kind: string; enable: boolean | null }>(
-      'select code, name, kind, enable from data.v_aftersales_store where org = $1 order by code',
+    (await pool.query<{ code: string; name: string; kind: string; enable: boolean | null; branch_code: string | null }>(
+      'select code, name, kind, enable, branch_code from data.v_aftersales_store where org = $1 order by code',
       [ORG],
     )).rows
 
@@ -60,8 +60,8 @@ describePg('063 外部客户门店：对照表两列 + v_aftersales_store', () =
       `insert into data.client_store_override(org, client_fid, store_code, store_name)
        values ($1, 'CFID-1', 'XCFID-1', '腾冲1店')`, [ORG])
     expect(await rows()).toEqual([
-      { code: 'B01', name: '门店一', kind: 'branch', enable: true },
-      { code: 'XCFID-1', name: '腾冲1店', kind: 'external', enable: true },
+      { code: 'B01', name: '门店一', kind: 'branch', enable: true, branch_code: '' },
+      { code: 'XCFID-1', name: '腾冲1店', kind: 'external', enable: true, branch_code: null },
     ])
   })
 
@@ -70,7 +70,7 @@ describePg('063 外部客户门店：对照表两列 + v_aftersales_store', () =
       `insert into data.client_store_override(org, client_fid, store_code, store_name)
        values ($1, 'CFID-3', 'B01', '撞门店编码的行')`, [ORG])
     const got = await rows()
-    expect(got.filter((r) => r.code === 'B01')).toEqual([{ code: 'B01', name: '门店一', kind: 'branch', enable: true }])
+    expect(got.filter((r) => r.code === 'B01')).toEqual([{ code: 'B01', name: '门店一', kind: 'branch', enable: true, branch_code: '' }])
     expect(got.map((r) => r.code)).toEqual(['B01', 'XCFID-1'])
   })
 
@@ -95,6 +95,26 @@ describePg('063 外部客户门店：对照表两列 + v_aftersales_store', () =
       { column_name: 'phone', data_type: 'text' },
       { column_name: 'kind', data_type: 'text' },
       { column_name: 'source_book', data_type: 'text' },
+      { column_name: 'branch_code', data_type: 'text' },
     ])
+  })
+
+  it('★ #3321：两账套同源编码的不同门店各自成行（canonical key = 账套:源编码）', async () => {
+    await pool.query(
+      `insert into data.dim_branch(org, code, branch_code, name, enable, source_book, snapshot)
+       values ($1, '3120:永仁01', '永仁01', '熊喵楚雄永仁1店', true, '3120', current_date),
+              ($1, '64188:永仁01', '永仁01', '品品甜楚雄永仁1店', true, '64188', current_date)`,
+      [ORG],
+    )
+    const hits = await pool.query<{ code: string; name: string; branch_code: string }>(
+      `select code, name, branch_code from data.v_aftersales_store
+        where org = $1 and branch_code = '永仁01' order by code`,
+      [ORG],
+    )
+    expect(hits.rows).toEqual([
+      { code: '3120:永仁01', name: '熊喵楚雄永仁1店', branch_code: '永仁01' },
+      { code: '64188:永仁01', name: '品品甜楚雄永仁1店', branch_code: '永仁01' },
+    ])
+    await pool.query(`delete from data.dim_branch where org = $1 and branch_code = '永仁01'`, [ORG])
   })
 })

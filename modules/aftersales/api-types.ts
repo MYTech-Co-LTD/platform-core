@@ -304,8 +304,8 @@ export interface EmployeeUpdateBody {
  * `GET /stores` / `/guest/stores` 的一行——数据源 = `data.v_aftersales_store`
  * （#476 ADR 形状②：维表消费走 owner 发布的契约，不再自持副本；
  *   #3313：门店维 ∪ 登记过的外部客户）。
- * `code` 是自然键（门店 = dim_branch.code 即源侧门店编号；外部客户 = `X` + 客户号），
- * 提交侧（员工登记/工单）引用它。
+ * `code` 是租户内唯一键（门店 = dim_branch.code；#3321 起 = `账套:源门店编码`，如
+ * `64188:永仁01`；外部客户 = `X` + 客户号），提交侧（员工登记/工单）引用它。
  */
 export interface StoreItem {
   code: string

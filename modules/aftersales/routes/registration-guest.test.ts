@@ -497,6 +497,29 @@ describe('GET /guest/stores', () => {
     const body = await (await app().request('/guest/stores?q=' + encodeURIComponent('店') + '&page=1&size=99999')).json()
     expect(body.size).toBe(100) // MAX_PAGE_SIZE，不是 99999
   })
+
+  it('★ #3321：canonical 键（账套:源编码）可查；exact 用裸源编码命中两账套同码门店', async () => {
+    await pool.query(
+      `insert into data.dim_branch(org, code, branch_code, name, enable, address, phone, source_book, snapshot)
+       values ($1, '3120:永仁01', '永仁01', '熊喵楚雄永仁1店', true, '', '', '3120', current_date),
+              ($1, '64188:永仁01', '永仁01', '品品甜楚雄永仁1店', true, '', '', '64188', current_date)`,
+      [ORG],
+    )
+    try {
+      const exact = await (await app().request(
+        '/guest/stores?q=' + encodeURIComponent('永仁01') + '&exact=1')).json() as {
+          items: Array<{ code: string; name: string }>
+        }
+      expect(exact.items.map((s) => s.code)).toEqual(['3120:永仁01', '64188:永仁01'])
+      const byCodes = await (await app().request(
+        '/guest/stores?codes=' + encodeURIComponent('3120:永仁01,64188:永仁01'))).json() as {
+          items: Array<{ code: string; name: string }>
+        }
+      expect(byCodes.items.map((s) => s.code)).toEqual(['3120:永仁01', '64188:永仁01'])
+    } finally {
+      await pool.query(`delete from data.dim_branch where org = $1 and branch_code = '永仁01'`, [ORG])
+    }
+  })
 })
 
 // ── 账户统一 Task 10：多绑读侧收窄（registration 面） ──
