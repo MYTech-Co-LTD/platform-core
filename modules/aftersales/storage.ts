@@ -16,7 +16,12 @@
 // 解析/规范化的**实现只有一份**，在 `@platform/sdk`（T1）；本模块只消费，不复制。
 
 import { randomUUID } from 'node:crypto'
-import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { createReadStream, createWriteStream, statSync } from 'node:fs'
+import type { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
+import {
+  DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client,
+} from '@aws-sdk/client-s3'
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { platformStorageFromEnv, storageRefOf } from '@platform/sdk'
 import type { TenantStorageConfig } from '@platform/sdk'
@@ -130,22 +135,58 @@ export function objectKeyFor(org: string, clientRequestId: string, uuid: string 
  */
 export class ZosStorage {
   private readonly client: S3Client
+  /** 仅 putFile 用的上传 client（关掉流式自动校验和，见 putFile 注释）；测试注入时与 client 同一个。 */
+  private readonly uploadClient: S3Client
 
   /** client 可注入【仅供测试】（storage.test.ts 断言 DeleteObjectCommand 的形状，不发网络）；
    *  生产路径恒走缺省值——storageFor 构造的池化实例从不传第二参。 */
   constructor(private readonly config: TenantStorageConfig, client?: S3Client) {
-    this.client = client ?? new S3Client({
+    const base = {
       endpoint: config.endpoint,
       region: config.region,
       credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
       // 见文件头 ②：ZOS 实测必须 path-style，否则 bucket 会被当成 DNS 子域拼进 host。
       forcePathStyle: true,
-    })
+    }
+    this.client = client ?? new S3Client(base)
+    // SDK v3 默认（WHEN_SUPPORTED）会给**流式** PutObject 自动加校验和并把 body 包成 aws-chunked 编码
+    // （实测：1000 字节本地文件到桶里变成 1043 字节）。ZOS 是否支持该编码未验证 ⇒ 文件上传这条
+    // 单独用 WHEN_REQUIRED（只在 API 强制时才算），流式 Body 原样发送；预签名路径仍走原 client，行为不变。
+    this.uploadClient = client ?? new S3Client({ ...base, requestChecksumCalculation: 'WHEN_REQUIRED' })
   }
 
   /** GC（spec §5 #12）删对象。S3 语义：key 不存在也成功（204）⇒ GC 崩溃后重跑天然幂等。 */
   async deleteObject(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }))
+  }
+
+  /**
+   * 把对象下载到本地文件（#3324 转码用；流式写盘，不整段进内存）。
+   * `Body` 缺失视为失败——S3 正常不会缺，缺了继续写只会得到空文件。
+   */
+  async downloadToFile(key: string, destPath: string): Promise<void> {
+    const r = await this.client.send(new GetObjectCommand({ Bucket: this.config.bucket, Key: key }))
+    if (!r.Body) throw new Error(`下载对象没有响应体：${key}`)
+    await pipeline(r.Body as Readable, createWriteStream(destPath))
+  }
+
+  /**
+   * 从本地文件上传对象（#3324 预览版用）：流式 Body + 显式 ContentLength，随后 HeadObject
+   * 核对桶里的字节数与本地一致——上传被截断不能静默成功（读侧只会看到一个坏视频）。
+   */
+  async putFile(key: string, filePath: string, contentType: string): Promise<void> {
+    const size = statSync(filePath).size
+    await this.uploadClient.send(new PutObjectCommand({
+      Bucket: this.config.bucket,
+      Key: key,
+      ContentType: contentType,
+      Body: createReadStream(filePath),
+      ContentLength: size,
+    }))
+    const head = await this.uploadClient.send(new HeadObjectCommand({ Bucket: this.config.bucket, Key: key }))
+    if (Number(head.ContentLength) !== size) {
+      throw new Error(`上传校验失败：${key} 本地 ${size} 字节，桶里是 ${head.ContentLength} 字节`)
+    }
   }
 
   presignPut(

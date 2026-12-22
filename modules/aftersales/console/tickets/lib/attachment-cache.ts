@@ -22,6 +22,8 @@ interface CacheEntry {
   objectUrl?: string
   /** 原对象的下载地址（带 Content-Disposition 文件名）；预览失败时的下载出口（#3323）。 */
   downloadUrl?: string
+  /** H.264 预览版的预签名 URL（#3324）；没有预览版为 null。 */
+  previewUrl?: string | null
 }
 
 const cache = new Map<number, CacheEntry>()
@@ -32,14 +34,15 @@ function isFresh(entry: CacheEntry | undefined): entry is CacheEntry {
 }
 
 /**
- * 走单附件端点取最新详情（预签名 URL + 下载地址…），并入缓存。
- * #3323 起返回整份详情：视频报错分支要拿 `downloadUrl`（以及后续的预览版地址）。
+ * 走单附件端点取最新详情（预签名 URL + 下载地址 + 预览版地址…），并入缓存。
+ * #3323 起返回整份详情：视频报错分支要拿 `downloadUrl`（以及 #3324 的预览版地址）。
  */
 export async function refreshAttachment(id: number): Promise<AttachmentDetail> {
   const d = await apiGet<AttachmentDetail>(`/attachments/${id}`)
   const entry = cache.get(id) ?? { url: '', expiresAt: 0 }
   entry.url = d.url ?? ''
   if (d.downloadUrl !== undefined) entry.downloadUrl = d.downloadUrl
+  if (d.previewUrl !== undefined) entry.previewUrl = d.previewUrl
   entry.expiresAt = Date.now() + URL_TTL_MS
   cache.set(id, entry)
   return d
@@ -89,15 +92,17 @@ export async function imageObjectUrl(item: TicketAttachment): Promise<string> {
   }
 }
 
-/** 视频：只返回预签名 URL（不整段下载）；缓存 URL，避免重复预签名/重复起播地址。 */
+/** 视频：只返回预签名 URL（不整段下载）；有 H.264 预览版时优先用它（#3324）。 */
 export async function videoUrl(item: TicketAttachment): Promise<string> {
   const hit = cache.get(item.id)
-  if (isFresh(hit)) return hit.url
-  if (item.url) {
-    cache.set(item.id, { url: item.url, expiresAt: Date.now() + URL_TTL_MS })
-    return item.url
+  if (isFresh(hit)) return hit.previewUrl ?? hit.url
+  const playable = item.previewUrl ?? item.url
+  if (playable) {
+    cache.set(item.id, { url: playable, expiresAt: Date.now() + URL_TTL_MS, previewUrl: item.previewUrl ?? null })
+    return playable
   }
-  return freshUrl(item.id)
+  const d = await refreshAttachment(item.id)
+  return d.previewUrl ?? d.url ?? ''
 }
 
 /**

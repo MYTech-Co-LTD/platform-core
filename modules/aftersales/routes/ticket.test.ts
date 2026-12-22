@@ -905,6 +905,28 @@ describePg('工单域', () => {
     expect(String(urlOf.get(good.id))).toContain('zos.tenant.test') // 其余项照常，且用的是注入配置
   })
 
+  it('【#3324】附件有预览版 ⇒ 工单详情回 previewUrl（指向预览对象），url 仍是原对象；无预览版的 previewUrl 为 null', async () => {
+    const REQ = 'req-preview-a'
+    const withPreview = await seedAttachment(REQ, 'openid-alice', 'p1', TENANT_REF)
+    const plain = await seedAttachment(REQ, 'openid-alice', 'p2', TENANT_REF)
+    const created = await submit(appGuest, { ...validBody(REQ), attachmentIds: [withPreview.id, plain.id] })
+    expect(created.status).toBe(201)
+    const ticketId = ((await created.json()) as { id: number }).id
+    const previewKey = `${withPreview.objectKey}.preview.mp4`
+    await pool.query(
+      `update aftersales.ticket_attachment set content_type='video/mp4', preview_status='ready', preview_object_key=$2, video_codec='hevc'
+        where org = $1 and id = $3`, [ORG, previewKey, withPreview.id])
+
+    const body = (await (await appGuest.request(`/guest/tickets/${ticketId}`)).json()) as {
+      attachments: { id: number; url: string | null; previewUrl: string | null }[]
+    }
+    const byId = new Map(body.attachments.map((a) => [a.id, a]))
+    expect(byId.get(withPreview.id)!.previewUrl).toContain(previewKey)
+    expect(byId.get(withPreview.id)!.url).toContain(withPreview.objectKey)
+    expect(byId.get(withPreview.id)!.url).not.toContain('.preview.mp4')
+    expect(byId.get(plain.id)!.previewUrl).toBeNull()
+  })
+
   it('【M3c 步 4】ref 解析不出来 ⇒ 服务端留一条 warn（含 org 与 ref，**不含任何凭据**）', async () => {
     const REQ = 'req-ref-ghost-b'
     const ghost = await seedAttachment(REQ, 'openid-alice', 'g3', GHOST_REF_2)

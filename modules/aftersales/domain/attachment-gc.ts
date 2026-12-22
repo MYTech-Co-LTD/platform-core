@@ -14,7 +14,14 @@ export const GC_DEFAULT_OLDER_THAN_DAYS = 7
 export const GC_DEFAULT_LIMIT = 200
 export const GC_MAX_LIMIT = 1000
 
-export interface GcCandidate { id: string; objectKey: string; storageRef: string; createdAt: Date }
+export interface GcCandidate {
+  id: string
+  objectKey: string
+  storageRef: string
+  createdAt: Date
+  /** H.264 预览版对象（#3324）；GC 只挑未认领行，正常为空串（防御性随行删） */
+  previewObjectKey?: string
+}
 export interface GcReport {
   dryRun: boolean
   scanned: number
@@ -35,8 +42,10 @@ export interface GcOptions { olderThanDays: number; dryRun: boolean; limit: numb
 export async function selectGcCandidates(
   pool: Pool, org: string, olderThanDays: number, limit: number,
 ): Promise<GcCandidate[]> {
-  const r = await pool.query<{ id: string; object_key: string; storage_ref: string; created_at: Date }>(
-    `select id, object_key, storage_ref, created_at
+  const r = await pool.query<{
+    id: string; object_key: string; storage_ref: string; created_at: Date; preview_object_key: string
+  }>(
+    `select id, object_key, storage_ref, created_at, preview_object_key
        from aftersales.ticket_attachment
       where org = $1 and ticket_id is null
         and created_at < now() - ($2::int * interval '1 day')
@@ -46,6 +55,7 @@ export async function selectGcCandidates(
   )
   return r.rows.map((row) => ({
     id: row.id, objectKey: row.object_key, storageRef: row.storage_ref, createdAt: row.created_at,
+    previewObjectKey: row.preview_object_key || '',
   }))
 }
 
@@ -78,6 +88,7 @@ export async function gcSingleAttachment(
 
     try {
       await deleter(storage, cand.objectKey)
+      if (cand.previewObjectKey) await deleter(storage, cand.previewObjectKey)
     } catch (err) {
       await client.query('rollback')
       return { outcome: 'error', message: err instanceof Error ? err.message : String(err) }

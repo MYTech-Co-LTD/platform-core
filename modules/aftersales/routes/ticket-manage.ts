@@ -635,9 +635,12 @@ export async function loadAttachments(
   org: string,
   ticketId: number,
   resolve: (ref: string) => ZosStorage | null,
-): Promise<{ id: number; objectKey: string; contentType: string; sizeBytes: number; url: string | null }[]> {
+): Promise<{
+  id: number; objectKey: string; contentType: string; sizeBytes: number
+  url: string | null; previewUrl: string | null
+}[]> {
   const res = await ctx.pool.query(
-    `select id, object_key, content_type, size_bytes, storage_ref
+    `select id, object_key, content_type, size_bytes, storage_ref, preview_object_key
        from aftersales.ticket_attachment
       where org = $1 and ticket_id = $2
       order by id`,
@@ -649,12 +652,15 @@ export async function loadAttachments(
       // 单件失败**只让该项 url 为 null**。降级在此正当：失败可单独补救（人工迁移 / 重配）且
       // 不该阻断「看工单详情」；条件是**日志里显式可见**（deploy-verify §3：不许用容错掩盖失败）。
       if (!storage) warnUnresolvedRef(org, a.storage_ref as string)
+      const previewKey = (a.preview_object_key as string) || ''
       return {
         id: Number(a.id),
         objectKey: a.object_key as string,
         contentType: a.content_type as string,
         sizeBytes: toMinor(a.size_bytes as string),
         url: storage ? await storage.presignGet(a.object_key as string) : null,
+        // #3324：H.264 预览版（有才签）；播放端优先用它
+        previewUrl: storage && previewKey ? await storage.presignGet(previewKey) : null,
       }
     }),
   )

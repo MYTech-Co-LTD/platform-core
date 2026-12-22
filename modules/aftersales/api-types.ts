@@ -247,18 +247,23 @@ export interface TicketAttachment {
   contentType: string
   sizeBytes: number
   url: string | null
+  /** H.264 预览版的预签名 GET URL（#3324）；没有预览版（未转码 / 本就是 H.264）时为 null。 */
+  previewUrl?: string | null
 }
 
 /**
  * `GET /attachments/:id`：单附件元数据 + 当次预签名 GET URL（预览按需取用）。
  * `downloadUrl`（#3323）：原对象预签名，带 `ResponseContentDisposition: attachment; filename="…"`，
  * 供浏览器无法播放时（如 HEVC）直接下载。
+ * `previewUrl` / `videoCodec`（#3324）：有 H.264 预览版时指向预览对象；videoCodec 是 ffprobe 探测到的视频轨编码。
  */
 export interface AttachmentDetail extends TicketAttachment {
   ticketId: number | null
   uploaderOpenid: string
   createdAt: string
   downloadUrl?: string
+  /** 视频轨编码（h264 / hevc / …）；尚未探测 / 非视频为空串 */
+  videoCodec?: string
 }
 
 /** 分页列表响应：`GET /tickets` / `/products` / `/guest/*`；#155 起 `/rules` / `/employees` / `/stores` 同形对齐 */

@@ -118,11 +118,13 @@ export function AttachmentPreview(props: {
     refreshAttachment(item.id)
       .then((d) => {
         if (d.downloadUrl) setDownloadUrl(d.downloadUrl)
+        // #3324：详情里出现了 H.264 预览版（打开时还没转完 / 这份是 HEVC 原件）⇒ 换到预览版再试。
+        const next = d.previewUrl ?? d.url
         // 预签名是确定性的：若详情刚签完、同一秒内报错，刷新回来的 URL 可能与当前**逐字相同**
         // （X-Amz-Date 同秒）⇒ setSrc 同值不会触发重新加载，界面会卡在坏着的 <video> 上。
         // 这种情况主动 load() 再试一次，让第二次 error 走到兜底。
-        if (d.url === src) videoRef.current?.load()
-        else setSrc(d.url)
+        if (next === src) videoRef.current?.load()
+        else setSrc(next)
       })
       .catch((e: unknown) => setError(errText(e)))
   }
