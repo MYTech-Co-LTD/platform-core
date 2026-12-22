@@ -191,7 +191,7 @@ describePg('附件域（已配置 ZOS）', () => {
     }
   })
 
-  it('管理端取附件 ⇒ 200 回预签名 GET URL；跨 org 取 ⇒ 404', async () => {
+  it('管理端取附件 ⇒ 200 回预签名 GET URL（+ downloadUrl 带下载文件名）；跨 org 取 ⇒ 404', async () => {
     const created = await guest.request(
       '/guest/attachments',
       post({ clientRequestId: 'req-att-3', contentType: 'image/png' }),
@@ -200,9 +200,19 @@ describePg('附件域（已配置 ZOS）', () => {
 
     const ok = await manage.request(`/attachments/${id}`)
     expect(ok.status).toBe(200)
-    const body = (await ok.json()) as { url: string; contentType: string }
+    const body = (await ok.json()) as { url: string; downloadUrl: string; contentType: string }
     expect(body.contentType).toBe('image/png')
     expect(new URL(body.url).searchParams.get('X-Amz-Signature')).toBeTruthy()
+    // #3323：预览失败时给下载出口。downloadUrl = 原对象预签名 + ResponseContentDisposition 带文件名；
+    // url 保持「浏览/内联」语义、不带 disposition。
+    const url = new URL(body.url)
+    const download = new URL(body.downloadUrl)
+    expect(download.pathname).toBe(url.pathname)
+    expect(url.searchParams.get('response-content-disposition')).toBeNull()
+    expect(download.searchParams.get('response-content-disposition')).toBe(
+      `attachment; filename="attachment-${id}.png"`,
+    )
+    expect(download.searchParams.get('X-Amz-Signature')).toBeTruthy()
 
     const other = makeIdentity({ orgId: 'test-aftersales-att-other', scopes: ['aftersales:manage'] })
     const cross = await buildTestApp(mod, other, ctx, TENANT_CFG).request(`/attachments/${id}`)

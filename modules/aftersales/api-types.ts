@@ -249,11 +249,16 @@ export interface TicketAttachment {
   url: string | null
 }
 
-/** `GET /attachments/:id`：单附件元数据 + 当次预签名 GET URL（预览按需取用）。 */
+/**
+ * `GET /attachments/:id`：单附件元数据 + 当次预签名 GET URL（预览按需取用）。
+ * `downloadUrl`（#3323）：原对象预签名，带 `ResponseContentDisposition: attachment; filename="…"`，
+ * 供浏览器无法播放时（如 HEVC）直接下载。
+ */
 export interface AttachmentDetail extends TicketAttachment {
   ticketId: number | null
   uploaderOpenid: string
   createdAt: string
+  downloadUrl?: string
 }
 
 /** 分页列表响应：`GET /tickets` / `/products` / `/guest/*`；#155 起 `/rules` / `/employees` / `/stores` 同形对齐 */

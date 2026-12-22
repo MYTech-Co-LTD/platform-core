@@ -98,6 +98,15 @@ describe('预签名（纯离线计算：本测试【不需要】真凭证、不�
     expect(url.searchParams.get('X-Amz-Signature')).toMatch(/^[0-9a-f]{64}$/)
   })
 
+  it('presignGet：可选 responseContentDisposition 进签名（下载文件名由服务端定）；不传则不带该参数', async () => {
+    const disposition = 'attachment; filename="attachment-7.mp4"'
+    const withCd = new URL(await storage.presignGet('k', 60, { responseContentDisposition: disposition }))
+    expect(withCd.searchParams.get('response-content-disposition')).toBe(disposition)
+    const plain = new URL(await storage.presignGet('k', 60))
+    expect(plain.searchParams.get('response-content-disposition')).toBeNull()
+    expect(withCd.searchParams.get('X-Amz-Signature')).not.toBe(plain.searchParams.get('X-Amz-Signature'))
+  })
+
   it('同一 key 的 GET 与 PUT 签名不同（方法进了签名）', async () => {
     const put = await storage.presignPut('k', 'image/jpeg')
     const get = await storage.presignGet('k')

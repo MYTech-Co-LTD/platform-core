@@ -34,6 +34,22 @@ const isAllowedContentType = (t: string): boolean =>
 /** 导出是为了让测试直接引用这个上界（`M-5`）——在测试里重写一遍字面量就是第二个事实源。 */
 export const MAX_DECLARED_BYTES = 500 * 1024 * 1024 // 500MB，仅作明显误报的护栏，见下方注释
 
+/**
+ * 下载文件名用的扩展名（#3323）。只看 MIME——对象 key 后缀由客户端命名不可信，也不进这里。
+ * 未知类型回落 `bin`：文件名只是下载体验，不参与任何校验。
+ */
+const DOWNLOAD_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp',
+  'image/heic': 'heic', 'image/heif': 'heif',
+  'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm', 'video/x-matroska': 'mkv',
+  'video/3gpp': '3gp',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+}
+export function downloadExtension(contentType: string): string {
+  return DOWNLOAD_EXT[contentType.trim().toLowerCase()] ?? 'bin'
+}
+
 const UploadRequest = z.object({
   /** 客户端幂等键——同时是 object key 的 {ticket_ref} 段（spec §2.3） */
   clientRequestId: z.string().min(1).max(128),
@@ -124,16 +140,23 @@ export function registerAttachmentManage(r: ModuleHono, ctx: RouteCtx): void {
       return c.json({ error: cands.all.length > 0 ? 'STORAGE_REF_UNRESOLVED' : 'ZOS_NOT_CONFIGURED' }, 503)
     }
 
+    const objectKey = row.object_key as string
+    // #3323：预览失败（如 HEVC）时给下载出口。downloadUrl = 原对象预签名 + 固定文件名
+    // （ResponseContentDisposition 进签名、ZOS 按它改写响应头）；url 语义不变。
+    const downloadName = `attachment-${Number(row.id)}.${downloadExtension(row.content_type as string)}`
     return c.json({
       id: Number(row.id),
       ticketId: row.ticket_id === null ? null : Number(row.ticket_id),
-      objectKey: row.object_key,
+      objectKey,
       contentType: row.content_type,
       // bigint 是字符串——见 domain/ticket.ts 的说明
       sizeBytes: Number(row.size_bytes),
       uploaderOpenid: row.uploader_openid,
       createdAt: row.created_at,
-      url: await storage.presignGet(row.object_key as string),
+      url: await storage.presignGet(objectKey),
+      downloadUrl: await storage.presignGet(objectKey, undefined, {
+        responseContentDisposition: `attachment; filename="${downloadName}"`,
+      }),
     })
   })
 }
