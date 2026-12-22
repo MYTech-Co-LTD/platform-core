@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.461.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.1...v0.461.2) - 2026-12-22
+- 【修复】data: 回填成功后自动重述受影响增量 mart ([#3334](https://github.com/MYTech-Co-LTD/platform-core/pull/3334), [ad30acb](https://github.com/MYTech-Co-LTD/platform-core/commit/ad30acb9cf7d272e5dc277f17c4047bd8e10a5d5))
+
+
 ## [0.461.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.0...v0.461.1) - 2026-12-22
 - 【修复】data: a2a 审计红不再判 scheduler 不健康 + 64188 11-01~04 出库 mart 补数 ([#3332](https://github.com/MYTech-Co-LTD/platform-core/pull/3332), [5be59d3](https://github.com/MYTech-Co-LTD/platform-core/commit/5be59d309d69425fba670885e1efd12269882d51))
 - 【修复】aftersales: 转码任务探测改走预签名 URL、候选新到旧、每轮批量 6→20（开闸前） ([#3330](https://github.com/MYTech-Co-LTD/platform-core/pull/3330), [a185d23](https://github.com/MYTech-Co-LTD/platform-core/commit/a185d23369d4616aae36df4922aa2ecb81c62a88))
