@@ -11,7 +11,7 @@
 import { spawnSync } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import {
-  assertFaceKeysUnique, buildFaceInsertSql, buildFaceSql, faceInsertArrays, findDuplicateFaceKeys,
+  assertFaceKeysUnique, buildBranchPublishSql, buildFaceInsertSql, buildFaceSql, faceInsertArrays, findDuplicateFaceKeys,
 } from './publish-dims.mjs'
 
 /** @typedef {{ expr: string, name: string }} SelectEntry */
@@ -223,6 +223,36 @@ describe('publish-dims dim_settlement_order_line union 列对齐（#3022 回归�
         .toThrow(/对照表的值不合法/)
       expect(() => buildFaceSql({ overrides: [{ clientFid: bad, storeCode: 'X1' }] }), `client_fid=${JSON.stringify(bad)}`)
         .toThrow(/对照表的值不合法/)
+    }
+  })
+})
+
+describe('publish-dims 门店维跨账套唯一键（#3321）', () => {
+  it('★ dim_branch 不再跨账套按裸 code 去重：键 = system_book:源编码，branch_code 保留源编码', () => {
+    const sql = buildBranchPublishSql()
+    // 不能退回 distinct on (org, code) —— 那会把 64188 撞名门店折叠掉
+    expect(sql).not.toMatch(/distinct\s+on\s*\(org\s*,\s*code\)/i)
+    expect(sql).toMatch(/distinct\s+on\s*\(org\s*,\s*system_book\s*,\s*code\)/i)
+    expect(sql).toMatch(/system_book\s*\|\|\s*':'\s*\|\|\s*code\s+as\s+code/i)
+    expect(sql).toMatch(/\bcode\s+as\s+branch_code/i)
+    expect(sql).toMatch(/order\s+by\s+org\s*,\s*system_book\s*,\s*code/i)
+  })
+
+  it('★ 取价面 store_code 走 canonical key：MO 与 WO 名称匹配都带账套前缀', () => {
+    const sql = buildFaceSql({ overrides: [] })
+    expect(sql).toMatch(/max\(b\.system_book\s*\|\|\s*':'\s*\|\|\s*b\.code\)\s+as\s+store_code/i)
+    // WO 名称匹配的两处子查询（store_code / store_name 的 from 相同）都返回 canonical key
+    const matches = sql.match(/select b\.system_book\s*\|\|\s*':'\s*\|\|\s*b\.code from staging\.stg_lemeng_client/gi) ?? []
+    expect(matches.length).toBe(1)
+    expect(sql).not.toMatch(/max\(b\.code\)\s+as\s+store_code/i)
+    expect(sql).not.toMatch(/select b\.code from staging\.stg_lemeng_client/i)
+  })
+
+  it('对照表白名单允许普通对照使用 canonical store_code（账套:源编码）', () => {
+    const sql = buildFaceSql({ overrides: [{ clientFid: 'CF-2', storeCode: '3120:永仁01' }] })
+    expect(sql).toContain("('CF-2', '3120:永仁01')")
+    for (const bad of ["a'b", 'a\b', 'a b', 'a;b', '']) {
+      expect(() => buildFaceSql({ overrides: [{ clientFid: 'CF', storeCode: bad }] })).toThrow(/对照表的值不合法/)
     }
   })
 })

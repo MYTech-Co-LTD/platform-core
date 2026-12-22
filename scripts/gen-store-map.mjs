@@ -56,15 +56,16 @@ async function main() {
   const pool = new Pool({ connectionString: process.env.DATABASE_URL })
   try {
     const { rows: dims } = await pool.query(
-      'select code, name, source_book from data.dim_branch where org = $1',
+      'select code, branch_code, name, source_book from data.dim_branch where org = $1',
       [org],
     )
     console.log(`[gen-store-map] dim_branch(${org}) ${dims.length} 家`)
     // 判据（2026-11-23）：编码 + 名称必须指向同一条平台门店才算 100% 对上；其余全部进清单
     const result = matchStores(
       stores.map((s) => ({ sourceId: s.sourceId, name: s.name, storeCode: s.storeCode })),
-      dims.map((/** @type {{ code: unknown, name: unknown, source_book: unknown }} */ d) => ({
-        code: String(d.code), name: String(d.name), sourceBook: String(d.source_book ?? ''),
+      dims.map((/** @type {{ code: unknown, branch_code: unknown, name: unknown, source_book: unknown }} */ d) => ({
+        code: String(d.code), branchCode: String(d.branch_code ?? ''),
+        name: String(d.name), sourceBook: String(d.source_book ?? ''),
       })),
     )
     const total = result.matched.length + result.review.length

@@ -30,8 +30,10 @@ describePg('store-profiles 路由（需要 DATABASE_URL）', () => {
     await applyMigrations(pool)
     await clean()
     await pool.query(
-      `insert into data.dim_branch(org, code, name, enable, source_book, snapshot)
-       values ($1,'S1','一店',true,'3120',current_date)`,
+      `insert into data.dim_branch(org, code, branch_code, name, enable, source_book, snapshot)
+       values ($1,'S1','S1','一店',true,'3120',current_date),
+              ($1,'3120:永仁01','永仁01','熊喵楚雄永仁1店',true,'3120',current_date),
+              ($1,'64188:永仁01','永仁01','品品甜楚雄永仁1店',true,'64188',current_date)`,
       [ORG],
     )
     await pool.query(
@@ -69,6 +71,18 @@ describePg('store-profiles 路由（需要 DATABASE_URL）', () => {
       storeCode: 'S1', storeName: '一店',
       brandCode: 'xiongmao', brandName: '熊喵', brandSource: 'manual',
       levelCode: 'A', levelName: '一级', levelSource: 'manual',
+    })
+  })
+
+  it('★ #3321：canonical 门店键（含冒号，URL 编码）可写画像', async () => {
+    const res = await appFor().request(`/store-profiles/${encodeURIComponent('64188:永仁01')}`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ brandCode: 'xiongmao' }),
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      storeCode: '64188:永仁01', storeName: '品品甜楚雄永仁1店', brandCode: 'xiongmao',
     })
   })
 

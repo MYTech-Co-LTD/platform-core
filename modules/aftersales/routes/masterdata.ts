@@ -141,7 +141,8 @@ export function registerMasterData(r: ModuleHono, ctx: RouteCtx): void {
     let where = 'org = $1'
     if (q) {
       params.push(`%${escapeLike(q)}%`)
-      where += ` and name ilike $${params.length}`
+      // 门店名 / canonical code / 源侧裸编码（#3321）都可搜
+      where += ` and (name ilike $${params.length} or code ilike $${params.length} or branch_code ilike $${params.length})`
     }
     // #476：数据源 = 发布快照（跨账套去重租户视图）——不再自持门店副本。
     // #3313：读的是 `data.v_aftersales_store`（门店维 ∪ 登记过的外部客户）——独立账套的客户

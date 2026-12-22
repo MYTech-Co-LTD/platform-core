@@ -97,6 +97,25 @@ describe('matchStores（编码优先 + 名称兜底；100% 对上 = 同一条平
     const r = matchStores([{ sourceId: 's7', name: '不存在的店', storeCode: '' }], dims)
     expect(r.review[0]).toMatchObject({ reason: 'both_missing' })
   })
+
+  it('★ #3321：canonical dim 撞码时用裸 branchCode 命中、按精确店名消歧到账套', () => {
+    const cdims = [
+      { code: '3120:永仁01', branchCode: '永仁01', name: '熊喵楚雄永仁1店', sourceBook: '3120' },
+      { code: '64188:永仁01', branchCode: '永仁01', name: '品品甜楚雄永仁1店', sourceBook: '64188' },
+    ]
+    const r = matchStores([
+      { sourceId: 'p1', name: '品品甜楚雄永仁1店', storeCode: '永仁01' },
+      { sourceId: 'p2', name: '熊喵楚雄永仁1店', storeCode: '永仁01' },
+    ], cdims)
+    expect(r.matched).toEqual([
+      { sourceId: 'p1', name: '品品甜楚雄永仁1店', code: '64188:永仁01' },
+      { sourceId: 'p2', name: '熊喵楚雄永仁1店', code: '3120:永仁01' },
+    ])
+    // 撞码且名称对不上任一精确店名 ⇒ 不猜，进 review
+    const amb = matchStores([{ sourceId: 'p3', name: '未知永仁店', storeCode: '永仁01' }], cdims)
+    expect(amb.matched).toEqual([])
+    expect(amb.review[0]).toMatchObject({ reason: 'name_missing' })
+  })
 })
 
 describe('buildStoreMapCsv', () => {

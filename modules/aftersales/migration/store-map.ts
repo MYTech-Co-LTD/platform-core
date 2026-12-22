@@ -53,7 +53,14 @@ export function parseStoreMap(csv: string): StoreMapParseResult {
 //   → store_info.store_name → dim_branch.name → dim_branch.code。
 
 export interface StoreSourceRow { sourceId: string; name: string; storeCode?: string }
-export interface DimRow { code: string; name: string; sourceBook?: string }
+export interface DimRow {
+  /** 发布键（#3321 起 canonical = 账套:源编码） */
+  code: string
+  /** 源侧门店编码（旧裸 code）；缺省时按 code 匹配（兼容旧夹具/历史形状） */
+  branchCode?: string
+  name: string
+  sourceBook?: string
+}
 
 /** 需人工核对的原因（与业务核对表的档位一一对应） */
 export type StoreReviewReason =
@@ -91,8 +98,11 @@ function normalizeName(s: string): string {
 /**
  * 匹配源门店与 dim_branch（2026-11-23 判据：**编码 + 名称必须指向同一条平台门店**才算对上）。
  * 编码优先（实测 296/299 同源），名称归一作辅助证据；任何不一致/缺失都进 review，**绝不猜**。
+ *
+ * #3321 起 dim_branch.code 是 canonical（账套:源编码），源侧 store_code 是裸编码 ⇒ 用
+ * branchCode 匹配；跨账套同裸编码时按名称（精确名命中候选交集）消歧，交集唯一才 matched。
  * @param stores 源门店（store_info：sourceId=_id、name=store_name、storeCode=store_code）
- * @param dims dim_branch 的 (code, name[, source_book])
+ * @param dims dim_branch 的 (code, branchCode?, name[, source_book])
  */
 export function matchStores(stores: StoreSourceRow[], dims: DimRow[]): StoreMatchResult {
   const byCode = new Map<string, StoreDimHint[]>()
@@ -101,9 +111,10 @@ export function matchStores(stores: StoreSourceRow[], dims: DimRow[]): StoreMatc
     const code = d.code.trim()
     if (code === '') continue
     const hint: StoreDimHint = { code, name: d.name.trim(), ...(d.sourceBook ? { sourceBook: d.sourceBook } : {}) }
-    const cl = byCode.get(code) ?? []
+    const rawCode = (d.branchCode ?? '').trim() || code
+    const cl = byCode.get(rawCode) ?? []
     cl.push(hint)
-    byCode.set(code, cl)
+    byCode.set(rawCode, cl)
     const key = normalizeName(d.name)
     if (key !== '') {
       const nl = byName.get(key) ?? []
@@ -118,16 +129,33 @@ export function matchStores(stores: StoreSourceRow[], dims: DimRow[]): StoreMatc
     const storeCode = (s.storeCode ?? '').trim()
     const codeHits = storeCode !== '' ? (byCode.get(storeCode) ?? []) : []
     const nameHits = byName.get(normalizeName(name)) ?? []
-    const codeHit = codeHits.length === 1 ? codeHits[0] : undefined
-    const nameHit = nameHits.length === 1 ? nameHits[0] : undefined
-    // 100% 对上：同一条 dim 行
-    if (codeHit !== undefined && nameHit !== undefined && nameHit.code === codeHit.code) {
-      matched.push({ sourceId: s.sourceId, name, code: codeHit.code })
+    // 100% 对上：同一条 dim 行。跨账套撞码（codeHits>1）时先按**精确店名**消歧
+    // （撞码两书名常只差品牌前缀，归一后同名，不能靠归一名称区分）；精确名唯一命中才算数。
+    let hit: StoreDimHint | undefined
+    if (codeHits.length === 1 && nameHits.length === 1 && nameHits[0]!.code === codeHits[0]!.code) {
+      hit = codeHits[0]
+    } else if (codeHits.length > 1) {
+      const exact = codeHits.filter((h) => h.name === name)
+      if (exact.length === 1) {
+        hit = exact[0]
+      } else if (nameHits.length === 1 && codeHits.some((h) => h.code === nameHits[0]!.code)) {
+        hit = nameHits[0]
+      }
+    }
+    if (hit !== undefined) {
+      matched.push({ sourceId: s.sourceId, name, code: hit.code })
       continue
     }
+    const codeHit = codeHits.length === 1 ? codeHits[0] : undefined
+    const nameHit = nameHits.length === 1 ? nameHits[0] : undefined
     let reason: StoreReviewReason
-    if (codeHit === undefined) reason = nameHit === undefined && nameHits.length === 0 ? 'both_missing' : 'code_missing'
-    else if (nameHits.length === 0) reason = 'name_missing'
+    if (codeHits.length > 1) {
+      reason = nameHits.length === 0
+        ? 'name_missing'
+        : nameHits.length > 1 ? 'name_ambiguous' : 'code_and_name_disagree'
+    } else if (codeHit === undefined) {
+      reason = nameHit === undefined && nameHits.length === 0 ? 'both_missing' : 'code_missing'
+    } else if (nameHits.length === 0) reason = 'name_missing'
     else if (nameHits.length > 1) reason = 'name_ambiguous'
     else reason = 'code_and_name_disagree'
     review.push({

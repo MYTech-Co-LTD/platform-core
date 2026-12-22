@@ -197,4 +197,25 @@ describePg('store-profile（需要 DATABASE_URL）', () => {
       .toMatchObject({ ok: false, code: 'INVALID_BODY' })
     expect(await auditActions()).toEqual(expect.arrayContaining(['level.create', 'level.update']))
   })
+
+  it('★ #3321：两账套同源编码门店（canonical key）各自可写画像，互不覆盖', async () => {
+    await pool.query(
+      `insert into data.dim_branch(org, code, branch_code, name, enable, source_book, snapshot)
+       values ($1, '3120:同码01', '同码01', '熊喵同码店', true, '3120', current_date),
+              ($1, '64188:同码01', '同码01', '品品甜同码店', true, '64188', current_date)`,
+      [ORG],
+    )
+    try {
+      const a = await updateStoreProfile({ pool }, ORG, ACTOR, '3120:同码01', { brandCode: 'xiongmao', levelCode: 'A' })
+      const b = await updateStoreProfile({ pool }, ORG, ACTOR, '64188:同码01', { brandCode: 'pptd', levelCode: 'B' })
+      expect(a.ok && a.value).toMatchObject({ storeCode: '3120:同码01', brandCode: 'xiongmao' })
+      expect(b.ok && b.value).toMatchObject({ storeCode: '64188:同码01', brandCode: 'pptd' })
+      expect(await profileOf('3120:同码01')).toMatchObject({ brand_code: 'xiongmao', level_code: 'A' })
+      expect(await profileOf('64188:同码01')).toMatchObject({ brand_code: 'pptd', level_code: 'B' })
+    } finally {
+      await pool.query(`delete from data.store_profile where org = $1 and store_code like '%:同码01'`, [ORG])
+      await pool.query(`delete from data.store_profile_audit where org = $1 and store_code like '%:同码01'`, [ORG])
+      await pool.query(`delete from data.dim_branch where org = $1 and branch_code = '同码01'`, [ORG])
+    }
+  })
 })

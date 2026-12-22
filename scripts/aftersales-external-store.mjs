@@ -136,9 +136,9 @@ export async function upsertExternalStore(pool, reg) {
     const cur = await client.query(
       `select store_code, store_name, enable from data.client_store_override
         where org = $1 and client_fid = $2 for update`, [reg.org, reg.clientFid])
-    // 编码撞门店维：已有的分支门店不能被「登记」成外部客户
+    // 编码撞门店维（canonical key 或源侧裸编码，后者 #3321）：已有分支门店不能被登记成外部客户
     const branch = await client.query(
-      'select 1 from data.dim_branch where org = $1 and code = $2', [reg.org, reg.code])
+      'select 1 from data.dim_branch where org = $1 and (code = $2 or branch_code = $2)', [reg.org, reg.code])
     if (branch.rowCount > 0) {
       throw new Error(
         `编码 ${reg.code} 是门店维里已有的编码——这家客户应该登记成「普通对照」（挂到那家门店），不能当外部客户`)
