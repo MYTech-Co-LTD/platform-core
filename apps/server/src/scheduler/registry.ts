@@ -168,12 +168,12 @@ export const JOB_REGISTRY: JobDef[] = [
   // CST 04:20（UTC 20:20）夜间低峰；seed 恒 enabled=false，四步开闸时先无参手工跑一轮看 dry-run 报告。
   { key: 'aftersales.attachment_gc', scope: 'platform', requiresEnv: ['DATABASE_URL'], script: 'scripts/aftersales-attachment-gc.mjs', args: ['--apply'], cron: '20 20 * * *', timezone: 'UTC', timeoutMs: 300000, maxAttempts: 2, expectedIntervalSecs: 86400, description: '孤儿附件 GC（未提交/提交失败的预签名附件行+对象，>7 天；CST 04:20；排班带 --apply）' },
   // 视频附件 H.264 预览版转码（#3324）：HEVC（H.265）在 Windows 的 Firefox / Chrome / Edge 默认解不了
-  // （生产实测 70/391 个视频是 HEVC）。每轮逐租户取 ≤6 件已认领的未处理视频：ffprobe 探 codec，
+  // （生产实测 70/391 个视频是 HEVC）。每轮逐租户取 ≤20 件已认领的未处理视频（新上传优先）：探 codec 走预签名 URL，
   // 非 h264 用 ffmpeg 转一份 `<object_key>.preview.mp4` 回同桶；失败按行计次（3 次标 failed）。
   // 镜像里必须有 ffmpeg（deploy/Dockerfile.server 运行阶段已装）。默认 dry-run，排班带 `--apply`；
   // seed 恒 enabled=false，开闸走 deploy/jobs.md §四步（本 job 无 openship 对应作业，跳过第 3 步）。
   // 跑在应用单元 notify-worker（SCHEDULER_JOB_GROUPS=platform；实测容器有 AFTERSALES_ZOS_* 与 DATABASE_URL）。
-  { key: 'aftersales.attachment_transcode', scope: 'platform', requiresEnv: ['DATABASE_URL'], script: 'scripts/aftersales-attachment-transcode.mjs', args: ['--apply'], cron: '*/10 * * * *', timezone: 'UTC', timeoutMs: 540000, maxAttempts: 2, expectedIntervalSecs: 600, description: '售后视频附件转 H.264 预览版（非 H.264 转码；每 10 分钟、每租户 ≤6 件；排班带 --apply）' },
+  { key: 'aftersales.attachment_transcode', scope: 'platform', requiresEnv: ['DATABASE_URL'], script: 'scripts/aftersales-attachment-transcode.mjs', args: ['--apply'], cron: '*/10 * * * *', timezone: 'UTC', timeoutMs: 540000, maxAttempts: 2, expectedIntervalSecs: 600, description: '售后视频附件转 H.264 预览版（非 H.264 转码；每 10 分钟、每租户 ≤20 件；排班带 --apply）' },
   // 判据化（Wave 8 ④，#2606）：原 openship 靠宿主 `docker exec` 进 server 容器跑，判红只到退出码。
   // 落在 **platform 域**：`verify-ingest` 要 OO 只读凭据（应用单元本来就有），`verify-regression`
   // 只用 `DATABASE_URL`。水位默认路径 `/var/lib/askdata`（compose 里挂了命名卷 ⇒ 跨部署保留；

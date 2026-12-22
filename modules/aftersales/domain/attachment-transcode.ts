@@ -17,7 +17,7 @@
 // `storage_ref` 解析不出桶 = 租户存储配置问题，不算该行失败：skip、行原样（与 GC 同款）。
 import type { Pool } from 'pg'
 
-export const TRANSCODE_DEFAULT_LIMIT = 6
+export const TRANSCODE_DEFAULT_LIMIT = 20
 export const TRANSCODE_MAX_LIMIT = 100
 export const TRANSCODE_MAX_ATTEMPTS = 3
 export const PREVIEW_CONTENT_TYPE = 'video/mp4'
@@ -109,7 +109,10 @@ export interface TranscodeDeps {
   cleanupOrphan?: (cand: TranscodeCandidate, previewKey: string) => Promise<void>
 }
 
-/** 待转码候选：已认领（ticket_id is not null）、视频、未处理、未超重试上限；按 id 升序。 */
+/**
+ * 待转码候选：已认领（ticket_id is not null）、视频、未处理、未超重试上限。
+ * **按 id 降序（新上传优先）**：新视频不用排在历史积压之后（升序会让新视频等 ~11 小时）。
+ */
 export async function selectTranscodeCandidates(
   pool: Pool,
   org: string,
@@ -123,7 +126,7 @@ export async function selectTranscodeCandidates(
         and content_type like 'video/%'
         and preview_status = ''
         and preview_attempts < $3
-      order by id asc
+      order by id desc
       limit $2`,
     [org, limit, TRANSCODE_MAX_ATTEMPTS],
   )

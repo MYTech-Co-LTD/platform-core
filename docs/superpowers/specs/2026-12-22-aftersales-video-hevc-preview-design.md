@@ -64,10 +64,10 @@
 - **判据 = 业务动作**（售后附件的视频转码）⇒ 平台调度器（AGENTS.md「调度归属」），不是 openship job。
 - 领域逻辑 `modules/aftersales/domain/attachment-transcode.ts`（可注入依赖、可单测）：
   - 候选：`ticket_id is not null and content_type like 'video/%' and preview_status = '' and preview_attempts < 3`，
-    按 id 升序、每租户 `limit`（默认 6，`--limit` 可调）。
-  - 每件：下载原对象到临时文件 → `ffprobe` 取视频轨 `codec_name`：
+    按 id **降序**（新上传优先）、每租户 `limit`（默认 20，`--limit` 可调）。
+  - 每件：先 `ffprobe` 直接探测预签名 GET URL（Range 只取 moov 等少量字节，不下载整段）取视频轨 `codec_name`：
     - `h264` ⇒ `video_codec='h264', preview_status='not_needed'`（不生成预览版）。
-    - 其它编码（`hevc` 为主，也覆盖 av1/vp9/mp4v 等）⇒ `ffmpeg` 转码为 H.264/AAC MP4
+    - 其它编码（`hevc` 为主，也覆盖 av1/vp9/mp4v 等）⇒ **此时才**下载原对象到临时文件 → `ffmpeg` 转码为 H.264/AAC MP4
       （`libx264 -preset veryfast -crf 26 -pix_fmt yuv420p`，长边上限 1920、`-movflags +faststart`，
       `-map 0:a:0?` 无音轨兼容）→ 上传到 `<object_key>.preview.mp4`（`Content-Type: video/mp4`）→
       `preview_status='ready', preview_object_key=…, video_codec=…`。
@@ -104,7 +104,7 @@
 ## 3. 边界
 
 - 转码前/转码中的新视频，第一次打开仍是 B 的兜底（提示 + 下载）；任务最多 10 分钟内会处理到。
-- 历史 70 个 HEVC 视频：开闸后按每轮 6 件消化（约 2 小时）；可由运维把 `--limit` 调大后手动触发一轮。
+- 历史 70 个 HEVC 视频：开闸后按每轮 ≤20 件（新到旧）消化；探测走 URL Range 很便宜，整批约 2–4 小时。
 - 不做客户端转码、不做实时转码（macOS Safari 在场时不转也本来能播的情况会照常转出一份，简单一致优先）。
 - 本次只覆盖售后模块视频附件；其他模块不涉及。
 
@@ -116,6 +116,7 @@
 - 应用单元 `notify-worker` 容器现有 env 含 `AFTERSALES_ZOS_*`、`DATABASE_URL`、`SCHEDULER_ENABLED`、
   `SCHEDULER_JOB_GROUPS`；无 `ffmpeg`（本次加）。`platform.job_schedule` 里 `aftersales.attachment_gc` 已
   `enabled=true`，证明 platform 域调度真实在跑。
+- **候选顺序/探测方式**（开闸前订正，issue #3329）：原设计按 id 升序 + 每件下载整段再 probe，会让新上传排在全量历史视频后等 ~11 小时；改为 id 降序 + `ffprobe <预签名 URL>`（实测只发 `bytes=0-` / `bytes=48-` 两次小请求即得 codec），仅需转码时才下载。默认 limit 6→20。
 - **SDK 流式上传的坑**（本地实测）：`@aws-sdk/client-s3` v3 默认（WHEN_SUPPORTED）给流式 `PutObject` 自动加校验和，
   把 Body 包成 aws-chunked 编码（1000 字节文件到桶里变成 1043 字节）。ZOS 是否支持该编码未验证 ⇒ `putFile`
   单独用一个 `requestChecksumCalculation: 'WHEN_REQUIRED'` 的 client（流式 Body 原样发），上传后 `HeadObject`
