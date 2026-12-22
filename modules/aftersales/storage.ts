@@ -160,10 +160,25 @@ export class ZosStorage {
     )
   }
 
-  presignGet(key: string, expiresIn: number = DOWNLOAD_URL_TTL_SECONDS): Promise<string> {
+  /**
+   * 预签名 GET。`responseContentDisposition` 可选（#3323）：传了就以查询参数进签名，
+   * ZOS 按它改写响应头（实测）——下载出口靠它带 `attachment; filename="…"`，
+   * 不传则保持默认（浏览/内联，视频 `<video>` 直接播放不受影响）。
+   */
+  presignGet(
+    key: string,
+    expiresIn: number = DOWNLOAD_URL_TTL_SECONDS,
+    opts: { responseContentDisposition?: string } = {},
+  ): Promise<string> {
     return getSignedUrl(
       this.client,
-      new GetObjectCommand({ Bucket: this.config.bucket, Key: key }),
+      new GetObjectCommand({
+        Bucket: this.config.bucket,
+        Key: key,
+        ...(opts.responseContentDisposition
+          ? { ResponseContentDisposition: opts.responseContentDisposition }
+          : {}),
+      }),
       { expiresIn },
     )
   }

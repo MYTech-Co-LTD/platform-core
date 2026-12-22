@@ -4,11 +4,18 @@
 //   · 只有本弹窗打开时才加载**当前这一张**附件；列表/处理/详情弹窗不再放 `<img>` 缩略图。
 //   · 图片取 Blob → object URL 缓存（按 attachment id），同一附件会话内只真正下载一次；
 //   · 视频只缓存预签名 URL，用 `preload="metadata"` 流式播放，不整段下载。
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Modal, Space, Spin, Typography } from 'antd'
 import type { TicketAttachment } from '../../api-types'
 import { ApiError, messageOf } from '../lib/api'
-import { imageObjectUrl, refreshUrl, videoUrl } from './lib/attachment-cache'
+import { imageObjectUrl, refreshAttachment, videoUrl } from './lib/attachment-cache'
+
+/**
+ * 视频重试后仍失败时的文案（#3323）。最常见的原因是编码不被当前浏览器支持——
+ * 生产实测：HEVC（H.265）视频在 Windows Firefox / Chrome / Edge 默认解不了（需系统扩展 + 硬件支持）。
+ * 我们不能在客户端确定浏览器为什么拒绝这个文件，所以措辞给「可能」并同时给下载出口。
+ */
+const VIDEO_UNSUPPORTED = '视频无法在当前浏览器播放。可能是 H.265 / HEVC 编码（Firefox / Chrome / Edge 需要系统解码器支持），请下载后用本地播放器观看。'
 
 function errText(e: unknown): string {
   if (e instanceof ApiError) return messageOf(e)
@@ -29,6 +36,8 @@ export function AttachmentPreview(props: {
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [videoRetried, setVideoRetried] = useState(false)
+  const [downloadUrl, setDownloadUrl] = useState<string | null>(null)
+  const videoRef = useRef<HTMLVideoElement>(null)
 
   const total = props.items.length
 
@@ -47,6 +56,7 @@ export function AttachmentPreview(props: {
     setSrc(null)
     setError(null)
     setVideoRetried(false)
+    setDownloadUrl(null)
     if (!item) { setLoading(false); return }
 
     let alive = true
@@ -92,11 +102,28 @@ export function AttachmentPreview(props: {
 
   const onVideoError = (): void => {
     if (!item) return
-    if (videoRetried) { setError('视频加载失败，请重试'); return }
+    if (videoRetried) {
+      setError(VIDEO_UNSUPPORTED)
+      // 下载地址通常在第一次重试时就拿到了；没有（例如第一轮刷新详情失败）则补取一次。
+      if (!downloadUrl) {
+        refreshAttachment(item.id)
+          .then((d) => { if (d.downloadUrl) setDownloadUrl(d.downloadUrl) })
+          .catch(() => { /* 下载链接拿不到就只留重试，不覆盖已显示的原因 */ })
+      }
+      return
+    }
     setVideoRetried(true)
     // URL 可能过期（预签名 10 分钟）：换一个再试，不重新下载整段。
-    refreshUrl(item.id)
-      .then((url) => setSrc(url))
+    // #3323：同时缓存最新详情里的下载地址（以及后续可能有的预览版地址）。
+    refreshAttachment(item.id)
+      .then((d) => {
+        if (d.downloadUrl) setDownloadUrl(d.downloadUrl)
+        // 预签名是确定性的：若详情刚签完、同一秒内报错，刷新回来的 URL 可能与当前**逐字相同**
+        // （X-Amz-Date 同秒）⇒ setSrc 同值不会触发重新加载，界面会卡在坏着的 <video> 上。
+        // 这种情况主动 load() 再试一次，让第二次 error 走到兜底。
+        if (d.url === src) videoRef.current?.load()
+        else setSrc(d.url)
+      })
       .catch((e: unknown) => setError(errText(e)))
   }
 
@@ -116,12 +143,20 @@ export function AttachmentPreview(props: {
               type="error"
               showIcon
               title={error}
-              action={<Button size="small" onClick={() => setAttempt((a) => a + 1)}>重试</Button>}
+              action={(
+                <Space>
+                  {kind === 'video' && downloadUrl && (
+                    <Button size="small" href={downloadUrl} target="_blank" rel="noreferrer">下载视频</Button>
+                  )}
+                  <Button size="small" onClick={() => setAttempt((a) => a + 1)}>重试</Button>
+                </Space>
+              )}
             />
           ) : loading ? (
             <Spin />
           ) : kind === 'video' && src ? (
             <video
+              ref={videoRef}
               src={src}
               controls
               preload="metadata"

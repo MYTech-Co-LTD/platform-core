@@ -11,8 +11,12 @@ vi.mock('../lib/api', () => ({
   messageOf: (e: unknown) => (e instanceof Error ? e.message : '附件加载失败'),
 }))
 
+import { apiGet } from '../lib/api'
 import { AttachmentPreview } from './AttachmentPreview'
 import { __resetAttachmentCacheForTests } from './lib/attachment-cache'
+
+// apiGet 是泛型函数，vi.mocked 对泛型函数的类型推断拿不到 mock 方法 ⇒ 显式按其运行时身份（vi.fn）用。
+const apiGetMock = apiGet as unknown as ReturnType<typeof vi.fn>
 
 const att = (id: number, contentType = 'image/jpeg') => ({
   id,
@@ -27,6 +31,7 @@ let fetchMock: ReturnType<typeof vi.fn>
 beforeEach(() => {
   fetchMock = vi.fn(async () => new Response(new Blob(['x'], { type: 'image/jpeg' }), { status: 200 }))
   vi.stubGlobal('fetch', fetchMock)
+  apiGetMock.mockReset().mockResolvedValue({ url: 'https://x/fresh.jpg' })
   Object.defineProperty(URL, 'createObjectURL', { value: vi.fn(() => `blob:${Math.random()}`), configurable: true })
   Object.defineProperty(URL, 'revokeObjectURL', { value: vi.fn(), configurable: true })
   __resetAttachmentCacheForTests()
@@ -34,6 +39,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.restoreAllMocks()
   __resetAttachmentCacheForTests()
 })
 
@@ -74,6 +80,43 @@ describe('AttachmentPreview', () => {
     await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
     expect(document.querySelector('video')?.getAttribute('src')).toBe('https://x/3')
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('视频重试后仍失败 ⇒ 明确提示 H.265/HEVC 并给下载入口（#3323）', async () => {
+    apiGetMock.mockResolvedValue({
+      url: 'https://x/fresh-3',
+      downloadUrl: 'https://x/dl/3',
+      contentType: 'video/mp4',
+      videoCodec: 'hevc',
+    })
+    render(<AttachmentPreview items={[att(3, 'video/mp4')]} index={0} open onClose={() => {}} />)
+    await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
+
+    // 第一次报错：刷新预签名 URL 再试（URL 过期可自愈）
+    fireEvent.error(document.querySelector('video')!)
+    await waitFor(() => expect(document.querySelector('video')?.getAttribute('src')).toBe('https://x/fresh-3'))
+    expect(apiGetMock).toHaveBeenCalledWith('/attachments/3')
+
+    // 第二次报错：不再转圈，给出原因与下载出口
+    fireEvent.error(document.querySelector('video')!)
+    await waitFor(() => expect(screen.getByText(/HEVC|H\.265/)).toBeInTheDocument())
+    const link = screen.getByRole('link', { name: /下载视频/ })
+    expect(link).toHaveAttribute('href', 'https://x/dl/3')
+    expect(screen.getByRole('button', { name: /重\s*试/ })).toBeInTheDocument()
+  })
+
+  it('刷新回来的 URL 与当前逐字相同（同秒签名的确定性 URL）⇒ 主动 load 再试，不卡死在坏视频上', async () => {
+    const load = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {})
+    apiGetMock.mockResolvedValue({ url: 'https://x/3', downloadUrl: 'https://x/dl/3' })
+    render(<AttachmentPreview items={[att(3, 'video/mp4')]} index={0} open onClose={() => {}} />)
+    await waitFor(() => expect(document.querySelector('video')).toBeTruthy())
+
+    fireEvent.error(document.querySelector('video')!)
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
+    // 再失败一次（同 URL）走兜底，仍能拿到下载入口
+    fireEvent.error(document.querySelector('video')!)
+    await waitFor(() => expect(screen.getByText(/HEVC|H\.265/)).toBeInTheDocument())
+    expect(screen.getByRole('link', { name: /下载视频/ })).toHaveAttribute('href', 'https://x/dl/3')
   })
 
   it('加载失败显示错误与重试，不白屏', async () => {

@@ -20,6 +20,8 @@ interface CacheEntry {
   expiresAt: number
   /** 仅图片：Blob object URL（会话内复用，pagehide 时 revoke）。 */
   objectUrl?: string
+  /** 原对象的下载地址（带 Content-Disposition 文件名）；预览失败时的下载出口（#3323）。 */
+  downloadUrl?: string
 }
 
 const cache = new Map<number, CacheEntry>()
@@ -29,14 +31,24 @@ function isFresh(entry: CacheEntry | undefined): entry is CacheEntry {
   return entry !== undefined && entry.expiresAt > Date.now()
 }
 
-/** 走单附件端点取新预签名 URL（不依赖详情响应里可能已过期的 URL）。 */
-async function freshUrl(id: number): Promise<string> {
+/**
+ * 走单附件端点取最新详情（预签名 URL + 下载地址…），并入缓存。
+ * #3323 起返回整份详情：视频报错分支要拿 `downloadUrl`（以及后续的预览版地址）。
+ */
+export async function refreshAttachment(id: number): Promise<AttachmentDetail> {
   const d = await apiGet<AttachmentDetail>(`/attachments/${id}`)
-  const entry = cache.get(id) ?? { url: d.url ?? '', expiresAt: 0 }
+  const entry = cache.get(id) ?? { url: '', expiresAt: 0 }
   entry.url = d.url ?? ''
+  if (d.downloadUrl !== undefined) entry.downloadUrl = d.downloadUrl
   entry.expiresAt = Date.now() + URL_TTL_MS
   cache.set(id, entry)
-  return entry.url
+  return d
+}
+
+/** 只要预签名 URL 的内部便捷包装（图片 Blob 下载路径）。 */
+async function freshUrl(id: number): Promise<string> {
+  const d = await refreshAttachment(id)
+  return d.url ?? ''
 }
 
 /** 图片：返回可放进 `<img src>` 的 object URL；同一 id 并发/重复调用只 fetch 一次。 */
@@ -86,11 +98,6 @@ export async function videoUrl(item: TicketAttachment): Promise<string> {
     return item.url
   }
   return freshUrl(item.id)
-}
-
-/** 视频播放报错时强制换一个预签名 URL（不改 object URL；图片不需要）。 */
-export async function refreshUrl(id: number): Promise<string> {
-  return freshUrl(id)
 }
 
 /**
