@@ -26,6 +26,9 @@ ALERT wecom_down                                wecom-robot-p1       t
 ALERT ndevice采集失败                            wecom_bot            t
 ALERT ndevice采集成功缺失                        wecom_bot            t
 ALERT disk_usage_over_80                        wecom_infra_alerts   f
+ALERT ontod_5xx_ratio_high                      wecom-robot-p1       t
+ALERT ontod_background_jobs_bad                 wecom-robot-p1       t
+ALERT ontod_readyz_down                         wecom-robot-p1       t
 
 DEST data_alerts_wecom
 DEST wecom-robot-p1
