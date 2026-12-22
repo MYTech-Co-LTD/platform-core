@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.460.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.460.2...v0.460.3) - 2026-12-22
+- 【修复】aftersales: 管理端视频预览失败兜底——明确提示 HEVC 并给下载入口 ([#3325](https://github.com/MYTech-Co-LTD/platform-core/pull/3325), [997a2bd](https://github.com/MYTech-Co-LTD/platform-core/commit/997a2bd88e391911c17c0ac917b0ea29cb98c180))
+
+
 ## [0.460.2](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.460.1...v0.460.2) - 2026-12-22
 - 【修复】data: 门店维按账套唯一键发布，修复跨账套编码撞名丢门店 ([#3322](https://github.com/MYTech-Co-LTD/platform-core/pull/3322), [c1a3c14](https://github.com/MYTech-Co-LTD/platform-core/commit/c1a3c14d7e32559113d849b4bd9e409e4386ea32))
 
