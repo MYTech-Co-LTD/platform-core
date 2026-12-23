@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.461.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.3...v0.461.4) - 2026-12-23
+- 【修复】scheduler: data.monitor_tick 排队不再把 scheduler healthz 判红（#3336） ([#3337](https://github.com/MYTech-Co-LTD/platform-core/pull/3337), [6b77ab8](https://github.com/MYTech-Co-LTD/platform-core/commit/6b77ab8dddda130ca1aa482272e0659a03602320))
+
+
 ## [0.461.3](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.2...v0.461.3) - 2026-12-22
 - 【修复】ops: 登记 OO 告警 ontod_*（对账 job 每 30 分钟红） ([#3328](https://github.com/MYTech-Co-LTD/platform-core/pull/3328), [b34875d](https://github.com/MYTech-Co-LTD/platform-core/commit/b34875dede8021ed9ad00ad83b2cacc98e9c7d14))
 
