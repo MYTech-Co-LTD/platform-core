@@ -304,6 +304,9 @@ P1+P4b 的切流**已全部完成**（2026-11-15）；新增 job 仍按上表四
    再没有运行则 `updated_at`（给新启用一个宽限窗，**启用时必须刷新 `updated_at`**）。
    ⚠️ **不要改成按墙钟 `2×interval` 判**：cron 有窗口（如 `data.dbt_tick` 是 UTC 1-15 点，避开北京时间
    00:01–09:00 的空热 glob 窗口），墙钟判法会把窗口外误判成漏跑 ⇒ worker 夜间恒 503 ⇒ openship 部署收尾被阻塞（#2417）。
+   ⚠️ **`data.monitor_tick` 整条排除判据②（#3336）**：每分钟节奏（expected 60s）而调度并发槽只有 2 个，
+   长作业（audit / backfill / dbt_tables / heavy 档）占满槽时它必然排队 >2×60s——这是容量排队，不是调度故障；
+   自身停摆由判据③连败与 `data.job_liveness`（>15 分钟探 OO）兜底。
 3. **连续失败**：任一 **`enabled`** 排班，**最近 3 次运行（不论状态）**全是 `failed` / `timeout`。
    `running` / `queued` 行会稀释连败——这是有意的（有在跑说明调度器活着），不要改成只看终态。
    ⚠️ **`data.dbt_audit*` 除外**：审计 exit 1 = 对账发现数据问题，不是调度故障；计入会让既有

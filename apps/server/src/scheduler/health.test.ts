@@ -297,4 +297,54 @@ describePg('jobHealth', () => {
       await pool.query('delete from platform.job_schedule where key=$1', [key])
     }
   })
+
+  it('★ data.monitor_tick 分钟级排班超窗不参与判据②（槽位饱和排队 ≠ 调度故障，#3336）', async () => {
+    // 2 个并发槽被长作业占满时，每分钟的 monitor_tick 必然排队 >2×60s；不能因此把容器判 unhealthy。
+    const key = 'data.monitor_tick'
+    try {
+      const { rows } = await pool.query<{ id: string }>(
+        `insert into platform.job_schedule
+           (key,cron,timezone,source,enabled,next_run_at,timeout_ms,max_attempts,
+            expected_interval_secs,updated_at)
+         values ($1,'* * * * *','UTC','system',true,now(),300000,1,60,now())
+         returning id`,
+        [key],
+      )
+      const id = Number(rows[0].id)
+      await insertRun(id, key, 'ok', minutesAgo(30))
+      const h = await jobHealth(pool, new Date())
+      expect(h.reasons.filter((r) => r.includes(key))).toEqual([])
+    } finally {
+      await pool.query(
+        'delete from platform.job_run where schedule_id in (select id from platform.job_schedule where key=$1)',
+        [key],
+      )
+      await pool.query('delete from platform.job_schedule where key=$1', [key])
+    }
+  })
+
+  it('★ data.monitor_tick 仍受判据③约束：连续 3 次失败照红（不是整条免检）', async () => {
+    const key = 'data.monitor_tick'
+    try {
+      const { rows } = await pool.query<{ id: string }>(
+        `insert into platform.job_schedule
+           (key,cron,timezone,source,enabled,next_run_at,timeout_ms,max_attempts,
+            expected_interval_secs,updated_at)
+         values ($1,'* * * * *','UTC','system',true,now(),300000,1,60,now())
+         returning id`,
+        [key],
+      )
+      const id = Number(rows[0].id)
+      for (let i = 3; i >= 1; i--) await insertRun(id, key, 'failed', minutesAgo(i))
+      const h = await jobHealth(pool, new Date())
+      expect(h.ok).toBe(false)
+      expect(h.reasons.filter((r) => r.includes(key)).join()).toContain('最近 3 次')
+    } finally {
+      await pool.query(
+        'delete from platform.job_run where schedule_id in (select id from platform.job_schedule where key=$1)',
+        [key],
+      )
+      await pool.query('delete from platform.job_schedule where key=$1', [key])
+    }
+  })
 })
