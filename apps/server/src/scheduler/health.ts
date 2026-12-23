@@ -13,6 +13,10 @@
 //      ⚠️ **`data.dbt*` 例外（#2463 口径补齐）**：数据面 dbt 作业 exit 1 是数据/对账问题，不是
 //      调度故障（会连续几天红）；起点改用「最后一次运行（任何状态）」——只要它还在按 cron 被调度执行，
 //      就不算「该跑没跑」；真停了（最后活动也超窗）仍会按 cron-aware 判红。③ 另整族排除连败。
+//      ⚠️ **`data.monitor_tick` 整条排除判据②（#3336）**：它是每分钟节奏（expected 60s），
+//      而调度并发槽只有 2 个；两个长作业（audit/backfill/dbt_tables/high 档 hourly）占满槽时
+//      它必然排队超过 2×60s。这是容量排队，不是调度故障——实测 2026-12-23 09:09 等多次
+//      healthz 503 → 容器 unhealthy 假警。自身停摆由判据③连败与 `data.job_liveness`（>15 分钟探 OO）兜底。
 //      ⚠️ 时点必须由 **cron 算**（`nextRunAt(cron, timezone, ref)`），不能按墙钟 2×interval 判：
 //      cron 有窗口（如 `data.dbt_tick` = UTC 1-15 点，避开北京时间 00:01–09:00 的空热 glob 窗口），
 //      墙钟判法会把窗口外误判成漏跑 ⇒ worker 每天夜间恒 503 ⇒ openship 部署收尾被阻塞（#2417）。
@@ -93,6 +97,7 @@ export async function jobHealth(pool: Pool, now: Date, scope: JobHealthScope = {
               ) as ref
          from platform.job_schedule s
         where s.enabled
+          and s.key <> 'data.monitor_tick'
           and ($1::text[] is null or s.key = any($1::text[]))
         order by s.key`,
       [keys],
