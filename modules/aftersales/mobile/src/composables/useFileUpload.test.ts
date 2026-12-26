@@ -66,6 +66,32 @@ describe('useFileUpload', () => {
     expect(list(f)[0].uploadStatus).toBe('failed')
   })
 
+  it('进度来自真实上传回调（#3338）：不自己涨到 95%；字节 100% 但未 resolve 仍停在 99/uploading', async () => {
+    let emit: ((percent: number) => void) | undefined
+    const d = deferredUpload()
+    upFile.mockImplementation((_file, _path, onProgress) => {
+      emit = onProgress
+      return d.promise
+    })
+    const f = mount()
+    const pending = f.addAttachment(new File([new Uint8Array([1])], 'v.mp4', { type: 'video/mp4' }))
+    await vi.waitFor(() => expect(emit).toBeTypeOf('function'))
+    expect(list(f)[0]).toMatchObject({ uploadStatus: 'uploading', uploadProgress: 0 })
+
+    emit!(37)
+    // 旧实现是 200ms 定时器自动往 95 涨；等 350ms 仍应停在回调给的 37
+    await new Promise((r) => setTimeout(r, 350))
+    expect(list(f)[0].uploadProgress).toBe(37)
+
+    // XHR 报字节 100% 不代表 ZOS 已收下：Promise 还没 resolve，不能标 completed/100
+    emit!(100)
+    expect(list(f)[0]).toMatchObject({ uploadStatus: 'uploading', uploadProgress: 99 })
+
+    d.resolve({ id: 43, objectKey: 'k' })
+    await pending
+    expect(list(f)[0]).toMatchObject({ uploadStatus: 'completed', uploadProgress: 100 })
+  })
+
   it('removeAttachment：同时 revoke 本地预览 URL（源侧没有这一步，因为它的 url 是远端地址）', async () => {
     const f = mount()
     await f.addAttachment(new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' }))

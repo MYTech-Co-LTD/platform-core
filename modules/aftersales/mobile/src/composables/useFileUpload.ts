@@ -119,34 +119,13 @@ export function useFileUpload() {
 
       const uploadFn = fileType === 'image' ? uploadImage : uploadFile
 
-      if (onProgress) {
-        // 模拟进度显示（因为 uploadFile/uploadImage 不支持进度回调）
-        let progress = 0
-        let uploading = true
-        const progressInterval = setInterval(() => {
-          if (progress < 95 && uploading) {
-            progress += Math.random() * 15
-            if (progress > 95) progress = 95
-            onProgress(Math.round(progress))
-          }
-        }, 200)
-
-        try {
-          const result = await uploadFn(fileToUpload as File, uniqueFilePath)
-          uploading = false
-          clearInterval(progressInterval)
-          attachmentId = result.id
-          // 上传完成，设置为100%
-          onProgress(100)
-        } catch (error: any) {
-          uploading = false
-          clearInterval(progressInterval)
-          throw error
-        }
-      } else {
-        const result = await uploadFn(file as File, uniqueFilePath)
-        attachmentId = result.id
-      }
+      // 真实进度来自 XHR 直传（#3338）：完成前最高显示 99%，只有上传 Promise 真正 resolve
+      // 才报 100（字节 100% 只代表发完，ZOS 的响应可能失败/超时）。不再用定时器假装涨到 95%。
+      const result = await uploadFn(fileToUpload as File, uniqueFilePath, (percent) => {
+        onProgress?.(Math.max(0, Math.min(99, Math.round(percent))))
+      })
+      attachmentId = result.id
+      onProgress?.(100)
 
       return {
         type: fileType,
@@ -205,10 +184,9 @@ export function useFileUpload() {
         // 进度也按 id 回写：按下标的话，上传中删掉前面的行会让进度打到**别人**身上
         const at = indexByLocalId(localId)
         if (at !== -1) {
+          // 只回写进度；completed 由 uploadSingleFile resolve 后的成功分支统一落
+          // （字节发完 ≠ ZOS 已收下，不能提前把行标成可提交）
           attachments.value[at].uploadProgress = progress
-          if (progress === 100) {
-            attachments.value[at].uploadStatus = 'completed'
-          }
         }
       })
 

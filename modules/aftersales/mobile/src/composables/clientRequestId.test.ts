@@ -66,11 +66,10 @@ describe('clientRequestId 语义③（提交页）', () => {
     expect(payload).not.toHaveProperty('product_id')
   })
 
-  it('只带**已完成**的附件（上传中的带上会被按 id 认领，而对象可能还没落）', async () => {
+  it('只带**已完成**的附件（失败件不随单发送）', async () => {
     const attachments = {
       value: [
         { uploadStatus: 'completed', attachmentId: 11 },
-        { uploadStatus: 'uploading', attachmentId: 12 },
         { uploadStatus: 'failed', attachmentId: 13 },
       ],
     }
@@ -78,6 +77,20 @@ describe('clientRequestId 语义③（提交页）', () => {
     await c.submitWorkOrder()
     const payload = create.mock.calls[0][0] as unknown as Record<string, unknown>
     expect(payload.damage_images).toEqual([{ uploadStatus: 'completed', attachmentId: 11 }])
+  })
+
+  it('还有附件在 uploading ⇒ 拦截提交、不发请求、不轮换幂等键（#3338）', async () => {
+    const attachments = {
+      value: [
+        { uploadStatus: 'completed', attachmentId: 11 },
+        { uploadStatus: 'uploading', attachmentId: 12 },
+      ],
+    }
+    const c = ctx(attachments)
+    const key = currentClientRequestId()
+    await c.submitWorkOrder()
+    expect(create).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('aftersales.clientRequestId')).toBe(key)
   })
 
   it('未选结算单行 ⇒ 不发请求、不轮换幂等键（fail 前置在客户端）', async () => {

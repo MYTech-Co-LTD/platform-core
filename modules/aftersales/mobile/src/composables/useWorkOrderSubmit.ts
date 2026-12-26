@@ -46,6 +46,15 @@ export const countSubmittable = (list: readonly SubmittableAttachment[]): number
   list.filter(isSubmittable).length
 
 /**
+ * 是否仍有附件在上传（#3338）。
+ * 上传中提交后页面会 `router.back()` 卸载，浏览器随之中止在途的直传 PUT ⇒ 对象没落地、
+ * 用户看到「上传失败」。闸门与发送两侧共用这一个判据，且优先于 countSubmittable：
+ * 即使已有图片上传完，也不能在视频还在传时放行提交。
+ */
+export const hasUploadingAttachment = (list: readonly SubmittableAttachment[]): boolean =>
+  list.some((a) => a.uploadStatus === 'uploading')
+
+/**
  * 选中门店可能是**行对象**（页面绑 `:value="store"`，`id` = dim_branch.code），也可能是
  * 直接绑出来的**编码字符串**——两种都收。
  */
@@ -104,6 +113,10 @@ export function useWorkOrderSubmit(deps: {
     }
     if (formData.value.damage_quantity === null || formData.value.damage_quantity === undefined || formData.value.damage_quantity <= 0) {
       Message.warning('请输入报损数量（支持两位小数）')
+      return false
+    }
+    if (hasUploadingAttachment(attachments.value)) {
+      Message.warning('请等待附件上传完成后再提交')
       return false
     }
     submitting.value = true
