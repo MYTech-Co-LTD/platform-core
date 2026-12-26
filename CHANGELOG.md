@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.461.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.4...v0.461.5) - 2026-12-26
+- 【修复】aftersales: 移动端上传改真实进度并拦截上传中提交（#3338） ([#3339](https://github.com/MYTech-Co-LTD/platform-core/pull/3339), [d47bdc5](https://github.com/MYTech-Co-LTD/platform-core/commit/d47bdc53cec6b2944f5391650bbd3acb8513a8e0))
+
+
 ## [0.461.4](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.3...v0.461.4) - 2026-12-23
 - 【修复】scheduler: data.monitor_tick 排队不再把 scheduler healthz 判红（#3336） ([#3337](https://github.com/MYTech-Co-LTD/platform-core/pull/3337), [6b77ab8](https://github.com/MYTech-Co-LTD/platform-core/commit/6b77ab8dddda130ca1aa482272e0659a03602320))
 
