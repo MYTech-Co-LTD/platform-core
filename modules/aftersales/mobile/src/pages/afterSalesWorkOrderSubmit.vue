@@ -459,7 +459,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Message } from '@wujibase/wuji'
 import { useAfterSalesWorkOrder } from '@/composables/useAfterSalesWorkOrder'
-import { countSubmittable } from '@/composables/useWorkOrderSubmit'
+import { countSubmittable, hasUploadingAttachment } from '@/composables/useWorkOrderSubmit'
 import { dictionary, employee_info, product_archive } from '@wujibase/wuji-data'
 import dayjs from 'dayjs'
 
@@ -783,6 +783,13 @@ const handleSubmit = async () => {
 
   if (!data.damage_reason || data.damage_reason.trim().length < 2) {
     Message.warning('请输入报损原因（至少2个字符）')
+    return
+  }
+
+  // 附件还在上传时禁止提交（#3338）：提交成功后 `router.back()` 会卸载页面并中止在途直传，
+  // 视频对象落不了地；必须先等上传完成（或失败后由用户删除/重选）。
+  if (isUploading.value || hasUploadingAttachment(attachments.value)) {
+    Message.warning('请等待附件上传完成后再提交')
     return
   }
 

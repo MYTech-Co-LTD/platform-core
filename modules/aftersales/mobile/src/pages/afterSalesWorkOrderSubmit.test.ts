@@ -43,10 +43,11 @@ vi.mock('@wujibase/wuji', () => ({
   Confirm: vi.fn(() => ({ hide: vi.fn() })),
 }))
 
-import { uploadImage } from '@/shims/wuji-upload'
+import { uploadFile, uploadImage } from '@/shims/wuji-upload'
 import Submit from './afterSalesWorkOrderSubmit.vue'
 
 const up = vi.mocked(uploadImage)
+const upFile = vi.mocked(uploadFile)
 
 /** 登记者快照（shim 的形状：`employee_info.query` 回的是**行数组**，未登记回空数组） */
 const REGISTERED = {
@@ -87,6 +88,7 @@ beforeEach(() => {
   // 从 `/guest/attachments` 拿到的那一层，从不外泄。旧 fixture 多带了它们 = 测试替身比真机宽
   // （issue #68 同款漂移，Step 3 收口时被 typecheck 抓出）。
   up.mockReset().mockResolvedValue({ id: 42, objectKey: 'k' })
+  upFile.mockReset().mockResolvedValue({ id: 43, objectKey: 'k' })
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:local-preview')
   globalThis.URL.revokeObjectURL = vi.fn()
   empQuery.mockReset()
@@ -243,6 +245,47 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     // 一眼能分辨「闸门没拦住」与「某个前置校验提前拦下」这两种红）。
     expect(woCreate).not.toHaveBeenCalled()
     expect(warning).toHaveBeenCalledWith('请至少上传一个附件')
+  })
+
+  it('#3338：已有图片传完但视频仍在上传 ⇒ 提交被拦（否则跳页会中止在途 PUT）', async () => {
+    empQuery.mockResolvedValue([REGISTERED])
+    const w = mount(Submit, { global })
+    await flushPromises()
+
+    // 选两张：第一张图片立即完成（满足「至少一个附件」），第二段视频卡在 uploading。
+    let resolveVideo!: (v: { id: number; objectKey: string }) => void
+    const videoPending = new Promise<{ id: number; objectKey: string }>((res) => {
+      resolveVideo = res
+    })
+    upFile.mockReturnValue(videoPending)
+    const input = w.find('input[type="file"]')
+    Object.defineProperty(input.element, 'files', {
+      value: [
+        new File([new Uint8Array([1])], 'a.jpg', { type: 'image/jpeg' }),
+        new File([new Uint8Array([1])], 'v.mp4', { type: 'video/mp4' }),
+      ],
+      configurable: true,
+    })
+    await input.trigger('change')
+    await vi.waitFor(() => expect(upFile).toHaveBeenCalledTimes(1))
+
+    // 填满其余必填项
+    const selects = w.findAllComponents(Select)
+    await selects[1]!.vm.$emit('update:modelValue', `${ORDER.orderNo}|0`)
+    await w.find('input[placeholder="数量"]').setValue('2')
+    await w.find('textarea').setValue('外包装破损')
+    await flushPromises()
+    expect(warning).not.toHaveBeenCalled()
+
+    const submit = w.findAll('button').find((b) => b.text().includes('提交工单'))!
+    await submit.trigger('click')
+    await flushPromises()
+
+    expect(woCreate).not.toHaveBeenCalled()
+    expect(warning).toHaveBeenCalledWith('请等待附件上传完成后再提交')
+
+    resolveVideo({ id: 43, objectKey: 'k' })
+    await flushPromises()
   })
 
   // ── 旧 WebView 兼容（#3319）────────────────────────────────────────────────────
