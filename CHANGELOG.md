@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.462.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.5...v0.462.0) - 2026-12-27
+- 【新增】aftersales: 移动端提单选单搜索全历史（默认仍近30天）（#3340） ([#3341](https://github.com/MYTech-Co-LTD/platform-core/pull/3341), [e91860b](https://github.com/MYTech-Co-LTD/platform-core/commit/e91860b9af8ac17eb3ec70a0d78d30ff22904156))
+
+
 ## [0.461.5](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.4...v0.461.5) - 2026-12-26
 - 【修复】aftersales: 移动端上传改真实进度并拦截上传中提交（#3338） ([#3339](https://github.com/MYTech-Co-LTD/platform-core/pull/3339), [d47bdc5](https://github.com/MYTech-Co-LTD/platform-core/commit/d47bdc53cec6b2944f5391650bbd3acb8513a8e0))
 
