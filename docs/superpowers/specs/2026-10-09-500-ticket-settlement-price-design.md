@@ -141,6 +141,11 @@ create table data.client_store_override (
   days 默认 30、clamp 上限 90），按单分组返回 `{orderNo, source, bizday, lines:[{itemCode,
   itemName, lotNo, lineKey, quantity, priceMinor, unitName}]}`（`lotNo` 2026-12-17 补）。
   数据源 = 本面单表查询。
+  > **增补（2026-12-28，移动端选单搜索全历史）**：默认展示仍为近 30 天（无 `q`/`all` 时行为不变）。
+  > 搜索框输入关键字时 `q=`（单号前缀 / 商品编码前缀 / 商品名模糊）→ **忽略 days、在权限门店内查全历史**，
+  > 限最近 50 张单（取这些单完整行）；`all=1` 同样忽略 days（移动端选中「搜索命中的历史商品」后
+  > 拉该商品全历史订单）。`GET /guest/settlement-products` 的历史名称/编码搜索同步改为**全历史**
+  > （不再限近 30 天，避免「搜到历史商品 → 选中 → 订单列表为空」）。提交端点不设日期限制，不变。
   > **增补（2026-12-18，`2026-12-18-aftersales-settlement-orders-page-design.md`，#3317）**：管理端同源读面
   > `GET /settlement-orders`（按单聚合列表：单号/类型/门店/业务日期/出库时间/行数/数量合计/金额合计；
   > `q`/`source`/`storeCode`/`from`/`to`/分页）与 `GET /settlement-orders/:orderNo`（摘要 + 批次明细行），

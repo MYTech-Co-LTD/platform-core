@@ -170,7 +170,7 @@ describe('product_archive.query', () => {
     expect(get).toHaveBeenCalledTimes(2)
   })
 
-  it('已知门店 + 搜索词 ⇒ 走 /guest/settlement-products（档案 ∪ 门店近 30 天历史名）', async () => {
+  it('已知门店 + 搜索词 ⇒ 走 /guest/settlement-products（档案 ∪ 门店全历史名称）', async () => {
     get.mockResolvedValue({
       items: [{ code: '3001', name: '苹果', aliases: ['红富士苹果'] }],
       total: 1,
@@ -203,6 +203,29 @@ describe('product_archive.query', () => {
     get.mockResolvedValue({ items: [], total: 0, page: 1, size: 100 })
     await product_archive.query({ pageSize: 100, singlePage: true })
     expect((get.mock.calls[0]![0] as string).startsWith('/guest/products?')).toBe(true)
+  })
+})
+
+describe('after_sales_work_order.settlementOrders', () => {
+  it('默认：只带 storeCode/itemCode（服务端近 30 天）', async () => {
+    get.mockResolvedValue({ orders: [] })
+    await after_sales_work_order.settlementOrders('101', 'I001')
+    const url = get.mock.calls[0]![0] as string
+    const q = new URLSearchParams(url.slice(url.indexOf('?') + 1))
+    expect(url.startsWith('/guest/settlement-orders?')).toBe(true)
+    expect(q.get('storeCode')).toBe('101')
+    expect(q.get('itemCode')).toBe('I001')
+    expect(q.get('q')).toBeNull()
+    expect(q.get('all')).toBeNull()
+  })
+
+  it('q 搜索 / all=1 全历史参数透传（#3340）', async () => {
+    get.mockResolvedValue({ orders: [] })
+    await after_sales_work_order.settlementOrders('101', 'I001', { q: 'MO2024', all: true })
+    const url = get.mock.calls[0]![0] as string
+    const q = new URLSearchParams(url.slice(url.indexOf('?') + 1))
+    expect(q.get('q')).toBe('MO2024')
+    expect(q.get('all')).toBe('1')
   })
 })
 

@@ -88,11 +88,13 @@
                  （无极那边每个批次是一条数据），选中即同时选定订单与批次行。 -->
             <t-select
               v-model="selectedSettlement"
-              placeholder="选择单据（按批次）"
+              placeholder="搜索单号/商品，或选择单据（按批次）"
               :loading="settlementLoading"
               filterable
+              :filter="() => true"
               :disabled="!selectedStore && !selectedProduct"
               class="w-full"
+              @search="handleOrderSearch"
             >
               <t-option
                 v-for="opt in settlementOptions"
@@ -113,7 +115,11 @@
               </t-option>
               <template #empty>
                 <div class="py-3 text-center text-xs text-gray-400">
-                  {{ settlementLoading ? '加载中…' : (selectedProduct ? '该商品近期没有进货单' : '没有可选的进货单') }}
+                  {{ settlementLoading
+                    ? '加载中…'
+                    : (orderKeyword
+                        ? '没有匹配的单据'
+                        : (selectedProduct ? '该商品近期没有进货单' : '没有可选的进货单')) }}
                 </div>
               </template>
             </t-select>
@@ -545,10 +551,13 @@ const selectedProduct = ref('')
 const productList = ref<Array<{ id: string; product_name: string; aliases?: string[] }>>([])
 const productLoading = ref(false)
 let productSearchTimer: ReturnType<typeof setTimeout> | null = null
+/** 最近一次商品搜索词：非空且选中了商品 ⇒ 该商品是「搜索命中的历史商品」，订单列表也查全历史。 */
+const productKeyword = ref('')
 
 const handleProductSearch = (q: string): void => {
   if (productSearchTimer) clearTimeout(productSearchTimer)
-  if (!q || q.trim() === '') {
+  productKeyword.value = (q ?? '').trim()
+  if (!productKeyword.value) {
     productList.value = []
     return
   }
@@ -556,7 +565,7 @@ const handleProductSearch = (q: string): void => {
     productLoading.value = true
     try {
       const rows = await product_archive.query({
-        filter: { product_name__contains: q.trim() },
+        filter: { product_name__contains: productKeyword.value },
         storeCode: selectedStore.value || undefined,
       })
       productList.value = rows as any
@@ -568,11 +577,33 @@ const handleProductSearch = (q: string): void => {
   }, 300)
 }
 
+// 订单搜索（2026-12-28）：默认展示仍是近 30 天；搜索框输入关键字 ⇒ 服务端查全历史。
+// 单独 state 保存关键词（清空恢复默认近 30 天）；防抖 300ms 与商品搜索一致。
+const orderKeyword = ref('')
+let orderSearchTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 当前订单列表该用的查询参数：有关键词 ⇒ q（全历史）；选中搜索命中的历史商品 ⇒ all（全历史）。 */
+const orderLoadOpts = (): { q?: string; all?: boolean } | undefined => {
+  const q = orderKeyword.value.trim()
+  if (q) return { q }
+  if (selectedProduct.value && productKeyword.value) return { all: true }
+  return undefined
+}
+
+const handleOrderSearch = (q: string): void => {
+  orderKeyword.value = (q ?? '').trim()
+  if (orderSearchTimer) clearTimeout(orderSearchTimer)
+  orderSearchTimer = setTimeout(() => {
+    if (!selectedStore.value) return
+    loadSettlementOrders(selectedStore.value, selectedProduct.value || undefined, orderLoadOpts())
+  }, 300)
+}
+
 // 商品变化 ⇒ 若已选门店，按「门店 + 商品」重拉订单（双过滤对齐 wuji）
 const handleProductChange = (): void => {
   selectedSettlement.value = ''
   if (selectedStore.value) {
-    loadSettlementOrders(selectedStore.value, selectedProduct.value || undefined)
+    loadSettlementOrders(selectedStore.value, selectedProduct.value || undefined, orderLoadOpts())
   }
 }
 
@@ -638,6 +669,9 @@ const handleStoreChange = (storeCode: unknown) => {
   selectedProduct.value = ''
   selectedSettlement.value = ''
   productList.value = []
+  productKeyword.value = ''
+  orderKeyword.value = ''
+  if (orderSearchTimer) clearTimeout(orderSearchTimer)
   loadSettlementOrders(
     typeof storeCode === 'string' ? storeCode : '',
   )

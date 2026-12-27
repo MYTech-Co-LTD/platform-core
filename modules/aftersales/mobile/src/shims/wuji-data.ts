@@ -292,8 +292,9 @@ export const product_archive = {
     const q = typeof f.product_name__contains === 'string' ? f.product_name__contains : ''
     const storeCode = typeof args.storeCode === 'string' ? args.storeCode : ''
 
-    // 有搜索词：当前档案 ∪ 结算行历史名称/编码。
-    //   · 带门店 ⇒ 只搜该店（近 30 天，与订单列表同窗口）；
+    // 有搜索词：当前档案 ∪ 结算行历史名称/编码（2026-12-28 起历史侧查**全历史**，不再限 30 天；
+    // 与选单接口的 q/all 全历史对齐）。
+    //   · 带门店 ⇒ 只搜该店；
     //   · 不带门店 ⇒ 服务端在「我登记的门店」范围内搜（不是全租户）。
     // 无搜索词的首屏预加载仍走档案分页（/guest/products），用户体感不变。
     if (q !== '') {
@@ -398,13 +399,21 @@ export interface SettlementOrderRow {
 export const after_sales_work_order = {
   /**
    * 选单页数据源（#500 段③，spec §6.1）：`GET /guest/settlement-orders?storeCode=`。
-   * 返回该店近 30 天的结算单（MO/WO 两族已由发布面归一，本 shim 不感知源数）。
+   * 默认返回该店近 30 天的结算单（MO/WO 两族已由发布面归一，本 shim 不感知源数）。
+   * 2026-12-28：`opts.q` 非空 / `opts.all` ⇒ 服务端查**全历史**（搜索框搜全历史；
+   * 选中搜索命中的历史商品后拉该商品全历史单）。
    */
-  async settlementOrders(storeCode: string, itemCode?: string): Promise<SettlementOrderRow[]> {
+  async settlementOrders(
+    storeCode: string,
+    itemCode?: string,
+    opts?: { q?: string; all?: boolean },
+  ): Promise<SettlementOrderRow[]> {
     const qs = new URLSearchParams({ storeCode })
     // 2026-11-25：按商品过滤（对齐 wuji 的「商品 + 门店」双过滤）——
     // 服务端只回含该商品的行，前端按单分组后每单只呈现匹配行。
     if (itemCode) qs.set('itemCode', itemCode)
+    if (opts?.q) qs.set('q', opts.q)
+    if (opts?.all) qs.set('all', '1')
     const body = await apiGet<{ orders: SettlementOrderRow[] }>(`/guest/settlement-orders?${qs}`)
     return body.orders
   },

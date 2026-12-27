@@ -68,6 +68,35 @@ describe('useAfterSalesData（M3b-2 裁剪后）', () => {
     expect(d.settlementOrders.value).toEqual([])
   })
 
+  it('搜索/全历史参数透传（q / all）；不传时仍保持两参调用（默认近 30 天）', async () => {
+    const d = useAfterSalesData()
+    await d.loadSettlementOrders('103', 'I001', { q: 'MO2024' })
+    expect(settlementOrders).toHaveBeenLastCalledWith('103', 'I001', { q: 'MO2024' })
+    await d.loadSettlementOrders('103', 'I001', { all: true })
+    expect(settlementOrders).toHaveBeenLastCalledWith('103', 'I001', { all: true })
+  })
+
+  it('连续搜索：旧的慢响应不覆盖新结果（请求序号守卫）', async () => {
+    const d = useAfterSalesData()
+    const first = { orderNo: 'MO-OLD', source: 'transfer' as const, bizday: '2024-01-01', createTime: null, lines: [] }
+    const second = { orderNo: 'MO-NEW', source: 'transfer' as const, bizday: '2026-12-01', createTime: null, lines: [] }
+    let resolveFirst!: (v: typeof first[]) => void
+    let resolveSecond!: (v: typeof second[]) => void
+    settlementOrders
+      .mockReturnValueOnce(new Promise((r) => { resolveFirst = r }))
+      .mockReturnValueOnce(new Promise((r) => { resolveSecond = r }))
+    const p1 = d.loadSettlementOrders('103', undefined, { q: 'old' })
+    const p2 = d.loadSettlementOrders('103', undefined, { q: 'new' })
+    resolveSecond([second])
+    await p2
+    expect(d.settlementOrders.value.map((o) => o.orderNo)).toEqual(['MO-NEW'])
+    expect(d.settlementLoading.value).toBe(false)
+    resolveFirst([first])
+    await p1
+    expect(d.settlementOrders.value.map((o) => o.orderNo)).toEqual(['MO-NEW'])
+    expect(d.settlementLoading.value).toBe(false)
+  })
+
   it('裁剪面的负例：不再暴露 loadOrders / orderList / loadProducts / selectedProduct（商品选择已换选单选行）', () => {
     const d = useAfterSalesData() as unknown as Record<string, unknown>
     expect(d.loadOrders).toBeUndefined()

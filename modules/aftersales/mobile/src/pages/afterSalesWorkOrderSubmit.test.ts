@@ -197,6 +197,42 @@ describe('afterSalesWorkOrderSubmit 页面', () => {
     expect(w.text()).toContain('20261208144白二带')
   })
 
+  it('订单搜索框输入关键字 ⇒ 传 q 查全历史；清空恢复默认近 30 天（#3340）', async () => {
+    empQuery.mockResolvedValue([REGISTERED])
+    const w = mount(Submit, { global })
+    await flushPromises()
+    expect(settlementOrdersQuery).toHaveBeenLastCalledWith(STORE.id, undefined)
+
+    const selects = w.findAllComponents(Select)
+    await selects[1]!.vm.$emit('search', 'MO2024')
+    await new Promise((r) => setTimeout(r, 350))
+    await flushPromises()
+    expect(settlementOrdersQuery).toHaveBeenLastCalledWith(STORE.id, undefined, { q: 'MO2024' })
+
+    await selects[1]!.vm.$emit('search', '')
+    await new Promise((r) => setTimeout(r, 350))
+    await flushPromises()
+    expect(settlementOrdersQuery).toHaveBeenLastCalledWith(STORE.id, undefined)
+  })
+
+  it('商品搜索命中后选中 ⇒ 订单查询带 all=1（历史商品拉全历史订单，#3340）', async () => {
+    empQuery.mockResolvedValue([REGISTERED])
+    productQuery.mockReset().mockResolvedValue([{ id: 'I-OLD', product_name: '历史商品' }])
+    const w = mount(Submit, { global })
+    await flushPromises()
+
+    const selects = w.findAllComponents(Select)
+    await selects[0]!.vm.$emit('search', '历史')
+    await new Promise((r) => setTimeout(r, 350))
+    await flushPromises()
+    expect(productQuery).toHaveBeenCalled()
+
+    await selects[0]!.vm.$emit('update:modelValue', 'I-OLD')
+    await selects[0]!.vm.$emit('change', 'I-OLD')
+    await flushPromises()
+    expect(settlementOrdersQuery).toHaveBeenLastCalledWith(STORE.id, 'I-OLD', { all: true })
+  })
+
   /**
    * F2 回归（独立评审）：**列表里有一条附件 ≠ 有一条可提交的附件**。
    *

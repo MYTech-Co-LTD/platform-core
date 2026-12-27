@@ -388,7 +388,7 @@ describe('GET /guest/settlement-products', () => {
     expect(body.items.map((i) => i.code)).toEqual(['3001'])
   })
 
-  it('未授权门店 403；q 空 400；超 30 天的历史名不出现', async () => {
+  it('未授权门店 403；q 空 400；超过 30 天的历史名也能搜到（搜索查全历史，#3340）', async () => {
     await seedArchive()
     await seedHistory()
     expect((await app().request('/guest/settlement-products?storeCode=102&q=苹果')).status).toBe(403)
@@ -397,9 +397,9 @@ describe('GET /guest/settlement-products', () => {
       `update data.dim_settlement_order_line set order_bizday = current_date - 40 where org=$1`, [ORG])
     const body = (await (await app().request(
       '/guest/settlement-products?q=' + encodeURIComponent('红富士'))).json()) as {
-      items: unknown[]
+      items: Array<{ code: string }>
     }
-    expect(body.items).toEqual([])
+    expect(body.items.map((i) => i.code)).toEqual(['3001'])
   })
 })
 
