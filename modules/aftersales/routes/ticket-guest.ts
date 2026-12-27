@@ -173,8 +173,11 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
     })
   })
 
-  // GET /guest/settlement-orders?storeCode=&days= —— 选单页数据源（#500 段③，spec §6.1）。
-  // 按店列近期结算单（bizday 倒序），按单分组；days 默认 30、夹到 [1,90]。
+  // GET /guest/settlement-orders?storeCode=&days=&itemCode=&q=&all= —— 选单页数据源（#500 段③，spec §6.1）。
+  // 默认：按店列近期结算单（bizday 倒序），days 默认 30、夹到 [1,90]。
+  // 搜索（2026-12-28）：q 非空 → 忽略 days，在店内查**全历史**（单号前缀 / 商品编码前缀 / 商品名模糊），
+  // 限最近 HISTORY_ORDER_LIMIT 张单（取完整行，不截断批次）；`all=1` 同理查全历史（供移动端选中
+  // 搜索命中的历史商品后拉该商品全历史订单）；两者都空时行为与改造前逐字一致（近 30 天）。
   // 消费面 = data.dim_settlement_order_line 单表查询——售后不感知 MO/WO 两源（spec §0 通用性）。
   r.get('/guest/settlement-orders', async (c) => {
     const org = c.get('identity').orgId
@@ -185,6 +188,60 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
     const itemCode = c.req.query('itemCode') ?? ''
     const daysRaw = Number(c.req.query('days') ?? 30)
     const days = Number.isFinite(daysRaw) ? Math.min(Math.max(Math.trunc(daysRaw), 1), 90) : 30
+    const q = (c.req.query('q') ?? '').trim()
+    const all = c.req.query('all') === '1'
+    const fullHistory = q !== '' || all
+
+    const params: unknown[] = [org, storeCode]
+    const conds = ['l.org = $1', 'l.store_code = $2']
+    if (!fullHistory) {
+      params.push(days)
+      conds.push(`l.order_bizday >= current_date - $${params.length}::int`)
+    }
+    if (itemCode !== '') {
+      params.push(itemCode)
+      conds.push(`l.item_code = $${params.length}`)
+    }
+    if (q !== '') {
+      if (/^(MO|WO)[0-9]*$/i.test(q)) {
+        params.push(`${q.toUpperCase()}%`)
+        conds.push(`l.order_no like $${params.length}`)
+      } else {
+        params.push(`${escapeLike(q)}%`)
+        const codeIdx = params.length
+        params.push(`%${escapeLike(q)}%`)
+        const nameIdx = params.length
+        conds.push(`(l.item_code ilike $${codeIdx} or l.item_name ilike $${nameIdx})`)
+      }
+    }
+
+    const selectCols = `l.source, l.order_no, l.order_bizday::text as order_bizday, l.order_time,
+              l.item_code, l.item_name, l.lot_no, l.line_key, l.quantity, l.price_minor, l.item_unit`
+    const orderBy = 'l.order_bizday desc, l.order_no, l.item_code, l.lot_no, l.line_key'
+    let sql: string
+    if (fullHistory) {
+      // 先挑最近 HISTORY_ORDER_LIMIT 张命中单，再取这些单的**完整行**——只截单数不截单内批次。
+      const historyLimit = 50
+      sql = `with matched as (
+               select l.order_no
+                 from data.dim_settlement_order_line l
+                where ${conds.join(' and ')}
+                group by l.order_no
+                order by max(l.order_bizday) desc, l.order_no desc
+                limit $${params.length + 1}
+             )
+             select ${selectCols}
+               from data.dim_settlement_order_line l
+               join matched m on m.order_no = l.order_no
+              where ${conds.join(' and ')}
+              order by ${orderBy}`
+      params.push(historyLimit)
+    } else {
+      sql = `select ${selectCols}
+               from data.dim_settlement_order_line l
+              where ${conds.join(' and ')}
+              order by ${orderBy}`
+    }
 
     const res = await ctx.pool.query<{
       source: string; order_no: string; order_bizday: string; order_time: string | null
@@ -193,14 +250,8 @@ export function registerTicketGuest(r: ModuleHono, ctx: RouteCtx): void {
     }>(
       // item_unit（2026-12-02）：提单页选行后展示「基本单位」，与处理弹窗冻结的单位同源。
       // lot_no（2026-12-17）：MO 按批次拆行后每行一个批次（空串=无批次）——移动端选单按批次挑。
-      `select source, order_no, order_bizday::text as order_bizday, order_time,
-              item_code, item_name, lot_no, line_key, quantity, price_minor, item_unit
-         from data.dim_settlement_order_line
-        where org = $1 and store_code = $2
-          and order_bizday >= current_date - $3::int
-          and ($4 = '' or item_code = $4)
-        order by order_bizday desc, order_no, item_code, lot_no, line_key`,
-      [org, storeCode, days, itemCode],
+      sql,
+      params,
     )
     /** 按单分组：一单 = {orderNo, source, bizday, createTime, lines[]}——选单页的数据面（一行=一个批次）。 */
     const orders = new Map<string, {

@@ -71,21 +71,37 @@ export function useAfterSalesData() {
   /**
    * 拉选中门店的近期结算单（#500 段③：建单挂原单的选单数据面）。
    * 门店变化必须**清空已选单/行**——跨店残留的选中行是串店引用（服务端 400 ORDER_STORE_MISMATCH）。
+   * 2026-12-28：`opts.q` 搜索全历史、`opts.all` 历史商品全历史订单；不传时保持近 30 天。
+   * 请求序号防抖竞态：搜索连续输入时只落最后一次响应（旧的慢响应不能覆盖新结果）。
    */
-  const loadSettlementOrders = async (storeCode: string, itemCode?: string) => {
+  let settlementRequestSeq = 0
+  const loadSettlementOrders = async (
+    storeCode: string,
+    itemCode?: string,
+    opts?: { q?: string; all?: boolean },
+  ) => {
+    const seq = ++settlementRequestSeq
     settlementLoading.value = true
     settlementOrders.value = []
     selectedOrder.value = null
     selectedLine.value = null
-    if (!storeCode) return
+    if (!storeCode) {
+      settlementLoading.value = false
+      return
+    }
     try {
       // itemCode 可选（2026-11-25 对齐 wuji 双过滤）：只回含该商品的行
-      settlementOrders.value = await after_sales_work_order.settlementOrders(storeCode, itemCode)
+      const rows = opts && (opts.q || opts.all)
+        ? await after_sales_work_order.settlementOrders(storeCode, itemCode, opts)
+        : await after_sales_work_order.settlementOrders(storeCode, itemCode)
+      if (seq !== settlementRequestSeq) return
+      settlementOrders.value = rows
     } catch (error: any) {
+      if (seq !== settlementRequestSeq) return
       console.error('加载结算单列表失败:', error)
       Message.error(error?.message || '加载结算单列表失败')
     } finally {
-      settlementLoading.value = false
+      if (seq === settlementRequestSeq) settlementLoading.value = false
     }
   }
 

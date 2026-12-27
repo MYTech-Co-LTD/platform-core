@@ -356,6 +356,44 @@ describePg('工单域', () => {
     expect(noStore.status).toBe(400)
   })
 
+  it('GET /guest/settlement-orders：默认近 30 天；q / all=1 查全历史（#3340）', async () => {
+    const orderNo = 'MO3120992401010001'
+    const oldItem = 'I-OLD-1'
+    await pool.query(
+      `insert into data.dim_settlement_order_line(
+         org, source, store_code, store_name, order_no, order_bizday, order_time,
+         item_code, item_name, lot_no, item_unit, line_key, quantity, money, price_minor)
+       values ($1,'transfer','S01','测试门店',$2,current_date - 200,'2024-01-01 10:00:00',
+               $3,'历史测试商品','','件','0',1,10,1000)`,
+      [ORG, orderNo, oldItem],
+    )
+    try {
+      const getOrders = async (qs: string) => {
+        const res = await appGuest.request(`/guest/settlement-orders?${qs}`)
+        expect(res.status, qs).toBe(200)
+        return ((await res.json()) as {
+          orders: { orderNo: string; bizday: string; lines: { itemCode: string; priceMinor: number }[] }[]
+        }).orders
+      }
+      // 默认（无 q/all）：保持近 30 天，历史单不出现
+      expect((await getOrders('storeCode=S01')).find((o) => o.orderNo === orderNo)).toBeUndefined()
+      // 单号前缀搜索 ⇒ 全历史命中
+      const byNo = (await getOrders(`storeCode=S01&q=${orderNo.slice(0, 14)}`)).find((o) => o.orderNo === orderNo)
+      expect(byNo).toBeDefined()
+      expect(byNo!.lines[0]).toMatchObject({ itemCode: oldItem, priceMinor: 1000 })
+      // 商品名搜索 ⇒ 全历史命中
+      expect((await getOrders(`storeCode=S01&q=${encodeURIComponent('历史测试')}`))
+        .find((o) => o.orderNo === orderNo)).toBeDefined()
+      // 商品编码前缀搜索 ⇒ 全历史命中
+      expect((await getOrders('storeCode=S01&q=I-OLD')).find((o) => o.orderNo === orderNo)).toBeDefined()
+      // 选中搜索命中的历史商品后拉该商品全历史单（all=1，仍可带 itemCode）
+      expect((await getOrders(`storeCode=S01&itemCode=${oldItem}&all=1`))
+        .find((o) => o.orderNo === orderNo)).toBeDefined()
+    } finally {
+      await pool.query('delete from data.dim_settlement_order_line where org = $1 and order_no = $2', [ORG, orderNo])
+    }
+  })
+
   it('按批次拆行（2026-12-17）：同单同商品两批 ⇒ 两条可用行，各行带批次号；用第二批次行提交冻结该批数量/单价/批次', async () => {
     const orderNo = 'MO3120992612090105'
     await pool.query(
