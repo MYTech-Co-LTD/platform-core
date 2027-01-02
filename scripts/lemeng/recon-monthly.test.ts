@@ -140,6 +140,12 @@ describe('recon-monthly · 端到端（假 console，毫秒级时间旋钮）', 
   let fake: FakeConsole
   const label = prevLabel()
   const d = (n: number) => `${label}-${String(n).padStart(2, '0')}`
+  // 上一自然月的天数（脚本同算法）：测试断言不能写死 60——11 月 30 天、12 月 31 天，
+  // 跨年后「上月」变成 12 月就会多出两天（2027-01-02 实测，CI 在此红）。
+  const daysInPrevMonth = new Date(Date.UTC(
+    Number(label.slice(0, 4)), Number(label.slice(5, 7)), 0,
+  )).getUTCDate()
+  const total = daysInPrevMonth * 2
   const env = (extra: Record<string, string> = {}) => ({
     DUCKLE_TOKEN: TOKEN,
     CONSOLE_3120_URL: `http://127.0.0.1:${fake.port}/3120`,
@@ -152,13 +158,13 @@ describe('recon-monthly · 端到端（假 console，毫秒级时间旋钮）', 
   beforeAll(async () => { fake = await startFakeConsole() })
   afterAll(async () => { await fake.close() })
 
-  it('基线：两账套 × 上月逐日全部 OK ⇒ 退出 0、RECON_MONTHLY_OK、pass=60', async () => {
+  it(`基线：两账套 × 上月逐日全部 OK ⇒ 退出 0、RECON_MONTHLY_OK、pass=${total}`, async () => {
     fake.reset()
     const r = await runMonthly(env())
     expect(r.code).toBe(0)
-    expect(r.out).toContain(`RECON_MONTHLY_OK month=${label} pass=60 skip=none`)
-    expect(r.out).toMatch(/"checked":60,"pass":60,"skip":0,"fail":0,"unavailable":0/)
-    expect(Object.values(fake.triggers).reduce((a, b) => a + b, 0)).toBe(60)
+    expect(r.out).toContain(`RECON_MONTHLY_OK month=${label} pass=${total} skip=none`)
+    expect(r.out).toMatch(new RegExp(`"checked":${total},"pass":${total},"skip":0,"fail":0,"unavailable":0`))
+    expect(Object.values(fake.triggers).reduce((a, b) => a + b, 0)).toBe(total)
     // pass 行平时不带明细（台账行形不变）
     expect(r.out.startsWith(`OK   3120 ${d(1)}\n`)).toBe(true)
   })
@@ -167,7 +173,7 @@ describe('recon-monthly · 端到端（假 console，毫秒级时间旋钮）', 
     fake.reset({ queuedMs: { [`3120:${d(8)}`]: 150 } })
     const r = await runMonthly(env({ RECON_MONTHLY_RUN_TIMEOUT_MS: '900' }))
     expect(r.code).toBe(0)
-    expect(r.out).toContain(`"pass":60,"skip":0,"fail":0,"unavailable":0`)
+    expect(r.out).toContain(`"pass":${total},"skip":0,"fail":0,"unavailable":0`)
     expect(r.out).not.toContain('超时')
   })
 
@@ -176,7 +182,7 @@ describe('recon-monthly · 端到端（假 console，毫秒级时间旋钮）', 
     const r = await runMonthly(env({ RECON_MONTHLY_RUN_TIMEOUT_MS: '150' }))
     // 旧脚本在同一份假 console 上的形状：unavailable=23（11-08 超时 + 11-09..11-30 全是 HTTP 409）
     expect(r.code).toBe(2)
-    expect(r.out).toMatch(/"pass":59,"skip":0,"fail":0,"unavailable":1/)
+    expect(r.out).toContain(`"pass":${total - 1},"skip":0,"fail":0,"unavailable":1`)
     expect(r.out).toContain(`N/A  3120 ${d(8)} 超时（150ms）run=`)
     expect(r.out).toMatch(new RegExp(`^OK   3120 ${d(9)} run=r-\\d+ 等锁[1-9]\\d*次$`, 'm'))
     expect(r.out).not.toContain('HTTP 409') // 等到了锁 ⇒ 没有一天以 409 收场
@@ -189,7 +195,7 @@ describe('recon-monthly · 端到端（假 console，毫秒级时间旋钮）', 
     expect(r.code).toBe(2)
     expect(r.out).toContain(`N/A  3120 ${d(5)} trigger 失败（已等锁 4 次）：Error: HTTP 409:`)
     expect(fake.triggers[`3120:${d(5)}`]).toBe(5) // 首发 + 4 次重试
-    expect(r.out).toMatch(/"pass":59,"skip":0,"fail":0,"unavailable":1/)
+    expect(r.out).toContain(`"pass":${total - 1},"skip":0,"fail":0,"unavailable":1`)
   })
 
   it('触发先撞两次 409 再被接受 ⇒ 这一天照样 pass，行里留下「等锁2次」', async () => {
@@ -213,7 +219,7 @@ describe('recon-monthly · 端到端（假 console，毫秒级时间旋钮）', 
     const r = await runMonthly(env())
     expect(r.code).toBe(0)
     expect(r.out).toContain(`SKIP 3120 ${d(5)} lake_unavailable`)
-    expect(r.out).toContain(`RECON_MONTHLY_OK month=${label} pass=59 skip=3120:${d(5)}`)
+    expect(r.out).toContain(`RECON_MONTHLY_OK month=${label} pass=${total - 1} skip=3120:${d(5)}`)
   })
 
   it('有差异 ⇒ 退出 1，RECON_MONTHLY_FAILED 点名账套与日期', async () => {
