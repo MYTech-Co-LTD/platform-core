@@ -11,6 +11,10 @@
 
 ## [Unreleased]
 
+## [0.462.1](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.462.0...v0.462.1) - 2027-01-02
+- 【修复】notify: 永久死信按收件人判规模，用户拒收归永久失败（#3342） ([#3343](https://github.com/MYTech-Co-LTD/platform-core/pull/3343), [153c36b](https://github.com/MYTech-Co-LTD/platform-core/commit/153c36b0a87d7a18342c2997a524b7c71de26114))
+
+
 ## [0.462.0](https://github.com/MYTech-Co-LTD/platform-core/compare/v0.461.5...v0.462.0) - 2026-12-27
 - 【新增】aftersales: 移动端提单选单搜索全历史（默认仍近30天）（#3340） ([#3341](https://github.com/MYTech-Co-LTD/platform-core/pull/3341), [e91860b](https://github.com/MYTech-Co-LTD/platform-core/commit/e91860b9af8ac17eb3ec70a0d78d30ff22904156))
 
